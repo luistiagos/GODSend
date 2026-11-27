@@ -74,22 +74,23 @@ Use este método para preparar a mídia que carregará a dashboard alternativa *
 
 ---
 
-## 4. Enviando Jogos via Rede (FTP)
+## 4. Enviando Jogos via Rede (FTP — Xbox 360 com a Aurora)
 
-Uma vez que a Aurora esteja rodando no Xbox RGH, você pode transferir jogos diretamente pela rede local.
+Uma vez que a Aurora esteja rodando no Xbox 360, você pode transferir jogos diretamente pela rede local, sem preparar pendrive. No RGH/JTAG que já tem a Aurora funcionando (por exemplo, com jogos no HD interno), este é o primeiro caminho; o pendrive/HD fica para quando a rede não der certo. *(Nota: O envio por FTP não se aplica ao Xbox One / Series com Xenia, que usa apenas transferência direta para o pendrive/HD USB.)*
 
 ### 📋 Requisitos para a Rede
-* Console **RGH** com a dashboard **Aurora** aberta e conectado à mesma rede local (roteador) do computador.
-* Servidor FTP ativado no Aurora: No controle, vá em **Start** ➡️ **Settings** ➡️ **Network** ➡️ Marcar **Enable FTP Server**.
+* Xbox 360 com a dashboard **Aurora** aberta na tela (o FTP só responde com ela aberta).
+* Xbox na **mesma rede do PC**: cabo no mesmo roteador, ou Wi-Fi **2.4 GHz** (o Wi-Fi do Xbox 360 não pega rede 5G). O app só procura na faixa do PC: o IP do Xbox e o do PC começam com os mesmos três números (ex.: `192.168.1.`).
+* Servidor FTP ligado na Aurora: nas configurações, **Módulos** (*Modules*) ➡️ **FTP Server** ➡️ **Módulo: Ativado** (porta 21), com o usuário e a senha padrão `xboxftp` / `xboxftp` (não trocar: o app conecta com eles).
 
 ### 🛠️ Passo a Passo da Transferência:
-1. Na tela inicial do Xbox 360 Companion no PC, clique em **Preparar Pendrive / HD** ➡️ selecione **Xbox Desbloqueado RGH** ➡️ clique em **Avançar** ➡️ escolha **Enviar direto para o Xbox (Rede)** (*Apenas RGH + Aurora*).
-2. Clique em **Procurar Xbox na Rede** para busca automática, ou digite manualmente o IP do videogame exibido no canto inferior esquerdo da tela do Aurora. Clique em **Conectar**.
-3. O aplicativo sincronizará automaticamente o pacote de scripts (`aurora-scripts`) para a pasta de scripts do Aurora no console.
-4. **No Xbox 360:** Abra o menu de **Scripts** no Aurora e selecione **Xbox 360 Companion**.
-5. Pelo controle do videogame na TV, navegue pelas bibliotecas disponíveis (Internet Archive, Minerva ou armazenamento local do PC).
-6. Selecione o jogo, defina a unidade de destino (`Hdd1` para HD interno ou `Usb0` para USB) e confirme a instalação.
-7. O aplicativo no PC baixará, descompactará e transmitirá o jogo via FTP em tempo real.
+1. Na tela inicial do Xbox 360 Companion no PC ("O que você deseja fazer agora?"), clique em **Catálogo de Jogos**.
+2. Clique no jogo e, em **"Onde você quer salvar este jogo?"**, clique em **Enviar via FTP**.
+3. Na primeira vez abre a **Conexão Automática de Rede**: ela procura o Xbox na rede, testa o FTP, salva a conexão e envia os scripts para a Aurora sozinha. Se não encontrar, clique em **Tentar Novamente** ou em **Digitar IP** ➡️ **Endereço de IP do Xbox** (na Aurora, botão **Back** ➡️ painel *System* ➡️ **IP Address**) ➡️ **Conectar**.
+4. Com a conexão feita, o destino aparece como **Console (FTP): Hdd1:** ➡️ clique em **Adicionar à fila**.
+5. Acompanhe na **Fila** até **Pronto**. O jogo é gravado em `Hdd1:\Content\0000000000000000\<TitleID>\…`.
+
+O outro caminho de rede (**Preparar Pendrive / HD** ➡️ **Xbox 360** ➡️ **Xbox Desbloqueado RGH** ➡️ **Avançar** ➡️ **Enviar direto para o Xbox (Rede)**, com o menu **Scripts** da Aurora) continua no app, mas não é necessário para enviar jogos.
 
 ---
 

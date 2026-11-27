@@ -93,25 +93,25 @@ Ao atender um usuário no WhatsApp, mantenha uma linguagem **simples, amigável,
 
 ### 📡 Método 1: Enviando Jogos pela Rede (Wi-Fi ou Cabo RJ45)
 
-> **Ideal para:** Consoles RGH ou consoles travados com a Aurora já aberta via BadAvatar, que estejam conectados na mesma rede/roteador do computador.
+> **Ideal para:** Consoles RGH/JTAG que **já têm a Aurora funcionando** (por exemplo, com jogos no HD interno) — esse cliente **não precisa preparar pendrive**, começa por aqui. Também serve para consoles travados/LT com a Aurora já aberta via BadAvatar. Pendrive/HD (Método 2) só se a rede não der certo.
 
-#### 🛠️ Passo a Passo para Enviar ao Cliente:
+#### 🛠️ Passo a Passo para Enviar ao Cliente (um passo por vez, começando pelo Xbox):
 
-1. **No Xbox 360 (Ativar o Servidor FTP):**
-   * Na Aurora, pressione **Start** no controle ➡️ **Settings** ➡️ **Network** ➡️ Marque a opção **Enable FTP Server**.
-   * Observe o número de **IP** que aparece no canto inferior esquerdo da tela da TV (exemplo: `192.168.1.100`).
+1. **No Xbox 360, primeiro:**
+   * Xbox na **mesma rede do PC**: cabo no mesmo roteador do computador, ou Wi-Fi na rede **2.4 GHz** (o Wi-Fi do Xbox 360 não pega rede 5G). Repetidor costuma ser outra rede. O app só procura o Xbox na faixa do PC: o IP do Xbox e o do PC começam com os mesmos três números (ex.: `192.168.1.`).
+   * **Aurora aberta na tela** (o FTP só responde com ela aberta).
+   * **FTP ligado:** nas configurações da Aurora, **Módulos** (*Modules*) ➡️ **FTP Server** ➡️ **Módulo: Ativado** (porta 21). Usuário e senha ficam os padrões, `xboxftp` / `xboxftp` — **não trocar**, porque o app conecta com eles.
 
 2. **No Computador (Xbox Companion):**
-   * Abra o Xbox Companion no PC, clique em **Preparar Pendrive / HD** ➡️ **Xbox Desbloqueado RGH** ➡️ **Avançar** ➡️ **Enviar direto para o Xbox (Rede)**.
-   * Clique em **Procurar Xbox na Rede** ou digite o IP do console no campo e clique em **Conectar**.
-   * O aplicativo enviará os scripts de comunicação para a Aurora no videogame automaticamente.
+   * Na tela inicial "O que você deseja fazer agora?", clique em **Catálogo de Jogos** ➡️ clique no jogo ➡️ em **"Onde você quer salvar este jogo?"**, clique em **Enviar via FTP**.
+   * Na primeira vez abre a **Conexão Automática de Rede**: ela procura o Xbox, testa o FTP e envia sozinha os scripts para a Aurora.
+   * Se aparecer "Nenhum console Xbox 360 foi encontrado na rede local": confira o passo 1 e clique em **Tentar Novamente**, ou em **Digitar IP** ➡️ campo **Endereço de IP do Xbox** com o IP do console (na Aurora, botão **Back** ➡️ painel *System* ➡️ **IP Address**) ➡️ **Conectar**.
 
-3. **Na TV pelo Console:**
-   * Abra o menu de **Scripts** dentro da Aurora no Xbox.
-   * Selecione **Xbox 360 Companion**.
-   * Use o controle do videogame para navegar pelos jogos (Minerva Archive, Internet Archive ou arquivos do PC).
-   * Escolha o jogo, selecione a unidade onde quer salvar (`Hdd1` para HD interno ou `Usb0` para pendrive/HD externo) e confirme a instalação.
-   * O computador baixará, converterá e enviará o jogo sozinho para o Xbox!
+3. **Enviar o jogo:**
+   * Conectado, o destino fica **Console (FTP): Hdd1:** (HD interno) ➡️ **Adicionar à fila**.
+   * Acompanhe na aba **Fila** até aparecer **Pronto**. Do segundo jogo em diante, o **Enviar via FTP** já usa o Xbox salvo.
+
+> O outro caminho de rede do app (**Preparar Pendrive / HD** ➡️ **Xbox 360** ➡️ **Xbox Desbloqueado RGH** ➡️ **Avançar** ➡️ **Enviar direto para o Xbox (Rede)** + menu **Scripts** da Aurora) não é necessário: oriente pelo catálogo.
 
 ---
 
