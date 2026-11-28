@@ -79,3 +79,18 @@ Verificado diretamente em `src/server/infrastructure/torrent/torrent.go::Downloa
 - [x] Teste unitario automatizado cobrindo o caso sem `ETA:` e sem progresso
 - [x] `go test -count=1 ./...` aprovado em `src/server`
 - [ ] Versão publicada e validada em campo (aguardando reteste para mover para `closed/`)
+
+## Evidência adicional — chamado #454 (2026-11-27), versão não determinada
+
+Triagem do chamado `#454` (sessão `199810569265156@lid`, `XBOX360_AGENT`, conta 2183). Horários em UTC (BRT = UTC-3).
+
+- **`[203618]` 19:26:10:** *"Tem alguns jogo q não estou conseguindo colocar no HD"*.
+- **`[203619]` 19:26:25:** foto da Fila de tarefas: `Midnight Club 3 - DUB Edition Remix (USA)` em `Processando`, status `Torrenting (Minerva): starting... (5343 MB)`.
+- **`[203620]` 19:26:30:** *"Trava ai e tenho q excluir"*.
+- A foto não mostra há quanto tempo a tarefa estava parada. O operador perguntou *"trava nessa tela?"* (`[204264]`, 28/11 00:47) e a resposta ainda não veio.
+
+**Versão do cliente: não determinada.** A conta 2183 não tem nenhum erro em `errors`, e não houve erro de Minerva na telemetria entre 27/11 17:30 e 28/11 01:00. O contato anterior do cliente foi em 22/09, quando a versão publicada era a 2.12.10x. O atualizador só oferece a versão nova e o usuário pode dispensá-la (`autoUpdateService.ts::dismissVersion`). A 2.12.134 (publicada em 26/11) contém este fix (2.12.131).
+
+**Por que o sintoma aponta para uma versão anterior ao fix.** No código atual, o status `starting...` só dura até a primeira linha de resumo do `aria2c`, que sai a cada 3 s (`--summary-interval=3`, `torrent.go:483`). O watchdog independente (`torrent.go:557-604`) aborta com `ErrDownloadStalled` depois de `app.DownloadStallTimeout` (45 s, `config.go:59`) sem dados, mesmo com o `aria2c` calado. Numa build ≥ 2.12.131, a tarefa não consegue ficar minutos em `starting...` sem virar `0% @ ... (peers/seeders)` ou erro.
+
+**Decisão:** anotado, e o doc fica em `retest/` (regra do Passo 5 da triagem: sem versão, não se conclui regressão). **Para reabrir:** se o cliente estiver em ≥ 2.12.131 e a tela ficar mais de ~1 min em `starting...`, o defeito voltou.
