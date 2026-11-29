@@ -12,6 +12,35 @@
 - **Reincidência:** o modal era conhecido e foi aceito como "ruído" na correção do acesso negado do `fat32format`
   (CHANGELOG, "Ressalva assumida"). Este é o primeiro caso de campo em que ele causou dano.
 
+## Status
+
+- **Corrigido em 2026-11-29**, versão **2.12.138**, commit `dbade1f`.
+- **Onde:** `src/electron-app/infrastructure/fat32Format.ts`:
+  - `buildGuardedWindowsFat32Script`, ramo `> 32 GB`: `$script:formatPromptPossible = $true` e `Suspend-ShellHardwareDetection`
+    antes do `$rawPartitionCmds`; o `finally` chama `Resume-ShellHardwareDetection` e `Close-FormatPrompt`.
+  - `Suspend-ShellHardwareDetection` / `Resume-ShellHardwareDetection`: param e religam `ShellHWDetection`, adotando a sobra
+    parada com início automático.
+  - `$formatPromptSource` (C#, `GodsendFormatPrompt`) + `Close-FormatPrompt`: acham o `#32770` com o texto shell32 4097 (letra
+    trocada) ou o botão 4126 e mandam `WM_COMMAND IDCANCEL`. Também rodam em `Invoke-Fat32FormatTool`, depois de cada tentativa.
+  - `formatWindowsFat32`: o status vira *"Formatando para FAT32… Se o Windows pedir para formatar o disco, clique em Cancelar."*
+- **Testes que rodaram:**
+  - `node --test tests/unit/*.test.cjs`: **504/504**. Em `fat32FormatGuard.test.cjs` entram 4 casos novos, um deles real: uma
+    `MessageBox` aberta por outro processo com o texto 4097 para `Q:` é fechada por `IDCANCEL`, e a busca por `R:` não a toca.
+  - `Close-FormatPrompt` executado sem diálogo aberto, duas vezes: nenhuma linha de erro no log, e o `Add-Type` só compila na
+    primeira.
+  - `go test -run Version .` (backend): ok com 2.12.138.
+- **Não rodou:** a bateria VHD elevada (`run-elevated.ps1`). Esta sessão não tem elevação. O `--verify` agora exige
+  `ShellHWDetection` em `Running` depois de cada cenário e a linha de suspensão em S4/S5. Em S4/S5 o dono confere também, a
+  olho, se o modal aparece na tela.
+- **O que falta para `closed/`:**
+  1. bateria VHD elevada: `npx tsc; node scripts/vhd-format-test/generate.cjs <dir>`, depois (admin)
+     `powershell -File scripts/vhd-format-test/run-elevated.ps1 -WorkDir <dir>`, depois `generate.cjs --verify <dir>`;
+  2. versão 2.12.138 publicada (`build-and-upload.ps1`, do dono);
+  3. preparo com "Formatar antes" num pendrive > 32 GB real sem modal aberto ao fim, e nenhum novo caso como o #464.
+- **Tarefas:** T1 feita, hipótese (a), com a (b) descartada (ver Análise). T2 feita: fechamento do modal + aviso no status.
+  **T3 não feita**: sem o modal, a formatação concorrente perde o gatilho no preparo. Reabrir como tarefa própria se aparecer
+  `lstat UNKNOWN` em `D:\apps\` com o volume fora de FAT32 na 2.12.138+.
+
 ## Sintoma, na ordem em que a cliente viveu
 
 Pendrive de **117,2 GB** (D:), Windows 10 19045, Companion **2.12.134**. Horários em UTC (Brasil = UTC-3).
