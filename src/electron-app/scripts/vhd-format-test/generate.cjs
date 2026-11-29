@@ -111,6 +111,8 @@ function verify(outDir) {
       r.recreated = recreated;
       if (s.expectRecreate !== null && recreated !== s.expectRecreate) problems.push(`recriou a tabela=${recreated}, esperado ${s.expectRecreate}`);
       if (s.expectLog && !s.expectLog.test(log)) problems.push(`log sem ${s.expectLog}`);
+      if (r.shellHw !== "Running") problems.push(`ShellHWDetection ${r.shellHw} depois do cenario`);
+      if (s.sizeMb > 32768 && !/Deteccao de Hardware do Shell suspensa/.test(log)) problems.push("> 32 GB sem suspender a Deteccao de Hardware do Shell");
     }
     if (problems.length) failed++;
     console.log(`${s.id} ${problems.length ? "FALHOU" : "ok"} (recriou=${r && r.recreated}) — ${s.note}${problems.length ? ": " + problems.join("; ") : ""}`);

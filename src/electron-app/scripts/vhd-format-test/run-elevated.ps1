@@ -100,6 +100,9 @@ foreach ($s in $manifest.scenarios) {
     & $psExe -NoProfile -ExecutionPolicy Bypass -File $ps1 | Out-Null
     $r.exitCode = [int]$LASTEXITCODE
     $r.seconds = [Math]::Round($sw.Elapsed.TotalSeconds, 1)
+    # O ramo > 32 GB suspende a Deteccao de Hardware do Shell (modal "Formate o disco", chamado #464);
+    # o servico tem de voltar a Running em todo cenario, inclusive quando o formatador falha.
+    $r.shellHw = [string](Get-Service -Name ShellHWDetection -ErrorAction SilentlyContinue).Status
 
     Update-Disk -Number $n
     $fd = Get-Disk -Number $n

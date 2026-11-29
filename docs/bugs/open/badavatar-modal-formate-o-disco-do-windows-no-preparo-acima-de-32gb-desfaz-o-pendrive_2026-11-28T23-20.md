@@ -1,0 +1,161 @@
+# Bug: no preparo de pendrive/HD acima de 32 GB o Windows abre o modal "Formate o disco na unidade D:", e o clique em "Formatar disco" reformata o dispositivo por fora do app (exFAT/NTFS) e desfaz o preparo
+
+- **Detectado em:** 2026-11-28 23:20 (chamado #464 do painel, sessão `5511987980719`, `XBOX360_AGENT`)
+- **Origem:** conversa de suporte + telemetria (erro **15067**) + leitura de
+  `src/electron-app/infrastructure/fat32Format.ts::buildGuardedWindowsFat32Script` (ramo `> 32 GB`, linhas 429-500)
+- **Classe:** falha funcional (o preparo dá certo, e o modal do próprio Windows, aberto durante ele, o desfaz)
+- **Severidade:** P1. Nos **2 de 2** preparos com formatação desta cliente o modal apareceu, e nos dois o clique
+  em "Formatar disco" destruiu o FAT32 recém-gravado. A cliente terminou a noite com o pendrive em **NTFS**,
+  sem Aurora/BadAvatar, e ~1h30 de suporte.
+- **Complexidade:** média. O modal é efeito do estado RAW, que o ramo `> 32 GB` cria **de propósito** (ver
+  Causa raiz). Suprimir o modal sem devolver o NTFS que bloqueia o `fat32format` pede teste em hardware.
+- **Reincidência:** o modal era conhecido e foi aceito como "ruído" na correção do acesso negado do `fat32format`
+  (CHANGELOG, "Ressalva assumida"). Este é o primeiro caso de campo em que ele causou dano.
+
+## Sintoma, na ordem em que a cliente viveu
+
+Pendrive de **117,2 GB** (D:), Windows 10 19045, Companion **2.12.134**. Horários em UTC (Brasil = UTC-3).
+
+1. **00:43** — primeiro preparo com "Formatar antes" (modo RGH). O app mostra "Formatando para FAT32..."
+   **[206589]** e 38 s depois aparece o modal do Windows *"Formate o disco na unidade D: para poder usá-lo.
+   Deseja formatar?"* **[206591]**. A cliente não clica em nada, e o app conclui: "Pronto! O pendrive está
+   preparado" **[206594]**. **O modal continua aberto na tela.**
+2. **02:01** — a cliente reabre o app para preparar de novo (agora LT) e manda print do **mesmo modal**, que
+   continuava aberto **[206706]**. O agente responde *"Clique em Formatar disco nessa janela do Windows"*
+   **[206707]**. O Windows formata no padrão dele: às **02:05** o app já mostra o pendrive como **exFAT**
+   **[206714]**, e o FAT32 preparado às 00:45 foi apagado.
+3. **02:10–02:11** — novo preparo com "Formatar antes": confirmação do app **[206725]**, UAC **[206727]**,
+   "Formatando para FAT32..." **[206729]**, e de novo o modal **[206731]**. O agente manda clicar em "Formatar
+   disco" **[206732]**. Abre a janela de formatação do Windows: *"Formatar BADAVATAR (D:)"*, *"exFAT (Padrão)"*,
+   128 KB **[206733]**. O rótulo `BADAVATAR` mostra que o `fat32format` do app já tinha terminado.
+4. **02:12–02:13** — o agente manda trocar para FAT32 **[206734]**. Acima de 32 GB a janela do Windows não
+   oferece FAT32, e a cliente escolhe **NTFS**, 4096 bytes, e clica em Iniciar. Enquanto isso o app copiava a
+   Aurora. Às **02:12:40** a telemetria registra o erro **15067**, e a tela do app mostra *"Não foi possível
+   gravar no seu pendrive ou HD (D:) porque ele desconectou ou falhou no meio da cópia..."* **[206735]**.
+5. **02:15** — *"Formatação Concluída."* em **NTFS** **[206738]**. O dispositivo fica em NTFS, sem nada.
+
+## Evidência
+
+| id | o que prova |
+|---|---|
+| `Wpp_proccess` 206589 → 206591 | o modal aparece **durante** o "Formatando para FAT32..." do app, 38 s depois |
+| 206594 | o preparo termina certo mesmo com o modal aberto: o modal não é erro do preparo, é armadilha posterior |
+| 206706 / 206707 → 206714 | o modal antigo continuava aberto 1h18 depois; um clique em "Formatar disco" trocou o FAT32 por exFAT |
+| 206729 → 206731 | o modal se repete no segundo preparo com formatação (2 de 2) |
+| 206733 | janela do Windows com rótulo `BADAVATAR`: o volume já era o FAT32 do app quando o Windows o reformatou |
+| 206735 / 206738 | formatação NTFS do Windows em paralelo com a cópia do app; o resultado final é NTFS |
+| telemetria **15067** | `2026-11-29 02:12:40`, `xbox-360-companion/electron-main`, `badAvatarHandlers.ts`, `tools:badavatar-prepare`, `ElectronApp v2.12.134`, `win32/x64/10.0.19045`: `UNKNOWN: unknown error, lstat 'D:\apps\Aurora\Media\Locales\ES-ES.xzp'`. É a cópia da Aurora perdendo o volume no meio da formatação do Windows. Sem `account_id`. |
+
+Consultas (via `/diag/query`):
+
+```sql
+SELECT id, project, time, status, LEFT(message,220) FROM errors
+ WHERE time BETWEEN '2026-11-29 00:30:00' AND '2026-11-29 02:30:00' AND project LIKE '%xbox%';
+-- 1 linha: 15067 (acima)
+```
+
+## Causa raiz (provada no código e no CHANGELOG)
+
+`fat32Format.ts::buildGuardedWindowsFat32Script`, ramo `else` (`$targetBytes > 32 GB`, linhas 429-500):
+
+- `$rawPartitionCmds` faz `clean` → `convert mbr` → `create partition primary` → `active` →
+  **`assign letter=X`, sem `format`** (linhas 443-450). A partição recebe letra **sem sistema de arquivos**
+  (RAW), e o Shell do Windows reage a volume RAW montado abrindo o modal *"Formate o disco na unidade X:"*.
+- O comentário das linhas 435-441 diz que isso é deliberado: a pré-formatação NTFS que suprimia o modal
+  (2.12.62) bloqueava a escrita bruta do `fat32format` com `GetLastError()=5`. O texto termina com *"O modal
+  volta a ser possivel por alguns segundos; formatar e o que o usuario pediu, o modal e so ruido."*
+- `CHANGELOG.md:693` repete: *"Ressalva assumida: o modal ... volta a ser possivel por alguns segundos ... E
+  ruido"*.
+
+Este chamado desmente a premissa de que o modal é só ruído:
+
+1. **O modal não some quando o `fat32format` termina.** Ele fica aberto na tela depois do "Pronto" (passos 1→2,
+   1h18 aberto).
+2. **Clicar em "Formatar disco" depois do preparo reformata o volume já preparado**, no padrão do Windows: exFAT
+   acima de 32 GB, ou NTFS se o usuário escolher, porque FAT32 não aparece nessa janela acima de 32 GB.
+3. **Clicar durante o preparo faz duas formatações concorrerem**, e o app reporta a falha como "desconectou"
+   (passo 4), o que manda o usuário trocar porta, cabo ou pendrive sem motivo.
+
+O ramo `<= 32 GB` não passa por aqui no caminho comum (`Format-Volume` direto). Os dois `diskpart` de
+recurso dele já incluem `format fs=...` antes do `assign`.
+
+## Escopo — o que NÃO é este bug
+
+- **O agente mandando clicar em "Formatar disco" e escolher FAT32** é bug do agente/KB, registrado à parte na
+  dsg: `digitalstoregamesproject/docs/modules/chatbot-whatsapp/areas/prompt-kb/bugs/2026-11-28-agente-xbox360-manda-clicar-formatar-disco-no-modal-do-windows-durante-o-preparo.md`.
+  Cada doc vale sozinho: sem o modal, o agente não teria o que mandar clicar; com o modal, um usuário sem
+  agente clica do mesmo jeito.
+- `badavatar-dispositivo-preparado-aparece-como-nao-formatado-no-xbox-360_2026-10-08T17-09.md` (`retest/`)
+  cita o modal só como histórico. Aquele defeito é o console ler "Não formatado" um pendrive FAT32 válido.
+  Aqui o pendrive deixa de ser FAT32 no PC.
+- A mensagem "desconectou ou falhou no meio da cópia" está certa para a falha real de USB. Aqui o diagnóstico
+  ficou errado porque a causa foi a formatação concorrente. Isso entra como tarefa T3, não como doc separado.
+
+## Análise para a correção (2026-11-28)
+
+Símbolos abertos:
+
+- `fat32Format.ts::buildGuardedWindowsFat32Script`: script elevado único; `try` → `catch` (log + `exit 1`) →
+  `finally` (`Restore-Fat32RawWriteProtection`), e o `finally` roda também no caminho do `exit 1`. O ramo
+  `> 32 GB` cria a partição crua (`$rawPartitionCmds`) antes do `Invoke-Fat32FormatTool` e, na falha, devolve
+  NTFS. A conferência final (FAT32, MBR, partição única) roda **antes** do `finally`.
+- `fat32Format.ts::Invoke-Fat32FormatTool` (PowerShell): até 5 tentativas `"Y" | & $fatExe "X:"`, cada uma
+  depois de `Close-ExplorerWindows`, que fecha só janelas de pasta (`Shell.Application.Windows()`), **não** o
+  modal.
+- `fat32Format.ts::formatWindowsFat32`: emite `"Formatando para FAT32…"` (percent 8) antes do script elevado. O
+  status chega sem tradução à tela por `badAvatarUsbService.ts:679` e `fixedBadAvatarPreparationService.ts:690`
+  (`onProgress({ status: progress.status, ... })`). Nenhum teste fixa o texto.
+- `scripts/vhd-format-test/run-elevated.ps1` + `generate.cjs --verify`: S4/S5 são os cenários `> 32 GB`; o harness
+  roda elevado (UAC), e esta sessão **não** é elevada (`net session` falha), então a bateria fica para o dono.
+
+Comandos que provaram algo:
+
+- `LoadString(shell32.dll, id)` com `LoadLibraryEx(..., 0x22)` neste Windows pt-BR (script em scratchpad):
+  **4097** = `Formate o disco na unidade %c: para poder usá-lo.`, **4124** = `Deseja formatar?`, **4126** =
+  `Formatar disco`. É o texto do print [206591]; dá para achar o modal pelo texto do próprio Windows, em
+  qualquer idioma, trocando `%c` pela letra.
+- `sc query ShellHWDetection` → `RUNNING`, `STOPPABLE`.
+
+Hipóteses:
+
+- (a) parar `ShellHWDetection`: padrão comum em script de disco, mas há relato de Windows em que o modal
+  apareceu mesmo assim (Microsoft Tech Community, "Unable to suppress confirmation popups in PowerShell for
+  Format-Volume"). **Sozinha não basta.** Mantida como primeira defesa.
+- (b) volume sem letra para o `fat32format`: **descartada**. O utilitário recebe `X:` e abre `\\.\X:`; mudar isso é
+  trocar o caminho de escrita que acabou de ser estabilizado (acesso negado, 2.12.62).
+- Voltar ao NTFS prévio: **descartada**, é o `GetLastError()=5` documentado no próprio script.
+
+O que fazer:
+
+1. **T1**: no ramo `> 32 GB`, `Suspend-ShellHardwareDetection` antes da partição crua e
+   `Resume-ShellHardwareDetection` no `finally`, adotando sobra de execução morta (serviço parado com início
+   automático), como a liberação do Defender. Teste: unidade que confere a ordem (suspende antes de
+   `$rawPartitionCmds` e religa no `finally`) e a adoção da sobra.
+2. **T2a**: `Close-FormatPrompt X`: helper C# (`Add-Type`, uma vez) que acha diálogo `#32770` com o texto 4097
+   (letra trocada) ou botão 4126 e manda `WM_COMMAND IDCANCEL`. Chamado depois de cada tentativa do
+   `fat32format` e no `finally`, depois de religar o serviço. Teste: executa o helper contra uma `MessageBox`
+   real aberta por outro processo com o texto do modal e confere que fecha. Sem elevação, roda neste PC.
+3. **T2b**: status `"Formatando para FAT32…"` ganha *"Se o Windows pedir para formatar o disco, clique em
+   Cancelar."*, para o intervalo em que o modal ainda pode estar aberto durante o `fat32format`.
+4. Bateria VHD: `run-elevated.ps1` grava o estado do `ShellHWDetection` depois de cada cenário; o `--verify`
+   exige `Running` em todos e a linha de suspensão no log de S4/S5. Roda o dono, elevado.
+5. **T3 fica fora desta correção**: com o modal suprimido ou fechado, a formatação concorrente deixa de ter
+   gatilho no preparo; só sobra o usuário formatar por conta própria no meio da cópia.
+
+## Tarefas propostas / Próximos passos
+
+- **T1 — suprimir o modal sem voltar ao NTFS prévio** (`fat32Format.ts`, ramo `> 32 GB`). Hipóteses, **nenhuma
+  verificada**:
+  - (a) parar o serviço `ShellHWDetection` durante o `clean`…`fat32format` e religar no `finally` (o script já é
+    elevado e já usa `finally` para desfazer a liberação do Defender);
+  - (b) entregar o volume ao `fat32format` sem letra montada no Shell, se o utilitário aceitar caminho de volume
+    (`\\?\Volume{GUID}`). É preciso abrir o fonte ou a ajuda do `fat32format` antes.
+  - Teste: bateria em VHD com elevação (`src/electron-app/scripts/vhd-format-test/run-elevated.ps1`) em disco > 32 GB, conferindo
+    que o modal não aparece (ou que `ShellHWDetection` volta a `Running` também quando o formatador falha).
+- **T2 — se o modal ainda puder aparecer, fechá-lo ao fim do preparo e avisar na UI**: texto no "Formatando
+  para FAT32..." do tipo *"Se o Windows pedir para formatar o disco, clique em Cancelar: o programa já está
+  formatando."* Teste: snapshot do texto da tela de preparo.
+- **T3 — detectar a reformatação externa**: quando a cópia falha com `UNKNOWN`/`ENOENT` em `D:\apps\...` e
+  `Get-Volume` mostra sistema de arquivos ≠ FAT32, dizer "o disco foi formatado por fora do programa" em vez de
+  "desconectou". Teste: unidade do mapeamento de erro com `lstat UNKNOWN` + volume NTFS.
+- Corrigir a "Ressalva assumida" no CHANGELOG/AGENTS quando T1 ou T2 entrar.

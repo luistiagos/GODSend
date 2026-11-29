@@ -84,6 +84,8 @@ $exePath = '${escapedExe}'
 $script:lastFat32Error = ''
 $script:cfaAllowlistAdded = $false
 $script:cfaManualAllowNeeded = $false
+$script:shellHwSuspended = $false
+$script:formatPromptPossible = $false
 '=== fat32format ${letter}: ===' | Out-File -FilePath $log -Encoding utf8
 
 function Normalize-VolumeGuid([string]$value) {
@@ -253,6 +255,108 @@ function Write-Fat32AccessDiagnostics([string]$drvLetter) {
   }
 }
 
+# A particao crua do ramo > 32 GB faz o Windows abrir "Formate o disco na unidade X:". O modal nao
+# fecha quando o fat32format termina, e um clique em "Formatar disco" depois do preparo reformata o
+# volume pronto em exFAT ou NTFS (chamado #464). Duas defesas, porque nenhuma basta sozinha: suspender
+# a Deteccao de Hardware do Shell, que entrega a chegada do volume ao Explorer (ha relato de Windows
+# em que o modal aparece mesmo assim), e fechar o modal pelo texto que o proprio shell32 usa.
+function Suspend-ShellHardwareDetection {
+  try {
+    $svc = Get-Service -Name ShellHWDetection -ErrorAction Stop
+    if ($svc.Status -eq 'Running') {
+      Stop-Service -Name ShellHWDetection -Force -ErrorAction Stop
+    } elseif ([string]$svc.StartType -ne 'Automatic') {
+      return
+    }
+    # Parado com inicio automatico e sobra de execucao que morreu antes do finally; adotar, como a
+    # liberacao do Defender, para o AutoPlay nao ficar desligado ate o proximo boot.
+    $script:shellHwSuspended = $true
+    'Deteccao de Hardware do Shell suspensa durante a formatacao (evita o modal "Formate o disco").' | Out-File -FilePath $log -Append -Encoding utf8
+  } catch {
+    "Nao foi possivel suspender a Deteccao de Hardware do Shell: $($_.Exception.Message)" | Out-File -FilePath $log -Append -Encoding utf8
+  }
+}
+
+function Resume-ShellHardwareDetection {
+  if (-not $script:shellHwSuspended) { return }
+  try {
+    Start-Service -Name ShellHWDetection -ErrorAction Stop
+    $script:shellHwSuspended = $false
+    'Deteccao de Hardware do Shell religada.' | Out-File -FilePath $log -Append -Encoding utf8
+  } catch {
+    "Nao foi possivel religar a Deteccao de Hardware do Shell: $($_.Exception.Message)" | Out-File -FilePath $log -Append -Encoding utf8
+  }
+}
+
+# shell32.dll 4097 = "You need to format the disk in drive %c: before you can use it." e 4126 = "Format
+# disk", no idioma do Windows (pt-BR: "Formate o disco na unidade %c: para poder usa-lo." / "Formatar
+# disco"). IDCANCEL equivale ao Cancelar do modal.
+$formatPromptSource = @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class GodsendFormatPrompt {
+  delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc cb, IntPtr lParam);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hWnd, StringBuilder buf, int max);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, IntPtr wParam, StringBuilder lParam, uint flags, uint timeout, out IntPtr result);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadLibraryEx(string file, IntPtr reserved, uint flags);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int LoadString(IntPtr module, uint id, StringBuilder buf, int max);
+
+  public static string Shell32Text(uint id) {
+    IntPtr shell32 = LoadLibraryEx("shell32.dll", IntPtr.Zero, 0x22);
+    StringBuilder buf = new StringBuilder(512);
+    if (shell32 == IntPtr.Zero || LoadString(shell32, id, buf, buf.Capacity) <= 0) return null;
+    return buf.ToString();
+  }
+
+  // GetWindowText nao le controle de outro processo; WM_GETTEXT le, e o timeout evita travar num Explorer pendurado.
+  static string ControlText(IntPtr hWnd) {
+    StringBuilder buf = new StringBuilder(1024);
+    IntPtr ignored;
+    if (SendMessageTimeout(hWnd, 0x000D, (IntPtr)buf.Capacity, buf, 0x0002, 500, out ignored) == IntPtr.Zero) return "";
+    return buf.ToString();
+  }
+
+  public static int Close(string promptText, string buttonText) {
+    int closed = 0;
+    EnumWindows(delegate (IntPtr top, IntPtr unused) {
+      StringBuilder cls = new StringBuilder(64);
+      GetClassName(top, cls, cls.Capacity);
+      if (cls.ToString() != "#32770") return true;
+      bool match = false;
+      EnumChildWindows(top, delegate (IntPtr child, IntPtr unused2) {
+        string text = ControlText(child);
+        if ((promptText != null && text.Contains(promptText)) || (buttonText != null && text.Replace("&", "") == buttonText)) {
+          match = true;
+          return false;
+        }
+        return true;
+      }, IntPtr.Zero);
+      if (match && PostMessage(top, 0x0111, (IntPtr)2, IntPtr.Zero)) closed++;
+      return true;
+    }, IntPtr.Zero);
+    return closed;
+  }
+}
+'@
+
+function Close-FormatPrompt([string]$drvLetter) {
+  try {
+    if (-not ('GodsendFormatPrompt' -as [type])) { Add-Type -TypeDefinition $formatPromptSource -ErrorAction Stop }
+    $promptText = [GodsendFormatPrompt]::Shell32Text(4097)
+    if ($promptText) { $promptText = $promptText.Replace('%c', $drvLetter) }
+    $closed = [GodsendFormatPrompt]::Close($promptText, [GodsendFormatPrompt]::Shell32Text(4126))
+    if ($closed -gt 0) {
+      "Modal ""Formate o disco"" do Windows fechado ($closed janela(s))." | Out-File -FilePath $log -Append -Encoding utf8
+    }
+  } catch {
+    "Nao foi possivel procurar o modal ""Formate o disco"": $($_.Exception.Message)" | Out-File -FilePath $log -Append -Encoding utf8
+  }
+}
+
 function Invoke-Fat32FormatTool([string]$drvLetter, [string]$fatExe) {
   if (-not $fatExe -or -not (Test-Path $fatExe)) {
     return $false
@@ -267,6 +371,7 @@ function Invoke-Fat32FormatTool([string]$drvLetter, [string]$fatExe) {
     $ec = $LASTEXITCODE
     $outStr = ($out -join [Environment]::NewLine).Trim()
     $outStr | Out-File -FilePath $log -Append -Encoding utf8
+    if ($script:formatPromptPossible) { Close-FormatPrompt $drvLetter }
     if ($ec -eq 0 -and $outStr -notmatch 'Failed to open device|GetLastError\(\)=32') {
       $script:lastFat32Error = ''
       return $true
@@ -437,8 +542,10 @@ try {
     # escrita quando nenhum sistema de arquivos esta montado ali. A pre-formatacao NTFS que
     # existia aqui foi acrescentada na 2.12.62 apenas para suprimir o modal "Formate o disco
     # na unidade X:" e devolvia justamente o estado que bloqueia a gravacao com
-    # GetLastError()=5. O modal volta a ser possivel por alguns segundos; formatar e o que
-    # o usuario pediu, o modal e so ruido.
+    # GetLastError()=5. O modal nao e ruido: aberto, ele desfaz o preparo (ver
+    # Suspend-ShellHardwareDetection e Close-FormatPrompt).
+    $script:formatPromptPossible = $true
+    Suspend-ShellHardwareDetection
     $recreated = $false
     $rawPartitionCmds = @(
       "select disk $diskNo",
@@ -547,6 +654,10 @@ try {
   # O PowerShell roda o finally antes de efetivar o 'exit 1' do catch, entao a liberacao
   # no Defender tambem e desfeita quando a formatacao falha.
   Restore-Fat32RawWriteProtection $exePath
+  # O modal pode ter sido aberto antes da suspensao valer ou apesar dela; fecha-lo so depois de
+  # religar o servico pega tambem um aberto nesse meio-tempo.
+  Resume-ShellHardwareDetection
+  if ($script:formatPromptPossible) { Close-FormatPrompt '${letter}' }
 }
 
 Close-ExplorerWindows '${letter}'
@@ -677,7 +788,10 @@ async function formatWindowsFat32(
   onProgress({ status: "Preparando dispositivo…", percent: 4 });
 
   try {
-    onProgress({ status: "Formatando para FAT32…", percent: 8 });
+    onProgress({
+      status: "Formatando para FAT32… Se o Windows pedir para formatar o disco, clique em Cancelar.",
+      percent: 8,
+    });
     const innerScript = buildGuardedWindowsFat32Script(
       letter,
       exe || "",

@@ -197,6 +197,80 @@ test("falha na formatacao devolve a particao a NTFS em vez de deixar o HD em RAW
   assert.ok(script.includes("devolvendo a particao a NTFS"));
 });
 
+// ---- modal "Formate o disco na unidade X:" (chamado #464) ----
+
+test("> 32 GB suspende a Deteccao de Hardware do Shell antes da particao crua e religa no finally", () => {
+  const script = bigDriveScript();
+  const bigBranch = script.slice(script.indexOf("Formatando unidade (> 32 GB)"));
+  const suspend = bigBranch.indexOf("\n    Suspend-ShellHardwareDetection\n");
+  assert.ok(suspend > 0 && suspend < bigBranch.indexOf("$rawPartitionCmds = @("), "suspende antes do diskpart deixar o volume RAW");
+  assert.ok(bigBranch.indexOf("$script:formatPromptPossible = $true") < suspend);
+  // O catch faz 'exit 1': so no finally o servico volta tambem quando a formatacao falha.
+  const tail = script.slice(script.lastIndexOf("} finally {"));
+  assert.match(tail, /Restore-Fat32RawWriteProtection \$exePath[\s\S]*?\n  Resume-ShellHardwareDetection\s+if \(\$script:formatPromptPossible\) \{ Close-FormatPrompt 'D' \}/);
+  // O ramo <= 32 GB formata antes do assign e nao mexe no servico.
+  const small = smallDriveScript();
+  const smallBody = small.slice(small.indexOf("try {\n  Close-ExplorerWindows"), small.indexOf("} else {\n    \"Formatando unidade (> 32 GB)"));
+  assert.ok(!smallBody.includes("Suspend-ShellHardwareDetection"));
+});
+
+test("servico parado com inicio automatico e sobra de execucao morta e volta a ser religado", () => {
+  const script = bigDriveScript();
+  const fn = (name) => {
+    const start = script.indexOf(`function ${name} {`);
+    assert.ok(start >= 0, `${name} existe no script`);
+    return script.slice(start, script.indexOf("\n}\n", start) + 2);
+  };
+  const suspend = fn("Suspend-ShellHardwareDetection");
+  // Parado e desabilitado pelo usuario: nao e nosso, nao religar.
+  assert.ok(suspend.includes("} elseif ([string]$svc.StartType -ne 'Automatic') {\n      return\n    }"));
+  assert.ok(suspend.indexOf("$script:shellHwSuspended = $true") > suspend.indexOf("elseif"));
+  const resume = fn("Resume-ShellHardwareDetection");
+  assert.ok(resume.includes("if (-not $script:shellHwSuspended) { return }"));
+});
+
+test("fat32format tentado com o modal possivel fecha o modal depois de cada tentativa", () => {
+  const tool = psFunction(bigDriveScript(), "Invoke-Fat32FormatTool");
+  const run = tool.indexOf('& $fatExe "$($drvLetter):"');
+  const close = tool.indexOf("if ($script:formatPromptPossible) { Close-FormatPrompt $drvLetter }");
+  assert.ok(run > 0 && close > run && close < tool.indexOf("if ($ec -eq 0"));
+});
+
+test("Close-FormatPrompt fecha o modal do Windows da letra pedida e so ele (MessageBox real)", (t) => {
+  if (process.platform !== "win32") {
+    t.skip("janelas Win32 disponiveis somente no Windows");
+    return;
+  }
+  const script = bigDriveScript();
+  const source = script.slice(script.indexOf("$formatPromptSource = @'"), script.indexOf("\n'@\n") + 4);
+  const executed = runPowerShellCode([
+    source,
+    "Add-Type -TypeDefinition $formatPromptSource -ErrorAction Stop",
+    "$template = [GodsendFormatPrompt]::Shell32Text(4097)",
+    "$q = $template.Replace('%c', 'Q')",
+    "$r = $template.Replace('%c', 'R')",
+    // O modal real e um #32770 do Explorer; a MessageBox de outro processo tem a mesma classe e o
+    // texto num controle filho, como ele.
+    "$child = \"Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.MessageBox]::Show('$($q.Replace(\"'\", \"''\"))', 'Microsoft Windows')\"",
+    "$p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($child))) -PassThru",
+    "$wrong = 0; $closed = 0",
+    "for ($i = 0; $i -lt 60 -and $closed -eq 0; $i++) {",
+    "  Start-Sleep -Milliseconds 250",
+    "  $wrong += [GodsendFormatPrompt]::Close($r, $null)",
+    "  $closed = [GodsendFormatPrompt]::Close($q, $null)",
+    "}",
+    "$exited = $p.WaitForExit(5000)",
+    "if (-not $exited) { $p.Kill() }",
+    "[ordered]@{ template = $template; wrong = $wrong; closed = $closed; exited = $exited } | ConvertTo-Json -Compress",
+  ].join("\n"));
+  assert.equal(executed.status, 0, executed.stderr || executed.stdout);
+  const result = JSON.parse(executed.stdout.trim());
+  assert.match(result.template, /%c:/, "shell32 4097 e o texto do modal com a letra em %c");
+  assert.equal(result.wrong, 0, "modal de outra letra nao e fechado");
+  assert.equal(result.closed, 1);
+  assert.equal(result.exited, true, "IDCANCEL fechou a janela");
+});
+
 
 test("libera o fat32format no acesso controlado a pastas e desfaz a liberacao no fim", () => {
   const script = bigDriveScript();
