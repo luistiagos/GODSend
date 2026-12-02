@@ -71,6 +71,56 @@ func CompanionDiscFolders(gameDir string) []string {
 	return found
 }
 
+// ProfileFolderName is the "all profiles" account folder every console content path goes
+// through: Content/0000000000000000/<TitleID>/<contentType>/.
+const ProfileFolderName = "0000000000000000"
+
+// GameRootContentDir returns the Content folder that sits directly in gameDir, the folder of
+// a playable disc, when it holds the Content/0000000000000000 tree — "" for anything else,
+// including a folder with no default.xex (a GOD package or an install disc's own folder).
+// Some rips ship the whole release in one folder: default.xex at the root and the install disc
+// as the Content tree beside it. That tree is a payload for the console's Content/ folder, not
+// part of the game folder, which the console never reads Content from.
+func GameRootContentDir(gameDir string) string {
+	if _, err := FolderXEXExecInfo(gameDir); err != nil {
+		return ""
+	}
+	entries, err := os.ReadDir(gameDir)
+	if err != nil {
+		return ""
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.EqualFold(entry.Name(), "Content") {
+			continue
+		}
+		content := filepath.Join(filepath.Clean(gameDir), entry.Name())
+		profiles, err := os.ReadDir(content)
+		if err != nil {
+			return ""
+		}
+		for _, profile := range profiles {
+			if profile.IsDir() && strings.EqualFold(profile.Name(), ProfileFolderName) {
+				return content
+			}
+		}
+		return ""
+	}
+	return ""
+}
+
+// NonGameFolders returns the folders below gameDir that are not copied with the game: another
+// disc of the same title nested in it (CompanionDiscFolders) and the Content tree beside its
+// default.xex (GameRootContentDir), which FindCompanionContentPayloads installs on its own.
+// It is the single owner of that rule: every copy, archive and size count of a XEX folder
+// asks it, so no path can write the install disc a second time inside the game folder.
+func NonGameFolders(gameDir string) []string {
+	folders := CompanionDiscFolders(gameDir)
+	if content := GameRootContentDir(gameDir); content != "" {
+		folders = append(folders, content)
+	}
+	return folders
+}
+
 // WithinAnyDir reports whether path is one of dirs or sits under one of them.
 func WithinAnyDir(path string, dirs []string) bool {
 	for _, dir := range dirs {

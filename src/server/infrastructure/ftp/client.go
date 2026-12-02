@@ -491,8 +491,9 @@ func (s *Service) TransferXEX(xexFolder, folderName string, conn *models.XboxCon
 	s.App.Logf("FTP XEX Dest: %s", base)
 	MkdirAll(fc, base)
 
-	// Another disc of the same title nested in the game folder is not part of the game.
-	nestedDiscs := utils.CompanionDiscFolders(xexFolder)
+	// Another disc of the same title nested in the game folder, and the Content tree beside its
+	// default.xex, are not part of the game (utils.NonGameFolders).
+	nestedDiscs := utils.NonGameFolders(xexFolder)
 	var totalSize int64
 	var totalFiles int
 	filepath.Walk(xexFolder, func(p string, i os.FileInfo, e error) error {

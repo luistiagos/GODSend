@@ -1273,8 +1273,9 @@ func CreateZipFromDir(dir, outPath string) error {
 	w := zip.NewWriter(f)
 	defer w.Close()
 
-	// Another disc of the same title nested in the game folder is not part of the game.
-	nestedDiscs := CompanionDiscFolders(dir)
+	// Another disc of the same title nested in the game folder, and the Content tree beside its
+	// default.xex, are not part of the game (utils.NonGameFolders).
+	nestedDiscs := NonGameFolders(dir)
 	return filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
 		if err == nil && info.IsDir() && WithinAnyDir(path, nestedDiscs) {
 			return filepath.SkipDir

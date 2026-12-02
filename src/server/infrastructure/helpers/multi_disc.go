@@ -25,7 +25,7 @@ const ContentPlaceholderTitleID = "FFED2000"
 
 // profileFolder is the "all profiles" account folder every console content path goes
 // through: Content/0000000000000000/<TitleID>/<contentType>/.
-const profileFolder = "0000000000000000"
+const profileFolder = utils.ProfileFolderName
 
 // defaultContentTypeDir is the content-type folder secondary-disc installs use when the
 // package header does not declare one.
@@ -54,21 +54,29 @@ type CompanionContent struct {
 // the game. The parent Title ID comes from the package header whenever it parses, because a
 // retail installer addresses its own tree under the placeholder FFED2000 while the console
 // looks the content up by the game's real Title ID. Another disc of the same title nested
-// inside excludeDir (utils.CompanionDiscFolders) is not part of the game and is searched too.
+// inside excludeDir (utils.CompanionDiscFolders) is not part of the game and is searched too, and
+// so is the Content tree that sits beside the game's own default.xex (utils.GameRootContentDir):
+// a rip that keeps the playable disc at its root carries the install disc there, and that tree
+// is the payload, not game data. Nothing else inside excludeDir is ever a payload.
 func FindCompanionContentPayloads(dir, excludeDir string) []CompanionContent {
 	if dir == "" {
 		return nil
 	}
 	var nestedDiscs []string
+	gameContent := ""
 	if excludeDir != "" {
 		nestedDiscs = utils.CompanionDiscFolders(excludeDir)
+		gameContent = utils.GameRootContentDir(excludeDir)
 	}
 	var found []CompanionContent
 	_ = filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
 		if err != nil || info == nil || !info.IsDir() {
 			return nil
 		}
-		if excludeDir != "" && isWithinDir(p, excludeDir) && !utils.WithinAnyDir(p, nestedDiscs) {
+		if gameContent != "" && (isWithinDir(p, gameContent) || sameDir(p, excludeDir)) {
+			// The game is the rip's root: its Content tree sits beside default.xex and is the
+			// install disc, not game data. Keep walking down to it (see utils.NonGameFolders).
+		} else if excludeDir != "" && isWithinDir(p, excludeDir) && !utils.WithinAnyDir(p, nestedDiscs) {
 			for _, disc := range nestedDiscs {
 				if isWithinDir(disc, p) {
 					return nil // on the way to a nested disc: keep walking, never a payload itself
@@ -84,6 +92,12 @@ func FindCompanionContentPayloads(dir, excludeDir string) []CompanionContent {
 		return filepath.SkipDir
 	})
 	return found
+}
+
+// sameDir reports whether a and b name the same directory.
+func sameDir(a, b string) bool {
+	rel, err := filepath.Rel(a, b)
+	return err == nil && rel == "."
 }
 
 // isWithinDir reports whether path is base or sits under it.

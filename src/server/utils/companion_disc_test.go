@@ -1,9 +1,11 @@
 package utils
 
 import (
+	"archive/zip"
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"sort"
 	"testing"
 )
 
@@ -59,5 +61,73 @@ func TestCompanionDiscFoldersIgnoresWhatIsNotAnotherDisc(t *testing.T) {
 	}
 	if got := CompanionDiscFolders(filepath.Join(t.TempDir(), "sem-xex")); len(got) != 0 {
 		t.Fatalf("pasta sem default.xex: %v", got)
+	}
+}
+
+// TestNonGameFoldersAddsTheContentBesideTheRootGame: the install disc of a rip that keeps the
+// playable disc at its root is a payload, so no copy of the game may carry it a second time.
+func TestNonGameFoldersAddsTheContentBesideTheRootGame(t *testing.T) {
+	game := t.TempDir()
+	writeDiscXEX(t, game, 0x545408A7, 2)
+	content := filepath.Join(game, "Content")
+	pkg := filepath.Join(content, ProfileFolderName, "545408A7", "00000002", "545408A700000000")
+	if err := os.MkdirAll(filepath.Dir(pkg), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pkg, []byte("PIRS"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(game, "xbox360a.rpf"), []byte("jogo"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := NonGameFolders(game); len(got) != 1 || got[0] != content {
+		t.Fatalf("esperava só %s fora da cópia do jogo, veio %v", content, got)
+	}
+
+	zipPath := filepath.Join(t.TempDir(), "jogo.zip")
+	if err := CreateZipFromDir(game, zipPath); err != nil {
+		t.Fatal(err)
+	}
+	r, err := zip.OpenReader(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	var names []string
+	for _, f := range r.File {
+		names = append(names, f.Name)
+	}
+	sort.Strings(names)
+	if len(names) != 2 || names[0] != "default.xex" || names[1] != "xbox360a.rpf" {
+		t.Fatalf("o pacote manual leva só o jogo, sem o Content: %v", names)
+	}
+}
+
+// TestNonGameFoldersLeavesOrdinaryFoldersAlone: a XEX without Content, and a folder with no
+// default.xex (a GOD package, an install disc's own folder) that owns a Content tree, are
+// copied whole, exactly as before.
+func TestNonGameFoldersLeavesOrdinaryFoldersAlone(t *testing.T) {
+	plain := t.TempDir()
+	writeDiscXEX(t, plain, 0x545408A7, 2)
+	if got := NonGameFolders(plain); len(got) != 0 {
+		t.Fatalf("XEX sem Content: nada fica de fora, veio %v", got)
+	}
+
+	noXEX := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(noXEX, "Content", ProfileFolderName, "545408A7", "00000002"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := NonGameFolders(noXEX); len(got) != 0 {
+		t.Fatalf("pasta sem default.xex nunca perde o Content (é o que ela entrega): %v", got)
+	}
+
+	saveOnly := t.TempDir()
+	writeDiscXEX(t, saveOnly, 0x545408A7, 2)
+	if err := os.MkdirAll(filepath.Join(saveOnly, "Content", "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := NonGameFolders(saveOnly); len(got) != 0 {
+		t.Fatalf("uma pasta chamada Content do próprio jogo, sem a árvore de perfis, é dado do jogo: %v", got)
 	}
 }

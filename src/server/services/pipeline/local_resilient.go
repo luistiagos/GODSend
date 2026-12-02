@@ -373,8 +373,9 @@ func localFileMatches(path string, entry *localCopyEntry) (bool, error) {
 func buildLocalCopyManifest(srcDir string) ([]localCopyEntry, int64, error) {
 	entries := make([]localCopyEntry, 0, 64)
 	var totalSize int64
-	// Another disc of the same title nested in the game folder is not part of the game.
-	nestedDiscs := utils.CompanionDiscFolders(srcDir)
+	// Another disc of the same title nested in the game folder, and the Content tree beside its
+	// default.xex, are not part of the game (utils.NonGameFolders).
+	nestedDiscs := utils.NonGameFolders(srcDir)
 	err := filepath.Walk(srcDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
