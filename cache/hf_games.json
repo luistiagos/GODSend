@@ -667,7 +667,6 @@
     "GTA 4",
     "GTA 4 MOD+REMASTER + DLC + PT-BR ( XBOX 360 RGH )",
     "GTA 5",
-    "GTA 5 PT-BR + DLC + TU + SAVE 100 % .GOD ( XBOX 360 RGH )",
     "GTA BRASIL PROJECT KAIZO 2.1 ( XBOX 360 RGH )",
     "GTA SAN ANDREAS HD BR",
     "GTA V MOD DARK V25 ( XBOX 360 RGH _ XPLOIT )",
@@ -703,7 +702,6 @@
     "Grand Theft Auto 5",
     "Grand Theft Auto San Andreas",
     "Grand Theft Auto V + MOD Definitive Edition 1.5.1 ( COPIA E COLA )",
-    "Grand Theft Auto V™ OG ONLINE + DLC FULL ( XBOX 360 RGH )",
     "Gray Matter",
     "Grease Dance",
     "Green Day Rock Band",
@@ -4616,10 +4614,6 @@
       "collection_id": "16.34 GiB",
       "filename": "https://huggingface.co/datasets/luisluis123/xboxrghgames/resolve/main/Grand%20Theft%20Auto%20V%20%2B%20MOD%20Definitive%20Edition%201.5.1%20%28%20COPIA%20E%20COLA%20%29.zip"
     },
-    "hf_games\u0000grand theft auto v™ og online + dlc full ( xbox 360 rgh )": {
-      "collection_id": "4.98 GiB",
-      "filename": "https://huggingface.co/datasets/luisluis123/xboxrghgames/resolve/main/Grand%20Theft%20Auto%20V%E2%84%A2%20OG%20ONLINE%20%2B%20DLC%20FULL%20%28%20XBOX%20360%20RGH%20%29.zip"
-    },
     "hf_games\u0000gray matter": {
       "collection_id": "4.73 GiB",
       "filename": "https://archive.org/download/mx360gcpt3-x360-ztm/Gray.Matter.EUR.X360-ZTM.rar"
@@ -4663,10 +4657,6 @@
     "hf_games\u0000gta 5": {
       "collection_id": "14.36 GiB",
       "filename": "https://archive.org/download/mx360gcpt3-x360-ztm/Grand.Theft.Auto.5.EUR.X360-ZTM.rar"
-    },
-    "hf_games\u0000gta 5 pt-br + dlc + tu + save 100 % .god ( xbox 360 rgh )": {
-      "collection_id": "21.96 GiB",
-      "filename": "https://huggingface.co/datasets/luisluis123/xboxrghgames/resolve/main/GTA%205%20PT-BR%20%2B%20DLC%20%2B%20TU%20%2B%20SAVE%20100%20%25%20.GOD%20%28%20XBOX%20360%20RGH%20%29.zip"
     },
     "hf_games\u0000gta brasil project kaizo 2.1 ( xbox 360 rgh )": {
       "collection_id": "2.54 GiB",
