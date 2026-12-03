@@ -105,5 +105,15 @@ pode deixar o payload sem o jogo, como antes); e todo pacote com TitleID real no
 para `Content/0000000000000000/<TitleID>/` — na Definitive, 12 DLC, 27 itens de avatar, a TU 9 (`000B0000`) e um save de
 terceiro (`00000001/SGTA50001`) no perfil zero, podendo trocar uma TU que o cliente já tenha.
 
+Risco do caminho ISO → XEX fechado (2026-12-03): esse caminho **chegava** a este formato, por cinco portas (o padrão `xex`
+de `LookupInstallType` em `ProcessLocalISO`, o disco que a tabela chama de `xex`, e o `isoXexDir` fora do `extDir` nos caminhos
+IA, HF, Minerva e genérico), e desde `a108ebc` o `content/` ao lado do `default.xex` da ISO saía da cópia do jogo sem virar
+payload: o job terminava `Ready` sem ele. A mitigação "`disc_layout.go` classifica como `content`" não valia. `ae9cf2f`:
+`installCompanionDiscContent` procura também na pasta do jogo quando ela fica fora do extraído, e o ramo XEX de
+`ProcessLocalISO` passa por ela; pasta sem `default.xex` (GOD, pacote) continua sem payload. Testes em
+`iso_root_content_test.go`; a mutação (condição nova → `false`) reprova `TestLocalISOAsXEXWritesTheContentBesideItsDefaultXexAsPayload`
+(job `Ready — Gravado no dispositivo!` sem o pacote em `Content/`) e `TestCompanionContentBesideAnISODiscOutsideTheExtraction`;
+restaurada, os quatro testes do arquivo passam. `c375eaf`: `CHANGELOG.md` e `AGENTS.md`.
+
 Critérios para fechar: os dois primeiros dependem de uma versão publicada com esses commits; o boot no console, de um teste
 do dono. O doc fica em `open/`.
