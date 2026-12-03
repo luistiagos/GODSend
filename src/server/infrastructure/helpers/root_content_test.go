@@ -53,3 +53,19 @@ func TestFindCompanionContentPayloadsRootGameStillIgnoresOtherFolders(t *testing
 		t.Fatalf("XEX raiz sem Content não tem payload: %+v", payloads)
 	}
 }
+
+// TestFindCompanionContentPayloadsFindsTheContentBesideAGameInASubfolder: the rule is "the
+// Content tree beside default.xex", not "the root of the archive". A game in its own folder with
+// the install disc beside its default.xex gets the same treatment.
+func TestFindCompanionContentPayloadsFindsTheContentBesideAGameInASubfolder(t *testing.T) {
+	extDir := t.TempDir()
+	game := filepath.Join(extDir, "Grand Theft Auto V")
+	writeRootGameWithInstallDisc(t, game)
+
+	payloads := FindCompanionContentPayloads(extDir, game)
+
+	want := filepath.Join(game, "Content", "0000000000000000", "545408A7", "00000002")
+	if len(payloads) != 1 || payloads[0].Dir != want {
+		t.Fatalf("esperava 1 payload em %s, veio %+v", want, payloads)
+	}
+}

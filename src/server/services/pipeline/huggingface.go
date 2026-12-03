@@ -73,7 +73,7 @@ func (s *Service) ProcessHuggingFaceGameWithErr(gameName string, downloadURL str
 	if xexFolder != "" {
 		folderName = xexDestinationName(xexFolder, ripFolderName(xexFolder, extDir), gameName)
 		s.App.LogStatus(gameName, "Processing", fmt.Sprintf("XEX folder: %s", folderName))
-		if err := s.installCompanionDiscContent(gameName, extDir, xexFolder, xboxConn); err != nil {
+		if err := s.installCompanionDiscContent(gameName, extDir, xexFolder, folderName, xboxConn); err != nil {
 			return err
 		}
 		if err := s.installSiblingDiscs(gameName, extDir, xexFolder, folderName, xboxConn); err != nil {
@@ -136,7 +136,7 @@ func (s *Service) ProcessHuggingFaceGameWithErr(gameName string, downloadURL str
 		folderName = helpers.XEXFolderName(xexFolder, safeName)
 
 		s.App.LogStatus(gameName, "Processing", fmt.Sprintf("XEX folder: %s", folderName))
-		if err := s.installCompanionDiscContent(gameName, extDir, xexFolder, xboxConn); err != nil {
+		if err := s.installCompanionDiscContent(gameName, extDir, xexFolder, folderName, xboxConn); err != nil {
 			return err
 		}
 		if xboxConn != nil && xboxConn.Mode == "ftp" {
@@ -193,7 +193,7 @@ func (s *Service) ProcessHuggingFaceGameWithErr(gameName string, downloadURL str
 		}
 		// After FindGODPackage the package itself lives under godDir, so excluding godDir
 		// leaves only the other discs of the release for the companion install.
-		if err := s.installCompanionDiscContent(gameName, extDir, godDir, xboxConn); err != nil {
+		if err := s.installCompanionDiscContent(gameName, extDir, godDir, "", xboxConn); err != nil {
 			return err
 		}
 		if xboxConn != nil && xboxConn.Mode == "ftp" {
@@ -237,7 +237,7 @@ func (s *Service) ProcessHuggingFaceGameWithErr(gameName string, downloadURL str
 
 	if contentFile, titleID, typeDir, err := helpers.FindContentPackage(extDir); err == nil && contentFile != "" {
 		s.App.LogStatus(gameName, "Processing", fmt.Sprintf("Content package detected (TitleID: %s, Type: %s)", titleID, typeDir))
-		if err := s.installCompanionDiscContent(gameName, extDir, filepath.Dir(contentFile), xboxConn); err != nil {
+		if err := s.installCompanionDiscContent(gameName, extDir, filepath.Dir(contentFile), "", xboxConn); err != nil {
 			return err
 		}
 		if xboxConn != nil && xboxConn.Mode == "ftp" {

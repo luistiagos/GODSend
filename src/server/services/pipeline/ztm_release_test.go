@@ -50,7 +50,7 @@ func TestZTMReleaseDeliversTheGameAndItsNestedInstallDisc(t *testing.T) {
 	if xexFolder != game {
 		t.Fatalf("o jogo é o disco 2 na raiz da release, não o instalador; veio %s", xexFolder)
 	}
-	if err := s.installCompanionDiscContent("GTA 5", extDir, xexFolder, localDestination(root)); err != nil {
+	if err := s.installCompanionDiscContent("GTA 5", extDir, xexFolder, "", localDestination(root)); err != nil {
 		t.Fatalf("release completa recusada: %v", err)
 	}
 	for _, name := range gtaVPackages {

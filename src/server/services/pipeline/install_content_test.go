@@ -104,7 +104,7 @@ func TestPlayableGTAVWithoutInstallDiscIsRejected(t *testing.T) {
 	extDir := t.TempDir()
 	playable := writePlayableDisc(t, filepath.Join(extDir, "GTA 5 (7.61)"), gtaVTitleID)
 
-	err := s.installCompanionDiscContent("GTA 5", extDir, playable, localDestination(t.TempDir()))
+	err := s.installCompanionDiscContent("GTA 5", extDir, playable, "", localDestination(t.TempDir()))
 
 	if err == nil || !strings.Contains(err.Error(), "release incompleta") || !strings.Contains(err.Error(), "faltam 545408A700000000") {
 		t.Fatalf("esperado release incompleta citando os pacotes ausentes, obtido %v", err)
@@ -122,14 +122,14 @@ func TestInstallDiscIsNotHeldToItsOwnContent(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(isoExtDir, "disc1.iso"), []byte("iso"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.installCompanionDiscContent(game, isoExtDir, "", localDestination(t.TempDir())); err != nil {
+	if err := s.installCompanionDiscContent(game, isoExtDir, "", "", localDestination(t.TempDir())); err != nil {
 		t.Errorf("ISO do disco de instalação bloqueada antes de ser identificada: %v", err)
 	}
 
 	contentExt := t.TempDir()
 	packages := filepath.Join(contentExt, "Content", "0000000000000000", "545408A7", "00000002")
 	writeGTAVInstallSet(t, packages)
-	if err := s.installCompanionDiscContent(game, contentExt, packages, localDestination(t.TempDir())); err != nil {
+	if err := s.installCompanionDiscContent(game, contentExt, packages, "", localDestination(t.TempDir())); err != nil {
 		t.Errorf("pacote de conteúdo do disco de instalação bloqueado: %v", err)
 	}
 }
@@ -144,7 +144,7 @@ func TestGTAVArchiveWithTheWholeReleaseIsDelivered(t *testing.T) {
 	root := t.TempDir()
 	s.App.IncompleteRelease.Store("GTA 5", "aviso anterior")
 
-	if err := s.installCompanionDiscContent("GTA 5", extDir, playable, localDestination(root)); err != nil {
+	if err := s.installCompanionDiscContent("GTA 5", extDir, playable, "", localDestination(root)); err != nil {
 		t.Fatalf("release completa recusada: %v", err)
 	}
 	for _, name := range gtaVPackages {
@@ -166,7 +166,7 @@ func TestIncompleteInstallSetInTheArchiveIsNotWritten(t *testing.T) {
 	writeGTAVInstallSet(t, filepath.Join(extDir, "hdd1", "Content", "0000000000000000", "545408A7", "00000002"), gtaVPackages[:3]...)
 	root := t.TempDir()
 
-	err := s.installCompanionDiscContent("GTA 5", extDir, playable, localDestination(root))
+	err := s.installCompanionDiscContent("GTA 5", extDir, playable, "", localDestination(root))
 
 	if err == nil || !strings.Contains(err.Error(), "faltam 545408A700000000") {
 		t.Fatalf("conjunto parcial aceito: %v", err)
@@ -186,7 +186,7 @@ func TestForeignPayloadDoesNotStandInForTheInstallDisc(t *testing.T) {
 	root := t.TempDir()
 	s.App.IncompleteRelease.Store("GTA 5", "aviso anterior")
 
-	err := s.installCompanionDiscContent("GTA 5", extDir, playable, localDestination(root))
+	err := s.installCompanionDiscContent("GTA 5", extDir, playable, "", localDestination(root))
 
 	if err == nil || !strings.Contains(err.Error(), "release incompleta") {
 		t.Fatalf("pacote de outro título aceito como Disco 1: %v", err)
@@ -260,7 +260,7 @@ func TestGTAIVIsNotHeldToGTAVInstallContent(t *testing.T) {
 		extDir := t.TempDir()
 		playable := writePlayableDisc(t, filepath.Join(extDir, "GTAIV"), 0x545407F2)
 
-		if err := s.installCompanionDiscContent(game, extDir, playable, localDestination(t.TempDir())); err != nil {
+		if err := s.installCompanionDiscContent(game, extDir, playable, "", localDestination(t.TempDir())); err != nil {
 			t.Errorf("%q: GTA IV recusado pelo requisito do GTA V: %v", game, err)
 		}
 	}
@@ -296,7 +296,7 @@ func TestManualPackageWarnsThatTheInstallDiscIsLeftOut(t *testing.T) {
 	playable := writePlayableDisc(t, filepath.Join(extDir, "GTA5"), gtaVTitleID)
 	writeGTAVInstallSet(t, filepath.Join(extDir, "hdd1", "content", "0000000000000000", "545408A7", "00000002"))
 
-	if err := s.installCompanionDiscContent("GTA 5", extDir, playable, nil); err != nil {
+	if err := s.installCompanionDiscContent("GTA 5", extDir, playable, "", nil); err != nil {
 		t.Fatalf("pacote manual recusado: %v", err)
 	}
 	if w := warningOf(s, "GTA 5"); !strings.Contains(w, "pacote manual") {
@@ -351,7 +351,7 @@ func TestRepeatedInstallTreeIsWrittenOnce(t *testing.T) {
 	}
 	root := t.TempDir()
 
-	if err := s.installCompanionDiscContent("GTA 5", extDir, playable, localDestination(root)); err != nil {
+	if err := s.installCompanionDiscContent("GTA 5", extDir, playable, "", localDestination(root)); err != nil {
 		t.Fatalf("release completa recusada: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(installContentDir(root), "copia-hdd1")); !os.IsNotExist(err) {

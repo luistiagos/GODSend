@@ -85,7 +85,7 @@ func (s *Service) ProcessMinervaGameWithErr(gameName string, entry models.Minerv
 			return fmt.Errorf("No default.xex found in Minerva archive")
 		}
 		folderName = xexDestinationName(xexFolder, folderName, gameName)
-		if err := s.installCompanionDiscContent(gameName, extDir, xexFolder, xboxConn); err != nil {
+		if err := s.installCompanionDiscContent(gameName, extDir, xexFolder, folderName, xboxConn); err != nil {
 			return err
 		}
 		if err := s.installSiblingDiscs(gameName, extDir, xexFolder, folderName, xboxConn); err != nil {
@@ -144,7 +144,7 @@ func (s *Service) ProcessMinervaGameWithErr(gameName string, entry models.Minerv
 		return fmt.Errorf("Extract failed: %w", err)
 	}
 	// The archive may carry the rest of the release beside the ISO; nothing below installs it.
-	if err := s.installCompanionDiscContent(gameName, isoExtDir, "", xboxConn); err != nil {
+	if err := s.installCompanionDiscContent(gameName, isoExtDir, "", "", xboxConn); err != nil {
 		return err
 	}
 	installType, err = s.resolveISOInstallType(gameName, isoPath, installType)
@@ -220,7 +220,7 @@ func (s *Service) ProcessMinervaGenericGameWithErr(gameName string, entry models
 		return fmt.Errorf("No ISO or XEX found in Minerva archive")
 	}
 	folderName := xexDestinationName(xexFolder, ripFolderName(xexFolder, extDir), gameName)
-	if err := s.installCompanionDiscContent(gameName, extDir, xexFolder, xboxConn); err != nil {
+	if err := s.installCompanionDiscContent(gameName, extDir, xexFolder, folderName, xboxConn); err != nil {
 		return err
 	}
 	if err := s.installSiblingDiscs(gameName, extDir, xexFolder, folderName, xboxConn); err != nil {

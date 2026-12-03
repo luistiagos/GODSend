@@ -56,8 +56,9 @@ type CompanionContent struct {
 // looks the content up by the game's real Title ID. Another disc of the same title nested
 // inside excludeDir (utils.CompanionDiscFolders) is not part of the game and is searched too, and
 // so is the Content tree that sits beside the game's own default.xex (utils.GameRootContentDir):
-// a rip that keeps the playable disc at its root carries the install disc there, and that tree
-// is the payload, not game data. Nothing else inside excludeDir is ever a payload.
+// a rip that keeps the playable disc at its root (or the whole release in the game's folder)
+// carries the install disc there, and that tree is the payload, not game data. Nothing else
+// inside excludeDir is ever a payload.
 func FindCompanionContentPayloads(dir, excludeDir string) []CompanionContent {
 	if dir == "" {
 		return nil
@@ -74,8 +75,9 @@ func FindCompanionContentPayloads(dir, excludeDir string) []CompanionContent {
 			return nil
 		}
 		if gameContent != "" && (isWithinDir(p, gameContent) || sameDir(p, excludeDir)) {
-			// The game is the rip's root: its Content tree sits beside default.xex and is the
-			// install disc, not game data. Keep walking down to it (see utils.NonGameFolders).
+			// The Content tree beside the game's default.xex (at the root of the archive or in
+			// the game's own folder) is the install disc, not game data. Keep walking down to
+			// it (see utils.NonGameFolders).
 		} else if excludeDir != "" && isWithinDir(p, excludeDir) && !utils.WithinAnyDir(p, nestedDiscs) {
 			for _, disc := range nestedDiscs {
 				if isWithinDir(disc, p) {

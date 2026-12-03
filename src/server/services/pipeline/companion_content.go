@@ -57,17 +57,9 @@ func xexReleaseName(archiveFolder, gameName string) string {
 // before the first is written: a disc that fits alone but not with the main one, or a main
 // disc with a file over the FAT32 limit, would otherwise leave half the release on the device.
 func (s *Service) installSiblingDiscs(gameName, extDir, xexFolder, folderName string, xboxConn *models.XboxConnection) error {
-	type disc struct {
-		dir, folderName string
-		number          byte
-	}
-	var discs []disc
-	for _, sibling := range helpers.SiblingDiscFolders(extDir, xexFolder) {
-		info, err := utils.FolderXEXExecInfo(sibling)
-		if err != nil {
-			return fmt.Errorf("ler o disco em %s: %w", sibling, err)
-		}
-		discs = append(discs, disc{sibling, helpers.XEXDiscFolderName(sibling, xexReleaseName(ripFolderName(sibling, extDir), gameName), info.DiscNumber), info.DiscNumber})
+	discs, err := siblingDiscs(gameName, extDir, xexFolder)
+	if err != nil {
+		return err
 	}
 	if len(discs) > 0 && xboxConn != nil && xboxConn.Mode == "local" {
 		trees := map[string]string{xexFolder: folderName}
@@ -105,13 +97,23 @@ func (s *Service) installSiblingDiscs(gameName, extDir, xexFolder, folderName st
 // With another drive at the destination's letter it checks nothing: copyTreeLocal waits for
 // the right one and checks each tree then.
 func (s *Service) ensureXEXDiscsFitLocal(xboxConn *models.XboxConnection, trees map[string]string) error {
+	destinations := make(map[string]string, len(trees))
+	for src, folderName := range trees {
+		destinations[src] = s.localXEXDir(xboxConn.LocalRoot, folderName)
+	}
+	return s.ensureLocalTreesFit(xboxConn, destinations)
+}
+
+// ensureLocalTreesFit is ensureXEXDiscsFitLocal for trees given as source -> destination
+// directory, so an install-disc payload (written under Content/) is counted with the game.
+func (s *Service) ensureLocalTreesFit(xboxConn *models.XboxConnection, trees map[string]string) error {
 	root := xboxConn.LocalRoot
 	if xboxConn.LocalDeviceID != "" && !localDeviceMatches(root, xboxConn.LocalDeviceID) {
 		return nil
 	}
 	isFAT := localIsFATVolume(root)
 	var pending int64
-	for src, folderName := range trees {
+	for src, dstDir := range trees {
 		entries, totalSize, err := buildLocalCopyManifest(src)
 		if err != nil {
 			// copyTreeLocal reports a source it cannot read (ErrLocalSourceLost).
@@ -122,12 +124,32 @@ func (s *Service) ensureXEXDiscsFitLocal(xboxConn *models.XboxConnection, trees 
 				return err
 			}
 		}
-		pending += localPendingBytes(entries, totalSize, s.localXEXDir(root, folderName))
+		pending += localPendingBytes(entries, totalSize, dstDir)
 	}
 	if err := s.ensureFreeSpace(root, pending); err != nil {
 		return fmt.Errorf("%w: %v", ErrLocalDelivery, err)
 	}
 	return nil
+}
+
+// siblingDisc is another playable disc of the game that shipped in the same archive, with the
+// folder it is installed under.
+type siblingDisc struct {
+	dir, folderName string
+	number          byte
+}
+
+// siblingDiscs lists the other playable discs installSiblingDiscs writes beside xexFolder.
+func siblingDiscs(gameName, extDir, xexFolder string) ([]siblingDisc, error) {
+	var discs []siblingDisc
+	for _, sibling := range helpers.SiblingDiscFolders(extDir, xexFolder) {
+		info, err := utils.FolderXEXExecInfo(sibling)
+		if err != nil {
+			return nil, fmt.Errorf("ler o disco em %s: %w", sibling, err)
+		}
+		discs = append(discs, siblingDisc{sibling, helpers.XEXDiscFolderName(sibling, xexReleaseName(ripFolderName(sibling, extDir), gameName), info.DiscNumber), info.DiscNumber})
+	}
+	return discs, nil
 }
 
 // ripFolderName is the archive's own name for the folder holding default.xex, or "" when
@@ -155,15 +177,20 @@ func ripFolderName(xexFolder, extDir string) string {
 // on the destination (requireInstallContent). gameFolder is not always one: the content path
 // passes the install disc's own package folder, and demanding the install content from the
 // delivery that provides it would make the install disc impossible to install.
-func (s *Service) installCompanionDiscContent(gameName, extDir, gameFolder string, xboxConn *models.XboxConnection) error {
+//
+// folderName is where a XEX gameFolder is written afterwards ("" for anything else). On a local
+// device the payloads, that game folder and its sibling discs are checked together before the
+// first payload is written (ensureLocalTreesFit): copyTreeLocal checks one tree at a time, and
+// ~8 GB of install disc would otherwise stay on a device with no room left for the game.
+func (s *Service) installCompanionDiscContent(gameName, extDir, gameFolder, folderName string, xboxConn *models.XboxConnection) error {
 	payloads := helpers.FindCompanionContentPayloads(extDir, gameFolder)
 	if len(payloads) > 0 {
 		s.App.Logf("MULTI-DISC [%s]: %d payload(s) de disco de instalação encontrados junto da pasta jogável %s",
 			gameName, len(payloads), filepath.Base(gameFolder))
 	}
 
-	var delivered []helpers.CompanionContent
-	for i, payload := range payloads {
+	var selected []helpers.CompanionContent
+	for _, payload := range payloads {
 		mandatory, problem := mandatoryPayloadProblem(payload)
 		if problem != "" {
 			// Writing an incomplete set would overwrite an install the destination may already
@@ -172,15 +199,39 @@ func (s *Service) installCompanionDiscContent(gameName, extDir, gameFolder strin
 				gameName, payload.TitleID, payload.TypeDir, problem)
 			continue
 		}
-		if mandatory && containsInstallSet(delivered, payload.TitleID, payload.TypeDir) {
+		if mandatory && containsInstallSet(selected, payload.TitleID, payload.TypeDir) {
 			// A rip can carry the same install tree twice — the disc's own and an "hdd1" copy —
 			// and each copy of GTA V's is about 8 GB.
 			s.App.Logf("MULTI-DISC [%s]: cópia repetida do disco de instalação %s/%s ignorada (%s)",
 				gameName, payload.TitleID, payload.TypeDir, payload.Dir)
 			continue
 		}
+		selected = append(selected, payload)
+	}
+	if len(selected) > 0 && xboxConn != nil && xboxConn.Mode == "local" {
+		trees := make(map[string]string)
+		for _, payload := range selected {
+			trees[payload.Dir] = localContentDir(xboxConn.LocalRoot, payload.TitleID, payload.TypeDir)
+		}
+		if folderName != "" && gameFolder != "" {
+			trees[gameFolder] = s.localXEXDir(xboxConn.LocalRoot, folderName)
+			discs, err := siblingDiscs(gameName, extDir, gameFolder)
+			if err != nil {
+				return err
+			}
+			for _, d := range discs {
+				trees[d.dir] = s.localXEXDir(xboxConn.LocalRoot, d.folderName)
+			}
+		}
+		if err := s.ensureLocalTreesFit(xboxConn, trees); err != nil {
+			return err
+		}
+	}
+
+	var delivered []helpers.CompanionContent
+	for i, payload := range selected {
 		s.App.LogStatus(gameName, "Processing", fmt.Sprintf("Gravando disco de instalação %d/%d (TitleID %s)...",
-			i+1, len(payloads), payload.TitleID))
+			i+1, len(selected), payload.TitleID))
 		s.App.Logf("MULTI-DISC [%s]: %s -> Content/0000000000000000/%s/%s",
 			gameName, payload.Dir, payload.TitleID, payload.TypeDir)
 

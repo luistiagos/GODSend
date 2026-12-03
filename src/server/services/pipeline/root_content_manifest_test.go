@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"encoding/binary"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -84,5 +85,79 @@ func TestLocalCopyManifestOfAPlainXEXIsUnchanged(t *testing.T) {
 
 	if len(names) != 2 || names[0] != "default.xex" || names[1] != "sfx/a.bin" || total != 64+3 {
 		t.Fatalf("lista ou bytes mudaram: %v total=%d", names, total)
+	}
+}
+
+func treeBytes(t *testing.T, dir string) uint64 {
+	t.Helper()
+	var total uint64
+	_ = filepath.Walk(dir, func(_ string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() {
+			total += uint64(info.Size())
+		}
+		return nil
+	})
+	return total
+}
+
+// writeRootRipWithInstallDisc mirrors "Grand Theft Auto V + MOD Definitive Edition": the
+// playable disc at the root of the archive and the install disc as the Content tree beside it.
+func writeRootRipWithInstallDisc(t *testing.T) (extDir string, payloadBytes, gameBytes uint64) {
+	t.Helper()
+	extDir = t.TempDir()
+	writePlayableDisc(t, extDir, gtaVTitleID)
+	if err := os.WriteFile(filepath.Join(extDir, "xbox360a.rpf"), make([]byte, 4096), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gameBytes = treeBytes(t, extDir)
+	writeGTAVInstallSet(t, installContentDir(extDir))
+	payloadBytes = treeBytes(t, filepath.Join(extDir, "Content"))
+	return extDir, payloadBytes, gameBytes
+}
+
+// TestRootRipInstallDiscIsRefusedBeforeWritingWhenTheGameDoesNotFitToo: the payload alone fits,
+// payload + game does not. Nothing may be written: before, ~8 GB of install disc stayed on the
+// device and the game failed afterwards.
+func TestRootRipInstallDiscIsRefusedBeforeWritingWhenTheGameDoesNotFitToo(t *testing.T) {
+	s := newInstallContentService(t)
+	extDir, payloadBytes, gameBytes := writeRootRipWithInstallDisc(t)
+	root := t.TempDir()
+	fakeDestinationFree(t, payloadBytes+gameBytes-1)
+
+	err := s.installCompanionDiscContent("GTA 5", extDir, extDir, "Grand Theft Auto V - 545408A7", localDestination(root))
+
+	if !errors.Is(err, ErrLocalDelivery) {
+		t.Fatalf("payload + jogo não cabem; quer ErrLocalDelivery, veio %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(root, "Content")); !os.IsNotExist(statErr) {
+		t.Errorf("o disco de instalação foi gravado sem espaço para o jogo: %v", statErr)
+	}
+}
+
+// TestRootRipWritesTheInstallDiscOnceAndTheGameWithoutIt: with room for both, the install disc
+// goes to Content/ and the game folder carries no Content of its own.
+func TestRootRipWritesTheInstallDiscOnceAndTheGameWithoutIt(t *testing.T) {
+	s := newInstallContentService(t)
+	extDir, payloadBytes, gameBytes := writeRootRipWithInstallDisc(t)
+	root := t.TempDir()
+	fakeDestinationFree(t, payloadBytes+gameBytes)
+	folder := "Grand Theft Auto V - 545408A7"
+
+	if err := s.installCompanionDiscContent("GTA 5", extDir, extDir, folder, localDestination(root)); err != nil {
+		t.Fatalf("payload não gravado: %v", err)
+	}
+	for _, name := range gtaVPackages {
+		if _, err := os.Stat(filepath.Join(installContentDir(root), name)); err != nil {
+			t.Errorf("%s fora de Content/: %v", name, err)
+		}
+	}
+	if err := s.InstallXEXLocal(extDir, folder, root, "GTA 5"); err != nil {
+		t.Fatalf("jogo não gravado: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "Games", folder, "default.xex")); err != nil {
+		t.Fatalf("default.xex fora do destino: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "Games", folder, "Content")); !os.IsNotExist(err) {
+		t.Errorf("o Content foi gravado de novo dentro da pasta do jogo: %v", err)
 	}
 }

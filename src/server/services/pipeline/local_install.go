@@ -169,11 +169,15 @@ func (s *Service) InstallGameLocal(godDir, root, gameName, titleID, resolvedName
 // empty typeDir means the 00000002 that secondary-disc installs use. The payload's own
 // subtree is preserved, so a GOD-shaped package keeps its "<package>.data" folder.
 func (s *Service) InstallContentLocal(contentDir, root, gameName, titleID, typeDir string) error {
+	return s.copyTreeLocal(contentDir, localContentDir(root, titleID, typeDir), root, gameName, "Content")
+}
+
+// localContentDir is the folder InstallContentLocal writes a package directory to.
+func localContentDir(root, titleID, typeDir string) string {
 	if typeDir == "" {
 		typeDir = "00000002"
 	}
-	base := filepath.Join(root, "Content", "0000000000000000", titleID, typeDir)
-	return s.copyTreeLocal(contentDir, base, root, gameName, "Content")
+	return filepath.Join(root, "Content", "0000000000000000", titleID, typeDir)
 }
 
 // InstallXEXLocal writes a XEX folder to <root>/<xexSubPath>/<folderName>/,

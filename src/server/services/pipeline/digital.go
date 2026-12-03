@@ -217,7 +217,7 @@ func (s *Service) ProcessGenericGameWithErr(gameName string) error {
 		}
 		folderName = xexDestinationName(xexFolder, folderName, gameName)
 		s.App.LogStatus(gameName, "Processing", fmt.Sprintf("XEX folder: %s", folderName))
-		if err := s.installCompanionDiscContent(gameName, extDir, xexFolder, xboxConn); err != nil {
+		if err := s.installCompanionDiscContent(gameName, extDir, xexFolder, folderName, xboxConn); err != nil {
 			return err
 		}
 		if err := s.installSiblingDiscs(gameName, extDir, xexFolder, folderName, xboxConn); err != nil {
@@ -272,7 +272,7 @@ func (s *Service) ProcessGenericGameWithErr(gameName string) error {
 	if isoPath != "" {
 		// The archive may carry the install disc beside the ISO; the GOD conversion below
 		// only ever reads the ISO.
-		if err := s.installCompanionDiscContent(gameName, extDir, "", xboxConn); err != nil {
+		if err := s.installCompanionDiscContent(gameName, extDir, "", "", xboxConn); err != nil {
 			return err
 		}
 		godDir := filepath.Join(s.outputRoot(gameName), safeName+"_GOD")

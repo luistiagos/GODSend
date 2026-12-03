@@ -238,7 +238,7 @@ func (s *Service) ProcessGameWithErr(gameName, platform string) error {
 		}
 		folderName = xexDestinationName(xexFolder, folderName, gameName)
 		s.App.LogStatus(gameName, "Processing", fmt.Sprintf("XEX folder: %s", folderName))
-		if err := s.installCompanionDiscContent(gameName, extDir, xexFolder, xboxConn); err != nil {
+		if err := s.installCompanionDiscContent(gameName, extDir, xexFolder, folderName, xboxConn); err != nil {
 			return err
 		}
 		if err := s.installSiblingDiscs(gameName, extDir, xexFolder, folderName, xboxConn); err != nil {
@@ -297,7 +297,7 @@ func (s *Service) ProcessGameWithErr(gameName, platform string) error {
 	}
 	clearCorruptArchiveRedownloadMarker(archivePath)
 	// The archive may carry the rest of the release beside the ISO; nothing below installs it.
-	if err := s.installCompanionDiscContent(gameName, isoExtDir, "", xboxConn); err != nil {
+	if err := s.installCompanionDiscContent(gameName, isoExtDir, "", "", xboxConn); err != nil {
 		return err
 	}
 	installType, err = s.resolveISOInstallType(gameName, isoPath, installType)
