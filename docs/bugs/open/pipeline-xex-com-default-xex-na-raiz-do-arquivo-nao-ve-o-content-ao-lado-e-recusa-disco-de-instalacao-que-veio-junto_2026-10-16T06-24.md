@@ -97,5 +97,13 @@ conferência de espaço sem árvores) reprova os testes novos. Riscos que ficam:
 payload (um `Content/` na raiz de uma ISO extraída como XEX deixa de ser copiado; `disc_layout.go` deveria classificá-la como
 `content`, não provado); `TransferXEX` não tem teste próprio (o pacote `ftp` não tem testes).
 
+2ª revisão (2026-12-02): `a0d1a09` conta uma vez só o arquivo que duas cópias do mesmo payload (ex.: `hdd1`) gravariam no
+mesmo destino — a soma contava as duas e recusava uma entrega que cabia (teste `TestRepeatedPayloadCopyIsCountedOnceForSpace`,
+reprovado pela mutação sem agrupar); `2d69af2` acerta o `CHANGELOG.md`/`AGENTS.md`. Mais dois riscos registrados:
+a conferência de espaço vale só no XEX (GOD, content e ISO-content passam `folderName` vazio, e um GOD com disco ao lado ainda
+pode deixar o payload sem o jogo, como antes); e todo pacote com TitleID real no `Content/` ao lado do `default.xex` agora vai
+para `Content/0000000000000000/<TitleID>/` — na Definitive, 12 DLC, 27 itens de avatar, a TU 9 (`000B0000`) e um save de
+terceiro (`00000001/SGTA50001`) no perfil zero, podendo trocar uma TU que o cliente já tenha.
+
 Critérios para fechar: os dois primeiros dependem de uma versão publicada com esses commits; o boot no console, de um teste
 do dono. O doc fica em `open/`.
