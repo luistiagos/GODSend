@@ -62,6 +62,14 @@
 
 *(Pendente — inspecionar o XEX2 do Disc 2 para confirmar `info.DiscNumber` e ajustar `resolveISOInstallType`: quando `layout.HasInstallableContent == false` e `execErr == nil` com disco jogavel identificado como `Disc 2` pelo nome/catalogo, nao forcar `content` e seguir para `god`)*
 
+**2026-12-03 — efeito de `95748a1` (T3 do doc de reincidência):** o caso deste bug **não foi corrigido**, mas a falha agora sai
+em `resolveISOInstallType`, antes da extração, como `disco de instalacao sem o conteudo que a tabela de compatibilidade espera
+(TitleID=4B4E085E disco=N): contentExtract: no content/ dir in ISO; raiz da ISO: ...`. O `disco=N` e a raiz listada são a
+medição que falta no primeiro critério abaixo: a próxima telemetria deste título diz se o XEX declara disco 1 e se a raiz é a
+de um disco jogável. Cair para `god` quando há `default.xex` e não há `content/` **não** foi feito lá: um Disco 1 de GTA V sem
+`content/` também tem `default.xex` e viraria o instalador entregue como jogo; a correção daqui precisa distinguir pelo dado
+medido, não só pela presença do executável.
+
 ## Testes Automatizados
 
 *(Pendente — adicionar teste unitario em `src/server/services/pipeline/disc_layout_test.go` cobrindo ISO jogavel `(Disc 2)` com `TitleID 0x4B4E085E`, `info.DiscNumber == 1` e sem `content/` resolvendo para `god`)*

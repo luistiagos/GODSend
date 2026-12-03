@@ -277,12 +277,31 @@ Abertos em [pipeline-conjunto-de-instalacao-do-disco-1-conferido-pelo-nome-recus
 - **Dono (catálogo remoto):** tirar da API a OG ONLINE (é Sleeping Dogs) e a PT-BR (ou republicar sem o Sleeping Dogs na
   raiz). Tirar também a `GTA 5 7z` (só Disco 2), que hoje só o app filtra.
 
+## T3 — falhar cedo listando a raiz (2026-12-03)
+
+Executada como T11 do bug de origem (`digitalstoregamesproject`,
+`docs/modules/area-membros/bugs/2026-12-02-catalogo-xbox360-rgh-serve-gta5-so-com-disco-2-e-dois-gta-que-sao-sleeping-dogs-e-so-o-app-do-companion-filtra.md`,
+seções "Análise T11" e "Execução T11").
+
+- `utils/iso2god.go`: a navegação da extração (`content/0000000000000000/{TitleID|FFED2000|1ª pasta}/{00000002|1ª pasta}/`)
+  virou `locateXDVDFSContentDir`, usada por `ExtractXDVDFSContentToDirWithContext` e pela nova `ProbeISOContentSource`, que devolve
+  o mesmo erro da extração + `; raiz da ISO: <pasta>/, <arquivo> (N B), ...`.
+- `services/pipeline/disc_layout.go::resolveISOInstallType`: só quando `content` veio da tabela sem `layout.HasInstallableContent`,
+  chama `ProbeISOContentSource` com o TitleID de `compatTitleID` (o mesmo que `processContentInstallFromISO` usa); erro → o job
+  falha já, com TitleID, disco e a raiz. A checagem não recusa nada que a extração aceite (pasta de tipo `00000001` continua `content`).
+- Não muda tipo resolvido: o MGSV Disco 2 ([[pipeline-disc-layout-forca-content-em-disco-jogavel-mgsv-disc-2_2026-11-17T22-26]])
+  continua falhando, agora com a raiz da ISO no erro. Cair para GOD quando há `default.xex` foi descartado: um Disco 1 de GTA V sem
+  `content/` também tem `default.xex` (disco 1/2, raiz medida em T1) e viraria o instalador entregue como jogo.
+- Testes: `utils/iso_content_source_test.go` e dois casos novos em `services/pipeline/disc_layout_test.go`. O de falha cedo falhou
+  contra o código anterior (`"content", nil`); mutação "recusar sempre que a sonda de layout não acha árvore" reprova o de árvore
+  `00000001`. `go test -count=1 ./utils ./services/pipeline ./infrastructure/helpers ./models` ok · `go build ./...` ok.
+
 ## Tasks
 | # | task | commit | estado | modelo | revisao |
 |---|---|---|---|---|---|
 | T1 | reproduzir o par Redump GTA V na 2.12.110 (medição) | -- (sem código) | medido: par entregue (4 PIRS do Disco 1 + GOD disco 2/2), `Ready` sem aviso; causa dos erros antigos = `0230c7d` (seção T1) | claude-opus-5-5 | -- |
 | T2 | reavaliar disco jogável entregue "com aviso" quando o Disco 1 falha | -- | -- | -- | -- |
-| T3 | resolveISOInstallType falha cedo e lista a raiz quando a tabela diz content e a ISO não tem árvore | -- | -- | -- | -- |
+| T3 | resolveISOInstallType falha cedo e lista a raiz quando a tabela diz content e a ISO não tem árvore | `95748a1` (+ `b63e6bd` CHANGELOG) | implementado (seção T3) | claude-opus-5-5 | -- |
 | T4 | validar/remover entradas de GTA V não conferidas do catálogo | `2d58c66` | inspecionado (seção T4): OG ONLINE e PT-BR entregam Sleeping Dogs → filtradas no app; DARK/Definitive falham alto (defeitos de código à parte); remoção da API = ação do dono | claude-opus-5-5 | -- |
 | T5 | Alien Isolation: conjunto do Disco 1 e irmãos entre regiões | -- | -- | -- | -- |
 
