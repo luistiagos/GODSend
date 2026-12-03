@@ -78,3 +78,24 @@ origem):
 - [ ] Definitive 1.5.1 instala num destino vazio, com os 4 PIRS em `Content/0000000000000000/545408A7/00000002/`
 - [ ] Teste automatizado do formato "XEX na raiz + `Content/` ao lado"
 - [ ] Boot no console
+
+## Correção aplicada — 2026-12-02 (sem versão publicada)
+
+T1, T2 e T3 deste doc foram feitas juntas como a **T8** do bug de origem no digitalstoregamesproject
+(`docs/modules/area-membros/bugs/2026-12-02-catalogo-xbox360-rgh-serve-gta5-so-com-disco-2-e-dois-gta-que-sao-sleeping-dogs-e-so-o-app-do-companion-filtra.md`,
+seções "Análise T5" e "Execução T8"):
+
+- `a108ebc`: `utils.NonGameFolders()` (disco aninhado + `Content/` ao lado do `default.xex`) vira a fonte única do que não é
+  copiado com o jogo; `FindCompanionContentPayloads` desce até esse `Content/` (T1); `TransferXEX`, `buildLocalCopyManifest`,
+  `CreateZipFromDir` e `findFileExceedingFAT32Limit` o pulam (T2); os quatro chamadores passam pelo mesmo helper (T3).
+- `d9ebfc7`: no dispositivo local, payloads + pasta do jogo + discos irmãos conferem o espaço juntos antes do primeiro
+  payload (`ensureLocalTreesFit`); sem isso ~8 GB de Disco 1 ficavam no destino quando o jogo não cabia depois.
+- `f2d6eff`: `AGENTS.md` e `CHANGELOG.md` (`[Unreleased]`, Fixed).
+
+Testes: `go test ./utils ./infrastructure/helpers ./services/pipeline` verdes; mutação (`GameRootContentDir` → `""` e a
+conferência de espaço sem árvores) reprova os testes novos. Riscos que ficam: caminho ISO → XEX de `pipeline.go` não grava
+payload (um `Content/` na raiz de uma ISO extraída como XEX deixa de ser copiado; `disc_layout.go` deveria classificá-la como
+`content`, não provado); `TransferXEX` não tem teste próprio (o pacote `ftp` não tem testes).
+
+Critérios para fechar: os dois primeiros dependem de uma versão publicada com esses commits; o boot no console, de um teste
+do dono. O doc fica em `open/`.
