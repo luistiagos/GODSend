@@ -1458,14 +1458,26 @@ func ExtractXDVDFSContentToDirWithContext(ctx context.Context, isoPath, destDir 
 		return fmt.Errorf("contentExtract: volDesc: %w", err)
 	}
 
+	dSec, dSz, err := locateXDVDFSContentDir(f, partOff, rootSector, rootSize, info)
+	if err != nil {
+		return err
+	}
+	return xdvdfsExtractRecursive(ctx, f, partOff, dSec, dSz, destDir)
+}
+
+// locateXDVDFSContentDir is the one navigation of the content extraction:
+// content/0000000000000000/{TitleID|FFED2000|first dir}/{00000002|first dir}/.
+// ProbeISOContentSource calls it too, so the early check in the pipeline can never
+// refuse a disc the extraction would install.
+func locateXDVDFSContentDir(f *os.File, partOff uint64, rootSector, rootSize uint32, info *TitleExecInfo) (uint32, uint32, error) {
 	// Navigate content/0000000000000000/
 	cSec, cSz, ok := findInDir(f, partOff, rootSector, rootSize, "content")
 	if !ok {
-		return fmt.Errorf("contentExtract: no content/ dir in ISO")
+		return 0, 0, fmt.Errorf("contentExtract: no content/ dir in ISO")
 	}
 	zSec, zSz, ok := findInDir(f, partOff, cSec, cSz, "0000000000000000")
 	if !ok {
-		return fmt.Errorf("contentExtract: no content/0000000000000000/ in ISO")
+		return 0, 0, fmt.Errorf("contentExtract: no content/0000000000000000/ in ISO")
 	}
 
 	// Find TitleID subfolder; fall back to FFED2000 or first dir found.
@@ -1487,7 +1499,7 @@ func ExtractXDVDFSContentToDirWithContext(ctx context.Context, isoPath, destDir 
 				}
 			}
 			if !ok {
-				return fmt.Errorf("contentExtract: no TitleID subfolder in content/0000000000000000/")
+				return 0, 0, fmt.Errorf("contentExtract: no TitleID subfolder in content/0000000000000000/")
 			}
 		}
 	}
@@ -1503,11 +1515,58 @@ func ExtractXDVDFSContentToDirWithContext(ctx context.Context, isoPath, destDir 
 			}
 		}
 		if !ok {
-			return fmt.Errorf("contentExtract: no 00000002 subfolder found")
+			return 0, 0, fmt.Errorf("contentExtract: no 00000002 subfolder found")
 		}
 	}
+	return dSec, dSz, nil
+}
 
-	return xdvdfsExtractRecursive(ctx, f, partOff, dSec, dSz, destDir)
+// ProbeISOContentSource reports, without writing anything, whether the content
+// extraction would find its tree in this ISO. When it would not, the error is the
+// one the extraction would return plus the entries of the ISO root, so a disc the
+// compatibility table calls an install disc fails with what the disc really holds
+// ([[pipeline-gta5-multidisco-termina-pronto-e-nao-inicia-no-console-reincidencia_2026-10-15T15-40]], T3).
+func ProbeISOContentSource(isoPath string, info *TitleExecInfo) error {
+	f, err := os.Open(isoPath)
+	if err != nil {
+		return fmt.Errorf("contentExtract: open: %w", err)
+	}
+	defer f.Close()
+	partOff, err := detectXGDPartition(f)
+	if err != nil {
+		return fmt.Errorf("contentExtract: partition: %w", err)
+	}
+	rootSector, rootSize, err := readXDVDFSVolDesc(f, partOff)
+	if err != nil {
+		return fmt.Errorf("contentExtract: volDesc: %w", err)
+	}
+	if _, _, err := locateXDVDFSContentDir(f, partOff, rootSector, rootSize, info); err != nil {
+		return fmt.Errorf("%w; raiz da ISO: %s", err, describeXDVDFSDir(readXDVDFSDirTable(f, partOff, rootSector, rootSize)))
+	}
+	return nil
+}
+
+// describeXDVDFSDir lists a directory for an error message: folders end in "/",
+// files carry their size (a zero-byte file first in the root is what once made
+// the reader see an empty disc).
+func describeXDVDFSDir(entries []xdvdfsDirEntry) string {
+	const maxListed = 40
+	if len(entries) == 0 {
+		return "(vazia)"
+	}
+	parts := make([]string, 0, maxListed+1)
+	for i, e := range entries {
+		if i == maxListed {
+			parts = append(parts, fmt.Sprintf("... +%d", len(entries)-maxListed))
+			break
+		}
+		if e.isDir() {
+			parts = append(parts, e.name+"/")
+		} else {
+			parts = append(parts, fmt.Sprintf("%s (%d B)", e.name, e.size))
+		}
+	}
+	return strings.Join(parts, ", ")
 }
 
 // ProbeContentPackageTitleID opens an ISO and reads the real Title ID from the

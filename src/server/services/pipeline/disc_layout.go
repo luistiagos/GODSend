@@ -54,6 +54,17 @@ func (s *Service) resolveISOInstallType(gameName, isoPath, requested string) (st
 	if compatTitleID == 0x555308B6 && compatDiscNumber == 2 {
 		resolved = "god"
 	}
+	// The table alone called it an install disc: check now, with the extraction's own
+	// navigation and the TitleID processContentInstallFromISO will use, that the content
+	// tree is there. Otherwise the job only failed after the extraction, as
+	// "no content/ dir in ISO", without saying what the disc holds.
+	if resolved == "content" && !layout.HasInstallableContent {
+		probeInfo := *info
+		probeInfo.TitleID = compatTitleID
+		if err := utils.ProbeISOContentSource(isoPath, &probeInfo); err != nil {
+			return "", fmt.Errorf("disco de instalacao sem o conteudo que a tabela de compatibilidade espera (TitleID=%08X disco=%d): %w", compatTitleID, compatDiscNumber, err)
+		}
+	}
 	if execErr != nil && resolved != "content" {
 		return "", fmt.Errorf("validar tipo do disco: %w", execErr)
 	}

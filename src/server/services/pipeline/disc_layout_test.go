@@ -10,21 +10,53 @@ import (
 	"godsend/app"
 )
 
-func writeTestDirEntry(image []byte, tableSector, targetSector uint32, name string, directory bool, size uint32) {
+type testISODirEntry struct {
+	name      string
+	sector    uint32
+	size      uint32
+	directory bool
+}
+
+// writeTestDirEntries writes the entries of one directory table, 4-byte aligned, then the
+// 0xFFFF end marker.
+func writeTestDirEntries(image []byte, tableSector uint32, entries ...testISODirEntry) {
 	const sectorSz = 2048
 	table := image[tableSector*sectorSz:]
-	binary.LittleEndian.PutUint16(table[0:], 0)
-	binary.LittleEndian.PutUint16(table[2:], 0)
-	binary.LittleEndian.PutUint32(table[4:], targetSector)
-	binary.LittleEndian.PutUint32(table[8:], size)
-	if directory {
-		table[12] = 0x10 // XDVDFS directory attribute flag
+	pos := 0
+	for _, e := range entries {
+		binary.LittleEndian.PutUint16(table[pos:], 0)
+		binary.LittleEndian.PutUint16(table[pos+2:], 0)
+		binary.LittleEndian.PutUint32(table[pos+4:], e.sector)
+		binary.LittleEndian.PutUint32(table[pos+8:], e.size)
+		if e.directory {
+			table[pos+12] = 0x10 // XDVDFS directory attribute flag
+		}
+		table[pos+13] = byte(len(e.name))
+		copy(table[pos+14:], e.name)
+		pos = (pos + 14 + len(e.name) + 3) &^ 3
 	}
-	table[13] = byte(len(name))
-	copy(table[14:], name)
-	entryEnd := (14 + len(name) + 3) &^ 3
-	binary.LittleEndian.PutUint16(table[entryEnd:], 0xffff)
-	binary.LittleEndian.PutUint16(table[entryEnd+2:], 0xffff)
+	binary.LittleEndian.PutUint16(table[pos:], 0xffff)
+	binary.LittleEndian.PutUint16(table[pos+2:], 0xffff)
+}
+
+func writeTestDirEntry(image []byte, tableSector, targetSector uint32, name string, directory bool, size uint32) {
+	writeTestDirEntries(image, tableSector, testISODirEntry{name: name, sector: targetSector, size: size, directory: directory})
+}
+
+// writeTestXEX2 writes a minimal XEX2 whose execution-info header carries the TitleID and
+// disc N of M.
+func writeTestXEX2(image []byte, sector uint32, titleID uint32, disc, discCount byte) {
+	const sectorSz = 2048
+	xex := image[sector*sectorSz:]
+	copy(xex[:4], "XEX2")
+	binary.BigEndian.PutUint32(xex[20:], 1)          // fieldCount = 1
+	binary.BigEndian.PutUint32(xex[24:], 0x00040006) // key = xex2ExecInfoKey
+	binary.BigEndian.PutUint32(xex[28:], 32)         // val = offset 32
+	// Execution-info at offset 32:
+	// MediaID (0), Version (4), BaseVersion (8), TitleID (12), Platform (16), ExecType (17), DiscNum (18), DiscCount (19)
+	binary.BigEndian.PutUint32(xex[32+12:], titleID)
+	xex[32+18] = disc
+	xex[32+19] = discCount
 }
 
 func buildBatmanContentTestISO(t *testing.T) string {
@@ -173,24 +205,87 @@ func buildAc4Disc2XexISO(t *testing.T) string {
 	// Root directory with default.xex pointing to sector 0x22
 	writeTestDirEntry(image, rootSector, 0x22, "default.xex", false, 0x200)
 
-	// Mock XEX2 binary at sector 0x22
-	xex := image[0x22*sectorSz:]
-	copy(xex[:4], "XEX2")
-	binary.BigEndian.PutUint32(xex[20:], 1)          // fieldCount = 1
-	binary.BigEndian.PutUint32(xex[24:], 0x00040006) // key = xex2ExecInfoKey
-	binary.BigEndian.PutUint32(xex[28:], 32)         // val = offset 32
-
-	// Execution-info at offset 32:
-	// MediaID (0), Version (4), BaseVersion (8), TitleID (12), Platform (16), ExecType (17), DiscNum (18), DiscCount (19)
-	binary.BigEndian.PutUint32(xex[32+12:], 0x555308C2) // TitleID AC IV
-	xex[32+18] = 2                                      // DiscNumber = 2
-	xex[32+19] = 2                                      // DiscCount = 2
+	// Mock XEX2 binary at sector 0x22: TitleID AC IV, disc 2 of 2
+	writeTestXEX2(image, 0x22, 0x555308C2, 2, 2)
 
 	path := filepath.Join(t.TempDir(), "ac4_disc2.iso")
 	if err := os.WriteFile(path, image, 0644); err != nil {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// buildGTA5InstallDiscISO lays out a GTA V Disc 1 (default.xex 545408A7, disc 1 of 2) with
+// the root order of the Redump disc. withTree adds content/0000000000000000/545408A7/00000001/,
+// a type folder ProbeISOInstallLayout does not call installable but the extraction accepts.
+func buildGTA5InstallDiscISO(t *testing.T, withTree bool) string {
+	t.Helper()
+	const sectorSz = 2048
+	const rootSector = 0x21
+	image := make([]byte, 0x30*sectorSz)
+	descriptor := image[0x20*sectorSz:]
+	copy(descriptor, "MICROSOFT*XBOX*MEDIA")
+	binary.LittleEndian.PutUint32(descriptor[20:], rootSector)
+	binary.LittleEndian.PutUint32(descriptor[24:], sectorSz)
+
+	root := []testISODirEntry{
+		{name: "disc1.rsn", sector: 0x22, size: 0},
+		{name: "default.xex", sector: 0x22, size: 0x200},
+		{name: "common.rpf", sector: 0x23, size: 5},
+		{name: "$SystemUpdate", sector: 0x24, size: sectorSz, directory: true},
+	}
+	writeTestXEX2(image, 0x22, 0x545408A7, 1, 2)
+	copy(image[0x23*sectorSz:], "rpf!!")
+	writeTestDirEntries(image, 0x24)
+	if withTree {
+		root = append(root, testISODirEntry{name: "content", sector: 0x25, size: sectorSz, directory: true})
+		writeTestDirEntry(image, 0x25, 0x26, "0000000000000000", true, sectorSz)
+		writeTestDirEntry(image, 0x26, 0x27, "545408A7", true, sectorSz)
+		writeTestDirEntry(image, 0x27, 0x28, "00000001", true, sectorSz)
+		writeTestDirEntry(image, 0x28, 0x29, "pacote", false, 4)
+		copy(image[0x29*sectorSz:], "PIRS")
+	}
+	writeTestDirEntries(image, rootSector, root...)
+
+	path := filepath.Join(t.TempDir(), "gta5_disc1.iso")
+	if err := os.WriteFile(path, image, 0644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// T3 of [[pipeline-gta5-multidisco-termina-pronto-e-nao-inicia-no-console-reincidencia_2026-10-15T15-40]]:
+// the table says GTA V Disc 1 is an install disc, the ISO has no content tree. The job must fail
+// here, naming what the root does have, instead of failing later as "no content/ dir in ISO".
+func TestResolveISOInstallTypeFailsEarlyNamingTheRootWhenTheTableSaysContentAndTheISOHasNoTree(t *testing.T) {
+	service := &Service{App: app.NewApp()}
+	isoPath := buildGTA5InstallDiscISO(t, false)
+	gameName := "Grand Theft Auto V (World) (En,Fr,De,Es,It,Pt,Zh,Ko,Pl,Ru) (Disc 1) (Install)"
+
+	resolved, err := service.resolveISOInstallType(gameName, isoPath, "god")
+	if err == nil {
+		t.Fatalf("disco de instalacao sem content/ resolvido como %q sem erro", resolved)
+	}
+	msg := err.Error()
+	for _, want := range []string{"545408A7", "no content/ dir in ISO", "disc1.rsn (0 B)", "default.xex (512 B)", "common.rpf (5 B)", "$SystemUpdate/"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("erro sem %q: %v", want, err)
+		}
+	}
+}
+
+func TestResolveISOInstallTypeKeepsTableContentWhenTheExtractionFindsATree(t *testing.T) {
+	service := &Service{App: app.NewApp()}
+	isoPath := buildGTA5InstallDiscISO(t, true)
+	gameName := "Grand Theft Auto V (World) (En,Fr,De,Es,It,Pt,Zh,Ko,Pl,Ru) (Disc 1) (Install)"
+
+	resolved, err := service.resolveISOInstallType(gameName, isoPath, "god")
+	if err != nil {
+		t.Fatalf("arvore que a extracao aceita foi recusada: %v", err)
+	}
+	if resolved != "content" {
+		t.Fatalf("esperava content, veio %q", resolved)
+	}
 }
 
 func TestResolveISOInstallTypePromotesNoGodDiscToXex(t *testing.T) {
