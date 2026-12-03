@@ -70,14 +70,16 @@ func (s *Service) ProcessLocalISO(gameName, isoPath string) {
 			return
 		}
 		defer s.cleanupStageAfterRun(gameName, xexDir, xboxConn)
-		if err := s.requireInstallContent(gameName, playableTitleID(xexDir), xboxConn, nil); err != nil {
+		folderName := helpers.XEXFolderName(xexDir, safeName)
+		// No archive here (extDir ""): the content/ tree beside the ISO's default.xex is the only
+		// install payload, and it is kept out of the game copy (utils.NonGameFolders).
+		if err := s.installCompanionDiscContent(gameName, "", xexDir, folderName, xboxConn); err != nil {
 			s.App.LogStatus(gameName, "Error", err.Error())
 			return
 		}
 
 		gameDir := filepath.Join(s.App.GetReadyDir(), safeName)
 		os.MkdirAll(gameDir, 0755)
-		folderName := helpers.XEXFolderName(xexDir, safeName)
 		if xboxConn != nil && xboxConn.Mode == "ftp" {
 			if err := s.FTP.TransferXEX(xexDir, folderName, xboxConn, gameName); err != nil {
 				s.App.Logf("FTP: initial XEX transfer failed for %s: %v — scheduling for retry", gameName, err)

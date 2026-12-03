@@ -212,6 +212,13 @@ func ripFolderName(xexFolder, extDir string) string {
 // ~8 GB of install disc would otherwise stay on a device with no room left for the game.
 func (s *Service) installCompanionDiscContent(gameName, extDir, gameFolder, folderName string, xboxConn *models.XboxConnection) error {
 	payloads := helpers.FindCompanionContentPayloads(extDir, gameFolder)
+	if gameFolder != "" && (extDir == "" || !utils.WithinAnyDir(gameFolder, []string{extDir})) {
+		// A disc extracted from an ISO for the XEX path lands beside extDir (outputRoot), and a
+		// local ISO has no archive at all: the Content tree beside that default.xex, which
+		// utils.NonGameFolders keeps out of the game copy, is searched where it is. A folder
+		// without default.xex (GOD, a package folder) yields nothing here.
+		payloads = append(payloads, helpers.FindCompanionContentPayloads(gameFolder, gameFolder)...)
+	}
 	if len(payloads) > 0 {
 		s.App.Logf("MULTI-DISC [%s]: %d payload(s) de disco de instalação encontrados junto da pasta jogável %s",
 			gameName, len(payloads), filepath.Base(gameFolder))
