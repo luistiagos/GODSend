@@ -106,15 +106,20 @@ func (s *Service) ensureXEXDiscsFitLocal(xboxConn *models.XboxConnection, trees 
 
 // ensureLocalTreesFit is ensureXEXDiscsFitLocal for trees given as source -> destination
 // directory, so an install-disc payload (written under Content/) is counted with the game.
+//
+// Trees with the same destination are counted once, file by file (the largest copy of each
+// relative path): a rip can carry the same package folder twice, and the second copy finds the
+// first one's files already there, so copyTreeLocal writes it for next to nothing.
 func (s *Service) ensureLocalTreesFit(xboxConn *models.XboxConnection, trees map[string]string) error {
 	root := xboxConn.LocalRoot
 	if xboxConn.LocalDeviceID != "" && !localDeviceMatches(root, xboxConn.LocalDeviceID) {
 		return nil
 	}
 	isFAT := localIsFATVolume(root)
-	var pending int64
+	byDestination := make(map[string]map[string]localCopyEntry)
+	destinations := make(map[string]string)
 	for src, dstDir := range trees {
-		entries, totalSize, err := buildLocalCopyManifest(src)
+		entries, _, err := buildLocalCopyManifest(src)
 		if err != nil {
 			// copyTreeLocal reports a source it cannot read (ErrLocalSourceLost).
 			return nil
@@ -124,7 +129,30 @@ func (s *Service) ensureLocalTreesFit(xboxConn *models.XboxConnection, trees map
 				return err
 			}
 		}
-		pending += localPendingBytes(entries, totalSize, dstDir)
+		// FAT32 and NTFS ignore case: two spellings of one path are one file on the device.
+		key := strings.ToLower(filepath.Clean(dstDir))
+		destinations[key] = dstDir
+		files := byDestination[key]
+		if files == nil {
+			files = make(map[string]localCopyEntry)
+			byDestination[key] = files
+		}
+		for _, entry := range entries {
+			rel := strings.ToLower(entry.relativePath)
+			if previous, ok := files[rel]; !ok || entry.size > previous.size {
+				files[rel] = entry
+			}
+		}
+	}
+	var pending int64
+	for key, files := range byDestination {
+		entries := make([]localCopyEntry, 0, len(files))
+		var totalSize int64
+		for _, entry := range files {
+			entries = append(entries, entry)
+			totalSize += entry.size
+		}
+		pending += localPendingBytes(entries, totalSize, destinations[key])
 	}
 	if err := s.ensureFreeSpace(root, pending); err != nil {
 		return fmt.Errorf("%w: %v", ErrLocalDelivery, err)

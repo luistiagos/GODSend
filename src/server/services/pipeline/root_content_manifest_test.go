@@ -1,28 +1,12 @@
 package pipeline
 
 import (
-	"encoding/binary"
 	"errors"
 	"os"
 	"path/filepath"
 	"sort"
 	"testing"
 )
-
-func writeRootXEX(t *testing.T, dir string, titleID uint32, disc byte) {
-	t.Helper()
-	xex := make([]byte, 64)
-	copy(xex, "XEX2")
-	binary.BigEndian.PutUint32(xex[20:], 1)
-	binary.BigEndian.PutUint32(xex[24:], 0x00040006)
-	binary.BigEndian.PutUint32(xex[28:], 32)
-	binary.BigEndian.PutUint32(xex[32+12:], titleID)
-	xex[32+18] = disc
-	xex[32+19] = 2
-	if err := os.WriteFile(filepath.Join(dir, "default.xex"), xex, 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func manifestNames(t *testing.T, src string) ([]string, int64) {
 	t.Helper()
@@ -42,7 +26,7 @@ func manifestNames(t *testing.T, src string) ([]string, int64) {
 // default.xex is written once, as a payload, and never again inside the game folder.
 func TestLocalCopyManifestLeavesTheRootContentToItsPayload(t *testing.T) {
 	src := t.TempDir()
-	writeRootXEX(t, src, 0x545408A7, 2)
+	writeXEXDisc(t, src, 0x545408A7, 2)
 	if err := os.WriteFile(filepath.Join(src, "xbox360a.rpf"), []byte("jogo"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +52,7 @@ func TestLocalCopyManifestLeavesTheRootContentToItsPayload(t *testing.T) {
 // the list or in the byte count; a disc nested in "Disc2" stays out as before.
 func TestLocalCopyManifestOfAPlainXEXIsUnchanged(t *testing.T) {
 	src := t.TempDir()
-	writeRootXEX(t, src, 0x545408A7, 2)
+	writeXEXDisc(t, src, 0x545408A7, 2)
 	if err := os.MkdirAll(filepath.Join(src, "sfx"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +63,7 @@ func TestLocalCopyManifestOfAPlainXEXIsUnchanged(t *testing.T) {
 	if err := os.MkdirAll(disc2, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeRootXEX(t, disc2, 0x545408A7, 1)
+	writeXEXDisc(t, disc2, 0x545408A7, 1)
 
 	names, total := manifestNames(t, src)
 
@@ -159,5 +143,54 @@ func TestRootRipWritesTheInstallDiscOnceAndTheGameWithoutIt(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "Games", folder, "Content")); !os.IsNotExist(err) {
 		t.Errorf("o Content foi gravado de novo dentro da pasta do jogo: %v", err)
+	}
+}
+
+// TestRepeatedPayloadCopyIsCountedOnceForSpace: a title outside the mandatory list carries its
+// package folder twice (the game's own Content and an "hdd1" copy). Both go to the same place
+// on the device, and the second finds the first's files already there, so room for one copy
+// and the game is enough. Before, the sum counted both copies and refused the delivery.
+func TestRepeatedPayloadCopyIsCountedOnceForSpace(t *testing.T) {
+	s := newInstallContentService(t)
+	extDir := t.TempDir()
+	game := filepath.Join(extDir, "Halo 3")
+	writeXEXDisc(t, game, 0x4D5307E6, 1)
+	gameBytes := treeBytes(t, game)
+	own := filepath.Join(game, "Content", "0000000000000000", "4D5307E6", "00000002")
+	copyDir := filepath.Join(extDir, "hdd1", "Content", "0000000000000000", "4D5307E6", "00000002")
+	writeInstallPackage(t, own, "4D5307E6PACK", "4D5307E6")
+	writeInstallPackage(t, copyDir, "4D5307E6PACK", "4D5307E6")
+	payloadBytes := treeBytes(t, own)
+	root := t.TempDir()
+	fakeDestinationFree(t, payloadBytes+gameBytes)
+
+	if err := s.installCompanionDiscContent("Halo 3", extDir, game, "Halo 3 - 4D5307E6", localDestination(root)); err != nil {
+		t.Fatalf("uma cópia + jogo cabem; a cópia repetida foi contada de novo: %v", err)
+	}
+	pkg := filepath.Join(root, "Content", "0000000000000000", "4D5307E6", "00000002", "4D5307E6PACK")
+	if _, err := os.Stat(pkg); err != nil {
+		t.Fatalf("pacote fora de Content/: %v", err)
+	}
+}
+
+// TestDistinctPayloadsForTheSameDestinationStillAddUp: two folders of the same title and type
+// with different packages are two writes, and the check counts both.
+func TestDistinctPayloadsForTheSameDestinationStillAddUp(t *testing.T) {
+	s := newInstallContentService(t)
+	extDir := t.TempDir()
+	game := filepath.Join(extDir, "Halo 3")
+	writeXEXDisc(t, game, 0x4D5307E6, 1)
+	gameBytes := treeBytes(t, game)
+	own := filepath.Join(game, "Content", "0000000000000000", "4D5307E6", "00000002")
+	other := filepath.Join(extDir, "hdd1", "Content", "0000000000000000", "4D5307E6", "00000002")
+	writeInstallPackage(t, own, "4D5307E6PACKA", "4D5307E6")
+	writeInstallPackage(t, other, "4D5307E6PACKB", "4D5307E6")
+	root := t.TempDir()
+	fakeDestinationFree(t, treeBytes(t, own)+treeBytes(t, other)+gameBytes-1)
+
+	err := s.installCompanionDiscContent("Halo 3", extDir, game, "Halo 3 - 4D5307E6", localDestination(root))
+
+	if !errors.Is(err, ErrLocalDelivery) {
+		t.Fatalf("dois pacotes diferentes + jogo não cabem; quer ErrLocalDelivery, veio %v", err)
 	}
 }
