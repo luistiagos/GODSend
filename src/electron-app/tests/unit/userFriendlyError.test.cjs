@@ -85,6 +85,26 @@ test("nunca vaza mensagens tecnicas desconhecidas, JSON ou stack traces para a U
   }
 });
 
+test("errno e extensao so casam como palavra inteira: 'veio', 'cheio' e 'preparar' nao viram USB nem arquivo danificado", () => {
+  // Chamado #473 / telemetria 15109: a Fila trocava esta recusa por "confira a conexão USB" porque EIO casava com "veio".
+  const releaseIncompleta =
+    "release incompleta: Grand Theft Auto V + MOD Definitive Edition 1.5.1 ( COPIA E COLA ) exige o conteudo de instalacao do Disco 1 em Content/0000000000000000/545408A7/00000002, que nao veio no arquivo baixado nem esta no destino (faltam 545408A700000000, 545408A700000001, 545408A700000002, 545408A700000003)";
+  const jaTraduzidasPeloGo = [
+    "Esta versão do jogo veio com defeito do servidor de origem e não funciona no console. Tente escolher outra versão na lista.",
+    "O arquivo baixado veio incompleto ou danificado e não pôde ser aberto. Clique em tentar novamente para baixar uma cópia nova.",
+    "Não foi possível preparar os arquivos deste jogo (o arquivo pode estar danificado ou o disco do computador ficou cheio). Libere espaço no computador e tente novamente.",
+  ];
+  for (const msg of [releaseIncompleta, ...jaTraduzidasPeloGo]) {
+    assert.equal(formatErrorForUser(msg, { area: "queue" }), msg);
+  }
+
+  assert.match(formatErrorForUser("EIO: i/o error, read", { area: "queue" }), /deixou de responder/);
+  assert.match(formatErrorForUser("ENOENT: no such file or directory", { area: "queue" }), /deixou de responder/);
+  assert.match(formatErrorForUser("Extract failed: rar header", { area: "queue" }), /incompleto ou danificado/);
+  assert.match(formatErrorForUser("7z: Data Error in archive", { area: "queue" }), /incompleto ou danificado/);
+  assert.match(formatErrorForUser("download stall detected", { area: "queue" }), /download pela internet/);
+});
+
 test("preserva mensagens amigaveis em portugues sem texto tecnico", () => {
   const friendly = "Este pendrive não tem espaço livre suficiente. Apague alguns jogos ou use um pendrive maior.";
   assert.equal(formatErrorForUser(friendly, { area: "queue" }), friendly);

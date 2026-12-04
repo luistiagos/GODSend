@@ -117,3 +117,18 @@ restaurada, os quatro testes do arquivo passam. `c375eaf`: `CHANGELOG.md` e `AGE
 
 Critérios para fechar: os dois primeiros dependem de uma versão publicada com esses commits; o boot no console, de um teste
 do dono. O doc fica em `open/`.
+
+## Reincidência na máquina do dono (2026-12-04) — binário antigo, não falha da correção
+
+- O dono reproduziu na máquina de desenvolvimento a mesma recusa, que a Fila mostrou como "deixou de responder... confira a conexão USB"
+  (o bug de tradução `EIO`/"veio" segue aberto e sem commit). Log: `%APPDATA%\xbox-360-companion-electron\logs\godsend-server-2026-12-04.log`
+  L561-622: HF 16727,8 MB, extração 57 arquivos, `14:11:30 FALLBACK ERROR: huggingface ... release incompleta ...`.
+- **O backend que rodou não tinha a correção:** o log diz `Backend Server v2.12.134` (L28), e o Electron sobe
+  `dist\godsend-windows-x64.exe`, com data `2026-11-26 21:21`. `a108ebc` é de `2026-12-02 20:42` e `ae9cf2f` de `2026-12-03 01:36`.
+- **O código do HEAD (`a9c2804`) acha o Disco 1 na extração real** (`Temp\...( COPIA E COLA )_hf_ext`, preservada pelo STAGE CACHE).
+  Teste temporário em `infrastructure/helpers` com `FindCompanionContentPayloads(d, d)` devolveu 4 payloads `545408A7`: `00000001`
+  (save), **`00000002`** (Disco 1), `00009000`, `000B0000`. A v2.12.134 devolvia 0.
+- Os "diversos usuários" estão em versões publicadas, todas anteriores a `a108ebc`: a correção está em `[Unreleased]` e o último
+  número no código é 2.12.138. Para o cliente, nada muda até publicar uma versão.
+- Falta medir: backend compilado do HEAD + o job de novo nesta máquina, retomando do stage cache, até `Ready` e com os 4 PIRS em
+  `Content/0000000000000000/545408A7/00000002/` no destino. Depois disso, publicar e fazer o boot no console.

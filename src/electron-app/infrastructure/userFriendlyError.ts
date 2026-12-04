@@ -280,13 +280,13 @@ export function formatErrorForUser(error: unknown, ctx: UserErrorContext = {}): 
   if (/HTTP 401|HTTP 403|iaCookie|login required|authorization/i.test(raw)) {
     return "O servidor de download pediu login ou bloqueou o acesso agora. Entre com sua conta gratuita do Internet Archive em “Configurações” e tente novamente.";
   }
-  if (/Download failed|no such host|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNRESET|muito lento|estagnado|stall|HTTP 5\d\d|HTTP 4\d\d/i.test(raw)) {
+  if (/Download failed|no such host|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNRESET|muito lento|estagnado|\bstall|HTTP 5\d\d|HTTP 4\d\d/i.test(raw)) {
     if (area === "browse") {
       return "Não foi possível carregar a lista de jogos pela internet agora. Verifique sua conexão e clique em “Tentar de novo”.";
     }
     return "O download pela internet falhou ou caiu no meio. Confira se sua internet está estável, pause VPN ou antivírus se estiver usando, e clique em tentar novamente.";
   }
-  if (/Extract failed|corrupt|invalid archive|7z|rar|unexpected EOF/i.test(raw)) {
+  if (/Extract failed|corrupt|invalid archive|\b(?:7z|rar)\b|unexpected EOF/i.test(raw)) {
     return "O arquivo baixado veio incompleto ou danificado e não pôde ser aberto. Clique em tentar novamente para o programa baixar uma cópia nova.";
   }
 
@@ -324,7 +324,8 @@ export function formatErrorForUser(error: unknown, ctx: UserErrorContext = {}): 
     }
     return `O Windows ou o antivírus bloqueou o acesso aos arquivos${drive ? ` no dispositivo${drive}` : ""}. Feche qualquer pasta aberta desse dispositivo, pause o antivírus por alguns minutos e tente novamente.`;
   }
-  if (/ENOENT|ENODEV|ENXIO|EIO/i.test(raw)) {
+  // \b: without it EIO matches "veio"/"cheio"/"meio" in messages the backend already translated (chamado #473).
+  if (/\b(?:ENOENT|ENODEV|ENXIO|EIO)\b/i.test(raw)) {
     if (area === "local-files" || area === "drive-maintenance") {
       return `Não foi possível acessar a pasta ou o dispositivo${drive}. Confira se o pendrive ou HD está conectado firme em uma porta USB e tente novamente.`;
     }
