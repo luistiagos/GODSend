@@ -21,7 +21,9 @@ que os originaram. O produto final e:
    no mesmo chamado);
 3. quando o achado ja esta registrado, **evidencia anexada ao doc existente**, nunca um doc novo;
 4. um **relatorio ao usuario** dizendo o que foi aberto, o que foi anexado e **o que foi
-   descartado e por que**.
+   descartado e por que**;
+5. um **registro da triagem** gravado em arquivo, com data, hora e o nome da skill, contendo
+   tudo o que foi levantado (Passo 7.9) — o relatorio do chat se perde, o registro fica.
 
 Assuma que voce comeca **sem contexto previo** — tudo que precisa esta aqui.
 
@@ -151,6 +153,23 @@ para o cliente" e um falso positivo classico.
 responder" com a **proxima** mensagem `role = 'user'`. E a medida objetiva de uma classe de
 bug recorrente; se houver promessa sem humano, o numero vai para o doc.
 
+### 2d — Erros que o app do cliente mandou a telemetria (edicao `conta`)
+
+O app de PC na edicao **`conta`** manda o id da conta em cada erro (desde a edicao `conta` 1.0.3, 2026-11-12; feature
+`docs/features/concluido/telemetria-com-a-conta-do-cliente/telemetria-com-a-conta-do-cliente.md` do retrobatnew; versao anterior chega sem conta). A loja grava `errors.account_id` (texto) e `errors.account_email`. Com o `email` da ficha (Passo 1):
+
+```bash
+python "$SP/chamado.py" sql "SELECT id, ativo FROM User WHERE email = '<email da ficha>'"
+python "$SP/chamado.py" sql "SELECT id, project, time, status, message FROM errors WHERE account_id = '<id>' ORDER BY time DESC"
+```
+
+- `account_id` sempre entre aspas: a coluna e texto, `= 2703` sem aspas converte linha a linha e `'02703'` nao casa.
+- Nenhuma linha nao prova "sem erro": edicao sem login, app antes do update, ou erro que o app nao reporta. Os logs de
+  cada erro e o resto da analise sao da `triagem-bugs-prod` (`telemetria.py logs <id>`; `telemetria.py conta <id>` faz
+  a mesma lista pela API, sem o e-mail).
+- O erro achado aqui e a evidencia mais forte de versao e de causa: vale para o Passo 5 (versao do cliente) e para o
+  `fecha_por: telemetria` do Passo 7.
+
 ---
 
 ## Passo 3 — Ler a conversa e listar CANDIDATOS
@@ -190,10 +209,21 @@ inteiro quando havia caminho barato). Isso raramente e bug de codigo, mas quase 
 
 Um chamado produz achados em **mais de um repositorio**. Decida por candidato, nunca por chamado.
 
-| O achado e sobre | Repositorio | Pasta de bugs |
+**Projeto migrado para o pipeline global** (tem `.pipeline/`) **nao usa a coluna "Pasta de bugs"**: o doc vai para
+`docs/bugs/aberto/<id>/<id>.md`. Quem decide e o script, para qualquer repo da tabela (EARS-49):
+
+```bash
+python <raiz do retrobatnew>/source/skills/triagem-bugs-prod/scripts/destino_bug.py <pasta do repo> <id>    # doc novo
+python <raiz do retrobatnew>/source/skills/triagem-bugs-prod/scripts/destino_bug.py <pasta do repo> --pasta # dedup
+```
+
+Sem `.pipeline/`, o script devolve `docs/bugs/open/` (a pasta de hoje); repo com pasta propria na tabela (ARMSX2,
+dsg) segue a tabela enquanto nao tiver `.pipeline/`. O script so decide: crie a pasta e grave o doc.
+
+| O achado e sobre | Repositorio | Pasta de bugs (sem `.pipeline/`) |
 |---|---|---|
 | App de PC **Retro Game System / RGS** — EmulationStation, `emulatorLauncher`, emuladores, cores, catalogo de ROMs, BIOS, atualizacao do app, empacotamento | a raiz do retrobatnew (a pasta acima de `source/`; `RETROBAT_ROOT`) | `source/docs/bugs/{open,retest,done}/` — ⚠️ **em `source/`, nao na raiz** |
-| App **Android "Retro Game System"** (Lemuroid, multi-sistema, Libretro) — APK `retro-game-system-arm64.apk`/`armv7.apk`, catalogo, download sob demanda, cores, telemetria do app Android | `REPO_LEMUROID` (branch `version9`) | `docs/bugs/{open,retest,done}/` — ⚠️ **`docs/`, nunca `documentacao/`** (removida em 2026-10-09) |
+| App **Android "Retro Game System"** (Lemuroid, multi-sistema, Libretro) — APK `retro-game-system-arm64.apk`/`armv7.apk`, catalogo, download sob demanda, cores, telemetria do app Android | `REPO_LEMUROID` (branch `version10`) | `docs/bugs/{open,retest,done}/` — ⚠️ **`docs/`, nunca `documentacao/`** (removida em 2026-10-09) |
 | App **Android RetroSystem PS2** (fork do ARMSX2) | `REPO_ARMSX2` (branch `armsx2forkv2`; o antigo `ARMSX2-fork` nao existe mais) | `docs/bugs/open/armsx2-fork/` (linha antiga: `.../legado-version1/`) |
 | **PS2Companion** — preparar HD/pendrive de PS2, OPL | `REPO_PS2COMPANION` | `docs/bugs/{open,retest,close}/` |
 | **Downloader XBOX360** — `xbox-360-companion`, BadAvatar, Aurora, DashLaunch, preparo de HDD/USB | `REPO_XBOX360` | `docs/bugs/{open,retest,closed}/` |
@@ -239,11 +269,12 @@ sintoma. Procurar `syphon` no nome nao acha
 dentro do arquivo, e literalmente "joystick generico mapeado no ES nao responde **(ou responde
 trocado)** dentro do jogo".
 
-Para **cada** candidato, e em **todas** as pastas de estado do projeto dono:
+Para **cada** candidato, e em **todas** as pastas de estado do projeto dono (`<pasta>` = o que o `destino_bug.py
+--pasta` imprime; com `.pipeline/` os estados sao `aberto`, `implementado`, `testado`, `no-ar`, `concluido`...):
 
 ```bash
 # 1) pelo SINTOMA, no conteudo (o que o cliente disse)
-grep -rli "trocad\|nao responde\|tela preta\|travand" <pasta>/{open,retest,done}/
+grep -rli "trocad\|nao responde\|tela preta\|travand" <pasta>/
 
 # 2) pelo COMPONENTE / simbolo
 grep -rli "Dolphin\|es_input\|gamecontrollerdb\|GuiInputConfig" <pasta>/
@@ -258,7 +289,7 @@ grep -rli "chamado #29\|108649888370692" <pasta>/
 Tres desfechos, e **so um deles cria arquivo**:
 
 - **Novo** (nada equivalente em nenhuma pasta) → cria (Passo 7).
-- **Ja aberto** (`open/`, ou `backlog`/`implementada` no dsg) → **NAO duplique.** Anexe uma
+- **Ja aberto** (`open/`, `aberto/` com `.pipeline/`, ou `backlog`/`implementada` no dsg) → **NAO duplique.** Anexe uma
   secao de evidencia ao doc existente, com data, ids das mensagens e o numero do chamado.
 - **Em `retest/`/`done`/`fechada`** → **NAO crie doc paralelo.** Leia antes o que aquele doc diz
   que **falta** (quase sempre e exatamente o que voce tem em maos: "falta confirmar com o pad fisico
@@ -266,14 +297,14 @@ Tres desfechos, e **so um deles cria arquivo**:
   do app do cliente:
   - versao **anterior** ao fix → anexe como evidencia de cliente desatualizado; o doc fica onde esta;
   - versao **com o fix** e o problema **resolvido** → anexe como **confirmacao de campo**;
-  - versao **com o fix** e a **mesma falha** → **reabra**: mova para `open/` (regra abaixo);
+  - versao **com o fix** e a **mesma falha** → **reabra**: mova para `open/`, ou `aberto/` com `.pipeline/` (regra abaixo);
   - versao **com o fix** e **outro defeito** → bug novo, com link para o antigo.
 
   **Versao do app do usuario: conferir SEMPRE antes de classificar** (regra do dono, 2026-11-07).
 
   1. **Ler a versao que o usuario roda**, nunca supor a ultima:
      - `retrobatnew`: `[Startup] Retrobat version : 1.0.N` e `EmulatorLauncher.exe version : ... (built/copied <data>)` no
-       log do launcher; `es_built=` no bloco `[env]` (ES). Publicado = `dist/versions/<edicao>/latest.json`.
+       log do launcher; `es_built=` no bloco `[env]` (ES; desde 2026-12-04 = data do ultimo commit em `emulationstation-source/`, antes hora da compilacao). Publicado = `dist/versions/<edicao>/latest.json`.
      - `xbox-360-companion`: `user_agent = ElectronApp vX.Y.Z`; `backend`/`pipeline` nao mandam versao (use
        `git log -1 -- <arquivo>`).
      - Chamado de suporte: a versao em print, log ou telemetria do cliente no periodo da conversa, ou a data do link de
@@ -285,8 +316,12 @@ Tres desfechos, e **so um deles cria arquivo**:
      `status` para aberto), linha **REABERTO em <data>** no topo do Status,
      secao "Reaberto <data>" com IDs, versao do cliente, data do fix e o trecho do log que prova, e tirar o doc dos
      indices da pasta antiga. Nao basta "anotar recorrencia": doc em `retest/`/`done/` com defeito vivo some do radar.
-  4. **Build com o fix, mas defeito DIFERENTE** (a correcao fez o que prometia e apareceu outro problema) → **bug novo** em
-     `open/` com link para o antigo; o antigo nao reabre. Releia o que o doc promete antes de decidir entre 3 e 4.
+     **Projeto com `.pipeline/`**: `git mv` da **pasta inteira** `docs/bugs/<estado>/<id>/` para `docs/bugs/aberto/<id>/`
+     e, no frontmatter do `<id>.md`, `movido_por: triagem - <AAAA-MM-DD> - "Bug corrigido que volta: conferir a versao do
+     cliente e reabrir"` (titulo da regra no `AGENTS.md` do retrobatnew); sem o carimbo o validador do motor reprova a
+     pasta (EARS-11/12).
+  4. **Build com o fix, mas defeito DIFERENTE** (a correcao fez o que prometia e apareceu outro problema) → **bug novo** na
+     pasta do `destino_bug.py` com link para o antigo; o antigo nao reabre. Releia o que o doc promete antes de decidir entre 3 e 4.
 
   Caso que originou a regra (triagem de 2026-11-07, retrobatnew): o erro 12412, com launcher de 2026-10-29, mostrou
   `0xC0000135` virando exit 207 sem fallback, exatamente o que o fix de 2026-10-23 prometia evitar. O doc foi so anotado em
@@ -338,7 +373,24 @@ virado um doc errado.
 
 Um arquivo por **causa raiz**, no repositorio roteado no Passo 4, no formato daquele projeto.
 Em todo doc, sempre: **numero do chamado, `lid` da sessao, ids das mensagens citadas** — e a
-citacao literal do cliente, na lingua dele.
+citacao literal do cliente, na lingua dele. Erros de telemetria do cliente (2d) entram pelos ids e pelo `account_id`
+("conta 2703"); **nunca** o e-mail da ficha nem o `account_email`: o repo e versionado e o pre-commit nao barra e-mail.
+
+**Projeto com `.pipeline/`** (o `destino_bug.py` devolveu `docs/bugs/aberto/<id>/<id>.md`, em qualquer formato
+abaixo): o doc comeca com frontmatter dizendo quem o fecha depois de publicado.
+
+```markdown
+---
+fecha_por: dono
+---
+```
+
+- Regra: `fecha_por: dono` (a prova de um relato de cliente e o dono que da). So quando voce **achou na
+  telemetria** o erro do mesmo defeito (o `telemetria.py` da `triagem-bugs-prod`, pelo aparelho, pela versao ou
+  pela hora do relato) use `fecha_por: telemetria` com `casador: {texto: "<trecho estavel da message>",
+  componente: "<project do erro>"}`, com as mesmas regras do Passo 6 da `triagem-bugs-prod` (texto sem id,
+  caminho ou numero que muda; sem aspas duplas nem `}`).
+- Projeto **sem** `.pipeline/`: sem frontmatter, como antes.
 
 ### `retrobatnew` · `ARMSX2-forkv2` · `PS2Companion` · `Downloader-XBOX360`
 
@@ -369,8 +421,10 @@ ate o minuto: `_2026-09-22T19-14`). Cabecalho em bullets, corpo em secoes:
 
 ### `Lemuroid` (app Android "Retro Game System")
 
-Formato proprio (`docs/bugs/open/README.md` do repo). Nome: `AAAA-MM-DD-slug-curto.md`, em
-`docs/bugs/open/`. Doc nunca se apaga: muda de pasta com `git mv` (`open` → `retest` → `done`).
+Pasta: a do `destino_bug.py` (Passo 4). Sem `.pipeline/` no Lemuroid: formato proprio (`docs/bugs/aberto/README.md`
+do repo), nome `AAAA-MM-DD-slug-curto.md`, em `docs/bugs/open/`, e o doc muda de pasta com `git mv` (`open` → `retest`
+→ `done`). Com `.pipeline/`: `docs/bugs/aberto/<id>/<id>.md` (o `<id>` e o mesmo `AAAA-MM-DD-slug-curto`) e quem corrigiu
+move a pasta (o motor so move o que ele mesmo corrigiu; `docs/bugs/README.md`). Doc nunca se apaga.
 
 ```markdown
 # [BUG] <sintoma como o usuario ve>
@@ -378,7 +432,7 @@ Formato proprio (`docs/bugs/open/README.md` do repo). Nome: `AAAA-MM-DD-slug-cur
 **Data:** AAAA-MM-DD
 **Status:** aberto
 **Severidade:** <custo medido>
-**Branch:** version9
+**Branch:** version10
 **Origem:** triagem do chamado de suporte #N (sessao `<lid>`)
 
 ## Sintoma
@@ -426,9 +480,63 @@ Area: `<arquivo::simbolo>`, `<AGENTE>`
 
 ---
 
+## Passo 7.9 — Gravar o REGISTRO DA TRIAGEM (obrigatorio, toda rodada)
+
+O relatorio do Passo 8 vai para o chat e se perde; o bug doc so guarda o que virou bug. **O
+registro guarda tudo o que foi levantado** — inclusive o descartado e o que nao deu para provar —
+para a proxima sessao nao refazer a investigacao. Vale para **toda** rodada, mesmo a que nao abriu
+nada (aí o registro e curto, mas existe). Rodada nao registrada nao esta pronta.
+
+- **Onde:** `<raiz do retrobatnew>/source/docs/triagem/registros/` — **um lugar so para todas as
+  skills de triagem e todos os projetos** (um chamado rende achados em varios repos; o registro e
+  da rodada, nao do repo). Crie a pasta se nao existir.
+- **Nome:** `AAAA-MM-DD_HHMM_<skill>_<alvo>.md`, com a hora **local** de inicio da rodada
+  (`Get-Date -Format 'yyyy-MM-dd_HHmm'`). `<skill>` e o nome exato da skill (`triagem-chamados`);
+  `<alvo>` e o que foi triado: `chamado-520`, `chamados-29-46`, `lid-<lid>`. Ex.:
+  `2026-12-04_1430_triagem-chamados_chamado-520.md`.
+- **Grave antes do relatorio** — o relatorio cita o caminho do registro.
+- **Sem segredo e sem dado pessoal:** nada de token, telefone, e-mail ou nome completo do cliente;
+  identifique por `#chamado`, `lid` e ids de `Wpp_proccess`.
+
+Conteudo (todas as secoes; escreva `nenhum` onde nao houver):
+
+```markdown
+# Triagem <alvo> — <skill>
+
+- **Skill:** `<skill>`
+- **Data/hora:** inicio AAAA-MM-DD HH:MM (UTC-3) · fim AAAA-MM-DD HH:MM
+- **Entrada do invocador:** <o que foi pedido, literal>
+- **Sessao aberta em:** <diretorio de trabalho>
+
+## Ficha e linha do tempo
+<chamado(s), cliente sem resposta? ha quantos dias, promessa de atendimento humano medida (2c),
+erros de telemetria da conta (2d)>
+
+## Fontes consultadas
+<cada comando/consulta literal e o numero que deu: mensagens baixadas, ids, buscas de dedup>
+
+## Achados
+| # | Achado (sintoma) | Projeto dono | Veredito (bug / nao-bug / duplicado) | Prova | Doc |
+|---|---|---|---|---|---|
+
+## Docs criados / evidencia anexada
+<caminho completo de cada arquivo, por projeto, e uma linha do que mudou>
+
+## Descartados e por que
+<cada falso positivo com a prova — o mais caro de redescobrir>
+
+## Hipoteses nao verificadas / pendencias
+<o que ficou sem prova, o que falta medir, quem decide>
+```
+
+O registro **e um arquivo novo por rodada**: nunca edite registro de rodada anterior (rodada que
+volta ao mesmo chamado grava outro e cita o anterior). Commitar segue a regra do Passo 8.
+
+---
+
 ## Passo 8 — Relatorio ao usuario, e o que NAO fazer
 
-Entregue, em texto:
+Entregue, em texto (e comece pelo **caminho do registro** do Passo 7.9):
 
 1. **O que virou doc** — caminho de cada arquivo e uma linha do que ele contem.
 2. **O que foi anexado a doc existente** — qual doc, e por que nao virou doc novo.
