@@ -1,0 +1,53 @@
+# Bug: pasta de armazenamento que não existe (ou não pôde ser criada) impede o backend de subir, e a tela mostra `spawn ...\godsend-backend.exe ENOENT`, como se o programa estivesse sem um arquivo
+
+Prioridade: P2 — 1 conversa (com chamado #338), 0 reembolsos, US$ 0,51 em gerações, última 2026-11-10, vivo na versão publicada (2.12.139: `prepareWritableRuntime`, `ensureDirectory`, `config:set-storage-path` e o `proc.on("error")` de `startGodsend` sem mudança desde 2026-11-09)
+
+- **Detectado em:** 2026-12-05 04:30 UTC (triagem geral dos candidatos B6/B11 da análise de 2026-12-03; chamado **#338**, sessão `161546672038116@lid`, `XBOX360_AGENT`)
+- **Origem:** conversa de suporte + reprodução do erro no Node + leitura de
+  `src/electron-app/services/backendClient.ts::startGodsend`,
+  `src/electron-app/infrastructure/fileSystem.ts::prepareWritableRuntime` / `::ensureDirectory` / `::getWritableRuntimeRoot`,
+  `src/electron-app/ipc/configHandlers.ts` (`config:set-storage-path`) e `src/electron-app/services/appDataPath.ts`
+- **Errors (serviço):** nenhum. O `proc.on("error")` de `startGodsend` só escreve na tela e no log local; `reportError` não é chamado ali. Busca em `python telemetria.py todos --prefixo xbox-360-companion --desde 2026-11-01` (790 erros): zero linhas com `godsend-backend.exe ENOENT`, `-4058` ou `Failed to start process`.
+- **Classe:** falha funcional / diagnóstico
+- **Severidade:** P2 - Médio (matriz de `docs/agents/skills/bug-triage.md`). O app abre sem backend e nada funciona (catálogo, fila, preparo). A cliente perdeu o fim de semana de downloads. O agente diagnosticou antivírus e falta de espaço no C:, e as duas pistas estavam erradas. Só saiu quando baixou o `.exe` de novo.
+- **Complexidade:** baixa/média — validar a pasta antes de aceitar e antes de subir o backend, e mandar a falha para a telemetria; o difícil é decidir o que a tela faz quando a pasta configurada sumiu (voltar ao padrão ou pedir outra).
+- **Reincidência:** primeira vez. Não é [[release-portable-extrai-1-35-gb-no-temp-em-silencio-e-nao-abre-sem-avisar-o-motivo_2026-10-06T22-40]] (lá o app nem abre) nem [[electron-main-quit-deixa-backend-vivo-travando-runtime-na-reabertura_2026-11-12T20-35]] (lá o backend sobe e cai por lock). Aqui o backend nem chega a ser criado.
+
+## Sintoma, na ordem que o cliente viveu
+
+1. No fim de semana de 08–09/11, a cliente não conseguiu baixar Sniper Warriors 2 nem Toy Story 3. Segundo ela, as mensagens falavam em "arquivos temporários" e em demora, e uma vez a barra parou em 51% (`[174950]`).
+2. Em 2026-11-10 21:59 UTC, mandou o print do Companion com `[ERROR] Failed to start process: spawn C:\Users\<usuário>\AppData\Local\Temp\<id>\godsend-backend.exe ENOENT` e `[INFO] Process closed (code=-4058, signal=none)` (`[175333]`).
+3. Na mensagem seguinte, com o print de "Este Computador" (C:, D:, DVD E:, F:), ela escreveu: *"Eu tentei colocar nessa unidade D e depois na F"* (`[175335]`).
+4. O agente culpou o antivírus (`[175338]`), mas ela não tinha antivírus (`[175339]`). Depois culpou o espaço no C:, que tinha 14,3 GB livres (`[175345]`). Por fim mandou baixar o `.exe` de novo (`[175346]`). Com o executável novo, o app abriu (`[175365]`), baixou e gravou os dois jogos, e eles rodaram no console (`[175522]`, `[175562]`, `[175598]`).
+
+## Evidência
+
+- `Wpp_proccess`: `[174950]`, `[175333]`, `[175335]`, `[175339]`, `[175345]`, `[175346]`, `[175365]`, `[175522]`, `[175598]`.
+- **O executável existia.** `startGodsend` testa `fs.existsSync(godsendExePath)` antes do `spawn`. Se o arquivo faltasse, a tela mostraria `Backend binary not found at:` e nunca `Failed to start process`.
+- **ENOENT com `code=-4058` sai quando a pasta de trabalho do `spawn` não existe**, com o executável presente. Reproduzido em 2026-12-05 (Node 24.19, Windows 11), com o script no scratchpad da sessão:
+  `spawn("C:/Windows/System32/whoami.exe", [], { cwd: "Z:/nao/existe/runtime" })` → evento `error` `ENOENT -4058 spawn C:/Windows/System32/whoami.exe ENOENT` e `close -4058`. O mesmo comando com `cwd: "C:/Windows"` sai com `close 0`. A mensagem cita o executável, não a pasta, e por isso todo mundo (agente e cliente) procura o arquivo errado.
+- **A pasta de trabalho do backend é a pasta de armazenamento:** `startGodsend` faz `cwd: writableRoot`, com `writableRoot = prepareWritableRuntime()` → `getWritableRuntimeRoot()`. Ela é a `storagePath` configurada ("Pasta de armazenamento local", `SettingsPage.tsx`), ou então `<userData>/runtime`.
+- **Ninguém confere se essa pasta existe:**
+  - `config:set-storage-path` grava o caminho escolhido em `config.json` sem testar escrita e chama `restartGodsendIfRunning()`.
+  - `ensureDirectory` engole a falha do `mkdirSync` e só escreve `RUNTIME ensureDirectory failed` no log local.
+  - O `spawn` sai então com uma pasta de trabalho que não existe, e o erro vai só para a tela.
+- **Configuração por pasta do `.exe`:** no portátil, `userData` é `<pasta do .exe>/godsend-data` (`appDataPath.ts::getDefaultAppDataDir`). Um `.exe` baixado em outra pasta começa com `config.json` novo, sem a `storagePath` antiga. Isso explica por que baixar de novo resolveu, **se** o novo download caiu numa pasta diferente (não conferido).
+
+## Causa raiz
+
+**Provado (código + reprodução):** o Companion aceita e usa uma pasta de armazenamento sem conferir se ela existe e se dá para gravar nela. Quando a pasta falta, o backend não sobe, a mensagem aponta para o executável e nada vai para a telemetria.
+
+**Não provado (falta o log do cliente):** por que a pasta faltou na máquina da cliente. A hipótese que casa com `[175335]` é que ela trocou a "Pasta de armazenamento local" para D: e depois para F:. D: é uma partição de 817 MB (`[80465]`, Gerenciamento de Disco, 21/08), e F: pode ser o HD externo de 465 GB, desconectado na hora do erro. Seria um volume sem permissão de gravação ou ausente. O `app.log` local (`CONFIG storagePath set to ...`, `RUNTIME ensureDirectory failed for ...`) confirma ou derruba a hipótese.
+
+## Escopo — o que NÃO é este bug
+
+- Não é antivírus: a cliente disse que não tinha (`[175339]`), e antivírus no `spawn` dá `UNKNOWN`/`EACCES`, que o próprio `startGodsend` já trata com outra dica.
+- Não é falta de espaço no C: (14,3 GB livres, `[175345]`).
+- Não é o lançador portátil apagando a pasta temporária: aí o `existsSync` falharia antes e a tela diria `Backend binary not found`.
+
+## Tarefas propostas / Proximos passos
+
+1. **Conferir a pasta antes de aceitar.** Em `config:set-storage-path`: criar a pasta e gravar e apagar um arquivo de teste. Se falhar, recusar com mensagem leiga ("Não consegui gravar em F:\...: escolha outra pasta") e não gravar o `config.json`. Teste unitário com uma pasta somente leitura e com uma unidade inexistente.
+2. **Conferir antes de subir o backend.** Em `startGodsend`, se `writableRoot` não existir depois de `prepareWritableRuntime`, não chamar o `spawn`. A tela deve dizer qual pasta faltou e oferecer "voltar para a pasta padrão" (por exemplo, a unidade do HD externo que foi desconectado). Teste: `storagePath` numa unidade inexistente → mensagem com a pasta, sem `ENOENT` cru.
+3. **Telemetria.** `reportError` no `proc.on("error")` de `startGodsend` e no `catch` do `spawn`, com o `writableRoot` mascarado e `fs.existsSync` do exe e da pasta. Hoje esse caminho não deixa rastro, e a única prova deste caso é um print.
+4. Quando 1 e 2 forem implementados, rodar `node --test` da suíte de `backendLifecycle` e uma abertura real do portátil com `storagePath` apontando para um pendrive removido.
