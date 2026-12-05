@@ -137,7 +137,7 @@ Fluxo no fonte (`prepareFixedBadAvatarDevice`):
 
 - O texto da falha é tradução certa: o defeito é a recusa, não a mensagem.
 - A janela sumindo durante a conversa é outro bug:
-  [electron-main-minimizar-ou-fechar-esconde-a-janela-na-bandeja-sem-aviso-e-o-leigo-acha-que-o-app-fechou_2026-12-04T20-00](electron-main-minimizar-ou-fechar-esconde-a-janela-na-bandeja-sem-aviso-e-o-leigo-acha-que-o-app-fechou_2026-12-04T20-00.md).
+  [electron-main-minimizar-ou-fechar-esconde-a-janela-na-bandeja-sem-aviso-e-o-leigo-acha-que-o-app-fechou_2026-12-04T20-00](../closed/electron-main-minimizar-ou-fechar-esconde-a-janela-na-bandeja-sem-aviso-e-o-leigo-acha-que-o-app-fechou_2026-12-04T20-00.md).
 - O agente dizer "o pendrive está pronto" sem a mensagem verde é falha do agente (caso candidato no
   digitalstoregamesproject), não deste app.
 

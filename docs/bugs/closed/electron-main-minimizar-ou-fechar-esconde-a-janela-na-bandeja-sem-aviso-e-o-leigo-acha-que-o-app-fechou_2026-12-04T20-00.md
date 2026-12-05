@@ -6,7 +6,7 @@ Prioridade: P2 — 1 conversa confirmada (com chamado #517), 0 reembolsos, últi
 - **Origem:** conversa de suporte + telemetria (erro **15619**, log anexo `seq=0`) + leitura de
   `src/electron-app/app/window.ts::createMainWindow` (handlers `minimize` e `close`)
 - **Errors (serviço):** `15619` (`ElectronApp v2.12.134`, Windows 10 19045). O erro reportado é outro (ver
-  [o bug do preparo](electron-main-preparo-com-formatar-antes-falha-em-dispositivo-mudou-desde-a-selecao-logo-depois-de-formatar_2026-12-04T20-09.md));
+  [o bug do preparo](../retest/electron-main-preparo-com-formatar-antes-falha-em-dispositivo-mudou-desde-a-selecao-logo-depois-de-formatar_2026-12-04T20-09.md));
   o log anexo é o que prova este.
 - **Classe:** UX / diagnóstico (o app não fecha, mas some sem dizer onde ficou)
 - **Severidade:** P2 - Médio. O cliente perdeu ~1h15 reabrindo o programa, o agente de WhatsApp tratou como "o programa
@@ -88,6 +88,14 @@ Teste que prova: `tests/unit/windowTray.test.cjs` — `minimize` não chama `hid
 `preventDefault` + `hide` e avisa só na primeira vez; `close` com quit não faz nada.
 
 ## Status
+
+**Fechado em 2026-12-05 por decisão do dono** (*"coloque isso para backlog e feche este bug"*): T1 publicada na
+2.12.143 e retestada em modo dev (ver "Reteste no app real"). T2 foi para o backlog:
+[`docs/backlog/confirmar-ao-fechar-com-preparo-ou-download-em-andamento_2026-12-05.md`](../../backlog/confirmar-ao-fechar-com-preparo-ou-download-em-andamento_2026-12-05.md).
+Ficaram sem fazer, por esse fechamento: o reteste de campo (balão visto a olho, Windows 10, portable) e a resposta no
+chamado #517.
+
+Histórico:
 
 - **T1 feita (2.12.143)** — `app/window.ts::attachCloseToTray` (minimizar não esconde; fechar esconde e avisa uma vez por
   sessão via `infrastructure/electronTray.ts::showTrayBalloon`; menu "Abrir"/"Sair"; abrir restaura janela minimizada).
