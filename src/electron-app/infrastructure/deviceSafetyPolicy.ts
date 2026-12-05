@@ -91,7 +91,8 @@ export function createDeviceFingerprint(device: PhysicalUsbDevice): string {
   return createHash("sha256").update(identity, "utf8").digest("hex");
 }
 
-const MOUNT_MANAGER_VOLUME_GUID = /^\\\\\?\\Volume\{[0-9a-f-]+\}\\$/i;
+// Same pattern as `hasStableVolumeIdentity` in BadAvatarUsbPage.tsx, which gates "Formatar antes".
+const MOUNT_MANAGER_VOLUME_GUID = /^\\\\\?\\Volume\{[0-9a-f-]+\}\\?$/i;
 
 /**
  * Whether `mountvol <root> /L` answered with the volume's GUID. When it fails it prints the error to

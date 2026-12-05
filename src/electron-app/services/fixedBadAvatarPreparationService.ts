@@ -30,6 +30,7 @@ import {
 } from "../infrastructure/physicalFlashVerifier";
 import { appendAppEvent } from "../infrastructure/serverLog";
 import { reportError } from "../infrastructure/telemetry";
+import { markErasedByFormat } from "../infrastructure/badAvatarPrepareError";
 export { isForeignConsoleStatePath } from "../infrastructure/foreignConsoleState";
 import {
   AURORA_READY_TO_PLAY_FILTER_PATH,
@@ -662,9 +663,26 @@ export function createThrottledUsbTargetRevalidator(root: string, fingerprint: s
   };
 }
 
+/**
+ * A failure after "Formatar antes" erased the drive leaves it empty and not ready; the error says so
+ * (`markErasedByFormat`), so the screen does not read like an ordinary failure on an intact stick.
+ */
 export async function prepareFixedBadAvatarDevice(
   request: FixedPreparationRequest,
   onProgress: (progress: FixedPreparationProgress) => void,
+): Promise<FixedPreparationResult> {
+  const formatState = { done: false };
+  try {
+    return await runFixedPreparation(request, onProgress, formatState);
+  } catch (error) {
+    throw formatState.done ? markErasedByFormat(error) : error;
+  }
+}
+
+async function runFixedPreparation(
+  request: FixedPreparationRequest,
+  onProgress: (progress: FixedPreparationProgress) => void,
+  formatState: { done: boolean },
 ): Promise<FixedPreparationResult> {
   if (process.platform !== "win32") throw new Error("A preparação está disponível somente no Windows.");
   if (!request?.isRghOnly && !request?.requirementsAccepted) {
@@ -734,6 +752,7 @@ export async function prepareFixedBadAvatarDevice(
       expectedVolumeGuid: device.volumeGuid,
       expectedVolumeBytes,
     });
+    formatState.done = true;
     // Quando o formatador recria a tabela (GPT, segunda partição), a partição muda de tamanho;
     // o script elevado informa qual ficou, e é contra ela que o dispositivo que volta é conferido.
     device = await waitForFormattedDevice(

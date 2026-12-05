@@ -138,7 +138,33 @@ export function formatBadAvatarListErrorForUser(error: unknown): string {
  * message without technical jargon. All technical specifics remain in logs and
  * telemetry.
  */
+type ErasedByFormatError = Error & { erasedByFormat?: boolean };
+
+/**
+ * Marks an error the preparation threw after its own format succeeded: the drive is already erased
+ * and not ready. Without this the failure read like any other, and a customer left with an empty
+ * BADAVATAR stick took it to the console as if it were prepared.
+ * [[electron-main-preparo-com-formatar-antes-falha-em-dispositivo-mudou-desde-a-selecao-logo-depois-de-formatar_2026-12-04T20-09]]
+ */
+export function markErasedByFormat(error: unknown): Error {
+  const marked: ErasedByFormatError = error instanceof Error ? error : new Error(String(error));
+  marked.erasedByFormat = true;
+  return marked;
+}
+
 export function formatBadAvatarPrepareErrorForUser(
+  error: unknown,
+  driveRoot?: string,
+): string {
+  const message = describePrepareError(error, driveRoot);
+  if ((error as ErasedByFormatError | null)?.erasedByFormat !== true) return message;
+  return (
+    `A formatação já apagou o seu ${formatTargetPhrase(driveRoot)}, mas o preparo parou antes de terminar: ` +
+    `ele ainda não está pronto para o Xbox 360. ${message}`
+  );
+}
+
+function describePrepareError(
   error: unknown,
   driveRoot?: string,
 ): string {

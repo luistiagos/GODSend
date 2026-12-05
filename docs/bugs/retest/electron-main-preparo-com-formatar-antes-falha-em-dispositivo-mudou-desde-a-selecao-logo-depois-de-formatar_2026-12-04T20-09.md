@@ -16,7 +16,23 @@ Prioridade: P2 — 1 conversa (com chamado #517), 0 reembolsos, última 2026-12-
   ao clicar de novo; aqui a tela mandou o certo, o preparo passou da formatação, e quem recusou foi a conferência
   **interna** do processo principal, contra o `fingerprint` que ele mesmo obteve depois de formatar.
 
-## Resolução (2.12.140) — aguardando reteste
+## Resolução (2.12.140 → 2.12.142) — aguardando reteste
+
+Estado atual (2.12.142):
+- **Espera depois de formatar** (`waitForFormattedDevice`): duas leituras seguidas com o mesmo `fingerprint` e, se o
+  pendrive tinha GUID antes (a tela só libera "Formatar antes" nesse caso), só com o GUID de volta (2.12.140/141).
+- **Toda revalidação** (`requireSafeWindowsUsbTarget`: início, 20%, cópia, prévia): se a linha vem sem GUID de volume
+  (`mountvol` falhou) e não casa, relê a mesma unidade até 2× com 1 s de pausa antes de recusar, e loga
+  `revalidacao de <raiz> sem GUID do volume (...); lendo de novo`. Aceitar continua exigindo o `fingerprint` exato (T4,
+  2.12.142).
+- **Tela** (T3, 2.12.142): erro lançado depois de a formatação terminar sai marcado (`markErasedByFormat`), e a
+  mensagem começa com "A formatação já apagou o seu pendrive ou HD (X:), mas o preparo parou antes de terminar: ele
+  ainda não está pronto para o Xbox 360." seguida da orientação de sempre.
+- Testes: `waitForFormattedDevice.test.cjs` (7), `usbRevalidationMountvolReread.test.cjs` (4),
+  `fixedPreparationErasedByFormat.test.cjs` (2), mais 1 caso em `badAvatarHandlers.test.cjs`. Cada regra tem um caso que
+  reprova quando ela é removida do JS compilado (7 mutações na 2.12.141, 6 na 2.12.142). Suíte unitária: 519/519.
+
+Histórico da 2.12.140 (o texto abaixo descreve a primeira versão; o log já não leva rótulo nem GUID cru):
 
 - `waitForFormattedDevice` (exportada) só devolve o dispositivo quando duas leituras seguidas dão o mesmo
   `fingerprint`; enquanto oscila, loga `dispositivo formatado ainda assentando: <antes> -> <depois>` e, ao aceitar,
@@ -26,7 +42,7 @@ Prioridade: P2 — 1 conversa (com chamado #517), 0 reembolsos, última 2026-12-
   primeira leitura e reprova).
 - Reteste: preparo com "Formatar antes" num pendrive real; no log, `dispositivo formatado estavel` antes de 13% e
   nenhuma `revalidacao recusou`. Se uma `revalidacao recusou` aparecer, o campo que mudou está na linha.
-- Fica aberto: T3 (mensagem dizendo que o pendrive foi apagado quando o preparo falha depois de formatar).
+- ~~Fica aberto: T3~~ — feito na 2.12.142 (ver "Estado atual").
 
 ### Revisão de 7878143 (code-reviewer + conferência própria, 2026-12-04)
 
@@ -67,11 +83,10 @@ sobrescrevendo `lastError`). Suíte unitária inteira: 512/512. No reteste, o lo
 5. (baixa) O log usa `deviceSafetyPolicy.ts::describeVolumeIdentity`: início do `fingerprint`, tipo do GUID
    (`volume`/`fallback`/`erro`), tamanho e origem. Sem rótulo e sem o GUID cru.
 
-Risco que continua (não é deste commit): uma falha passageira do `mountvol` **na conferência de 20% ou no
-revalidador da cópia** também muda o `fingerprint` e mata o preparo, porque o texto do erro entra na identidade. Se
-o próximo log mostrar `revalidacao recusou ... guid=erro`, o próximo passo é tratar a saída do `mountvol` que não é
-`\\?\Volume{` como falha no `ENUMERATE_REMOVABLE_SCRIPT` e no `ENUMERATE_USB_SCRIPT`, e repetir a leitura antes de
-recusar.
+Risco que continuava (fechado pela T4 na 2.12.142): uma falha passageira do `mountvol` **na conferência de 20% ou no
+revalidador da cópia** também mudava o `fingerprint` e matava o preparo, porque o texto do erro entra na identidade.
+Se ainda aparecer `revalidacao recusou ... guid=erro` depois de duas linhas `lendo de novo`, o `mountvol` ficou mais
+de ~2 s sem responder, e a pausa precisa crescer.
 
 ## Sintoma, na ordem que o cliente viveu
 
@@ -168,12 +183,43 @@ loga o que viu quando recusa (início do `fingerprint` esperado e atual, `volume
 caso dizer qual campo mudou. Teste: `tests/unit/waitForFormattedDevice.test.cjs` (mock de
 `enumerateSafeWindowsUsbDevices`). T3 (mensagem "o pendrive foi apagado") fica para depois.
 
+## Análise de T3 e T4 (2026-12-04)
+
+Símbolos abertos:
+- `windowsUsbDeviceService.ts::requireSafeWindowsUsbTarget` — uma enumeração (`enumerateSafeWindowsUsbDevices(false,
+  raiz)`), exige uma linha só e chama `assertDeviceStillMatches`. Se recusa, tenta o **outro** script
+  (`planRevalidationRetry`: nativa → física). Isso não salva um `mountvol` que falhou: a linha física nunca reproduz o
+  `fingerprint` nativo. No fim loga e lança o erro da 1ª tentativa. Passam por ela a conferência do início, a de 20%, o
+  revalidador da cópia (`createThrottledUsbTargetRevalidator`), a prévia e o fluxo One/Series.
+- Os testes existentes (`usbFixedDriveMerge`, `powershellSlowMachine`, `usbFixedOnlyPhysicalDeadline`) usam GUID no
+  formato real, então uma releitura que só dispara **sem** GUID não muda a ordem de scripts que eles fixam. O
+  `fakePowerShell` (mock do `child_process.spawn`) devolve a mesma saída em toda chamada; a T4 precisa de uma variante
+  que devolva uma sequência.
+- `BadAvatarUsbPage.tsx:268/332` (`hasStableVolumeIdentity`) só deixa marcar "Formatar antes" quando o pendrive tem GUID
+  `^\\?\Volume{...}\?$`. Então, com formatação, `requireVolumeGuid` de `waitForFormattedDevice` vale sempre.
+  `isMountManagerVolumeGuid` passa a aceitar a barra final opcional, como a tela.
+- `prepareFixedBadAvatarDevice` — a formatação termina em `formatVolumeFat32` (até 12%). Tudo o que lança depois disso
+  (inclusive `waitForFormattedDevice`) já encontra o pendrive apagado. O corpo é longo e tem `try/finally` próprio, por
+  isso a marca vai num invólucro: o corpo vira `runFixedPreparation(request, onProgress, formatted)` e
+  `prepareFixedBadAvatarDevice` marca o erro quando `formatted.done`.
+- `badAvatarPrepareError.ts::formatBadAvatarPrepareErrorForUser` — cadeia de `if` com retornos antecipados. Só importa
+  `userFriendlyError` (sem ciclo com o serviço), e só `ipc/badAvatarHandlers.ts` a usa. O handler passa o **mesmo
+  objeto** de erro (sem serialização). O corpo vira `describePrepareError`, e a função pública põe o prefixo quando o
+  erro vem marcado.
+- `BadAvatarUsbPage.tsx:926` só testa `error.includes("Reparar (CHKDSK)")`. Um prefixo não quebra isso, e o renderer
+  não muda (sem `vite build`).
+
+Achado fora do escopo (não é T3 nem T4): o backup preventivo de perfis e saves só volta ao pendrive a 97%
+(`restoreUsbUserProfilesAndSaves`). Se o preparo falha depois de formatar, o backup fica só no PC, e o próximo preparo
+não o restaura (`userContentBackupSnapshotDir` é local da execução). A confirmação da tela promete "restaurados
+automaticamente após a formatação". Vai para um registro próprio.
+
 ## Tarefas propostas / Próximos passos
 
 | # | o quê | onde | teste que prova |
 |---|---|---|---|
 | T1 (feito, 7878143/9af68a3) | Provar a hipótese 1 ou 2: logar `fingerprint`, `volumeGuid` e origem da enumeração nos dois pontos | `fixedBadAvatarPreparationService.ts::waitForFormattedDevice` e a conferência de 20% | log de um preparo com "Formatar antes" num pendrive real |
 | T2 (feito com outra regra, ver Análise e Revisão) | Depois de formatar o próprio app, conferir o disco pela identidade **física** (mesma regra de `isSamePhysicalUsbSelection` da 2.12.130), não pelo `fingerprint` de volume | conferência de 20% em `prepareFixedBadAvatarDevice` | unitário: o mesmo disco com `volumeGuid` novo passa; outro disco na mesma letra continua recusado |
-| T3 | Preparo que falha depois de formatar diz isso na tela ("o pendrive foi apagado e não ficou pronto; clique em Preparar de novo") | `prepareFixedBadAvatarDevice` marca o erro lançado depois de `formatVolumeFat32` (não deduzir pelo `percent` do progresso no handler); `badAvatarPrepareError.ts::formatBadAvatarPrepareErrorForUser` acrescenta a frase quando marcado. Conferir se o `BadAvatarUsbPage.tsx` casa algum texto da mensagem antes de mudar | `badAvatarPrepareError.test.cjs`: erro marcado leva a frase, o não marcado não |
-| T4 | Falha passageira do `mountvol` na conferência de 20%, no revalidador da cópia e na prévia: quando `requireSafeWindowsUsbTarget` recusa por identidade e a linha atual não tem GUID de volume (`!isMountManagerVolumeGuid`), reler a mesma enumeração 1–2× com pausa curta antes de recusar. É seguro porque aceitar continua exigindo o `fingerprint` exato; só custa tempo no caminho de falha. Tratar o erro do `mountvol` como falha dentro dos scripts **não basta sozinho**: o fallback `removable|...` também difere do `fingerprint` real | `windowsUsbDeviceService.ts::requireSafeWindowsUsbTarget` | harness `fakePowerShell` de `usbFixedDriveMerge.test.cjs` (mock do `spawn`), estendido para devolver uma sequência por chamada: GUID com erro e depois real → passa; outro pendrive → recusa; recusa com GUID real → sem releitura |
+| T3 (feito, 2.12.142) | Preparo que falha depois de formatar diz isso na tela ("o pendrive foi apagado e não ficou pronto; clique em Preparar de novo") | `prepareFixedBadAvatarDevice` marca o erro lançado depois de `formatVolumeFat32` (não deduzir pelo `percent` do progresso no handler); `badAvatarPrepareError.ts::formatBadAvatarPrepareErrorForUser` acrescenta a frase quando marcado. Conferir se o `BadAvatarUsbPage.tsx` casa algum texto da mensagem antes de mudar | `badAvatarPrepareError.test.cjs`: erro marcado leva a frase, o não marcado não |
+| T4 (feito, 2.12.142) | Falha passageira do `mountvol` na conferência de 20%, no revalidador da cópia e na prévia: quando `requireSafeWindowsUsbTarget` recusa por identidade e a linha atual não tem GUID de volume (`!isMountManagerVolumeGuid`), reler a mesma enumeração 1–2× com pausa curta antes de recusar. É seguro porque aceitar continua exigindo o `fingerprint` exato; só custa tempo no caminho de falha. Tratar o erro do `mountvol` como falha dentro dos scripts **não basta sozinho**: o fallback `removable|...` também difere do `fingerprint` real | `windowsUsbDeviceService.ts::requireSafeWindowsUsbTarget` | harness `fakePowerShell` de `usbFixedDriveMerge.test.cjs` (mock do `spawn`), estendido para devolver uma sequência por chamada: GUID com erro e depois real → passa; outro pendrive → recusa; recusa com GUID real → sem releitura |
 | T5 | Provar o mecanismo: preparo com "Formatar antes" num pendrive **descartável** > 32 GB (o cliente usava um de 64 GB, ramo `fat32format`) e ler o log: `sem GUID do volume`/`ainda assentando` confirmam; `revalidacao recusou ... guid=volume` seria outro mecanismo | máquina do dono | log do preparo |

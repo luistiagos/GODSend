@@ -6,6 +6,7 @@ import {
   assertDeviceStillMatches,
   describeVolumeIdentity,
   enrichDeviceSafety,
+  isMountManagerVolumeGuid,
   planRevalidationRetry,
   type PhysicalUsbDevice,
   type SafeUsbDevice,
@@ -792,15 +793,10 @@ try {
   }
 }
 
-export async function requireSafeWindowsUsbTarget(
-  rootPath: string,
-  expectedFingerprint: string,
-): Promise<SafeUsbDevice> {
-  if (process.platform !== "win32") {
-    throw new Error("O preparador seguro está disponível somente no Windows nesta fase.");
-  }
+const MOUNTVOL_REREADS = 2;
+const MOUNTVOL_REREAD_DELAY_MS = 1_000;
 
-  const normalizedRoot = normalizeRoot(rootPath);
+async function readSingleUsbTarget(normalizedRoot: string): Promise<SafeUsbDevice> {
   let devices: SafeUsbDevice[];
   try {
     devices = await enumerateSafeWindowsUsbDevices(false, normalizedRoot);
@@ -813,17 +809,64 @@ export async function requireSafeWindowsUsbTarget(
       "Não foi possível identificar uma única unidade USB física para o destino selecionado.",
     );
   }
+  return matches[0];
+}
+
+function stillMatches(expectedFingerprint: string, device: SafeUsbDevice): boolean {
+  try {
+    assertDeviceStillMatches(expectedFingerprint, device);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function requireSafeWindowsUsbTarget(
+  rootPath: string,
+  expectedFingerprint: string,
+): Promise<SafeUsbDevice> {
+  if (process.platform !== "win32") {
+    throw new Error("O preparador seguro está disponível somente no Windows nesta fase.");
+  }
+
+  const normalizedRoot = normalizeRoot(rootPath);
+  let current = await readSingleUsbTarget(normalizedRoot);
+
+  // `mountvol` prints its error to stdout, so while Windows remounts the volume the row's identity is
+  // that error text, and no fingerprint taken with the GUID matches it — nor does the other script's
+  // row (below), since it runs the same `mountvol`. A refusal here killed the preparation of a stick
+  // nobody touched, so read the same drive again first. Acceptance is unchanged: the reading that
+  // passes still has to match the fingerprint exactly.
+  // [[electron-main-preparo-com-formatar-antes-falha-em-dispositivo-mudou-desde-a-selecao-logo-depois-de-formatar_2026-12-04T20-09]]
+  for (
+    let reread = 0;
+    reread < MOUNTVOL_REREADS &&
+    !isMountManagerVolumeGuid(current.volumeGuid) &&
+    !stillMatches(expectedFingerprint, current);
+    reread++
+  ) {
+    appendAppEvent(
+      "usb",
+      `revalidacao de ${normalizedRoot} sem GUID do volume (${describeVolumeIdentity(current)}); lendo de novo`,
+    );
+    await wait(MOUNTVOL_REREAD_DELAY_MS);
+    try {
+      current = await readSingleUsbTarget(normalizedRoot);
+    } catch {
+      break; // The drive did not answer this time: judge the reading already in hand.
+    }
+  }
 
   try {
-    assertDeviceStillMatches(expectedFingerprint, matches[0]);
-    return matches[0];
+    assertDeviceStillMatches(expectedFingerprint, current);
+    return current;
   } catch (initialError: any) {
     // A fingerprint minted by one enumeration script is never reproduced by the
     // other, and which script answers is decided at runtime — so retry against the
     // path the user's fingerprint must have come from before accusing them of
     // swapping a device that never left the port. See planRevalidationRetry() for
     // why the retry is deliberately asymmetric.
-    const retry = planRevalidationRetry(matches[0]);
+    const retry = planRevalidationRetry(current);
     if (retry !== "none") {
       const [fallbackScript, fallbackTimeout] =
         retry === "physical"
@@ -846,7 +889,7 @@ export async function requireSafeWindowsUsbTarget(
     appendAppEvent(
       "usb",
       `revalidacao recusou ${normalizedRoot}: esperado ${String(expectedFingerprint).slice(0, 12)}, ` +
-        `atual ${describeVolumeIdentity(matches[0])}`,
+        `atual ${describeVolumeIdentity(current)}`,
     );
     throw initialError;
   }

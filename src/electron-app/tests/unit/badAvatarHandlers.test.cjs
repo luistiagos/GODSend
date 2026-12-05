@@ -115,3 +115,24 @@ test("tools:badavatar-prepare does not report a successful preparation", async (
   assert.equal(h.events.length, 0);
   assert.deepEqual(h.active, [true, false]);
 });
+
+// [[electron-main-preparo-com-formatar-antes-falha-em-dispositivo-mudou-desde-a-selecao-logo-depois-de-formatar_2026-12-04T20-09]] (T3)
+test("tools:badavatar-prepare: falha depois da formatacao diz que o pendrive foi apagado e nao esta pronto", async () => {
+  const { markErasedByFormat } = require("../../infrastructure/badAvatarPrepareError.js");
+  const raw = "O dispositivo mudou desde a seleção. Atualize a lista e selecione novamente antes de continuar.";
+  const erased = createBadAvatarHandlers(async () => {
+    throw markErasedByFormat(new Error(raw));
+  });
+  const result = await erased.prepare(baseRequest);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /^A formatação já apagou o seu pendrive ou HD \(D:\).*ainda não está pronto para o Xbox 360\. /);
+  // A orientacao de sempre continua depois do aviso.
+  assert.match(result.error, /mudou desde que esta tela foi aberta/);
+
+  const intact = createBadAvatarHandlers(async () => {
+    throw new Error(raw);
+  });
+  const control = await intact.prepare(baseRequest);
+  assert.ok(!control.error.includes("apagou"));
+  assert.match(control.error, /^O dispositivo conectado mudou/);
+});
