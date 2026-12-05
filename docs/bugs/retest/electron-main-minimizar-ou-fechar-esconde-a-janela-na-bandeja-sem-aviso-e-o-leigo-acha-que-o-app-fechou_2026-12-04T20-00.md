@@ -60,3 +60,39 @@ Horários em UTC (os de `Wpp_proccess` e os do log do app estão no mesmo relóg
 |---|---|---|---|
 | T1 | Decidir com o dono se fechar/minimizar deve ir para a bandeja. Se ficar, avisar na primeira vez ("O Companion continua aberto aqui na bandeja, perto do relógio") e não esconder ao **minimizar** (só ao fechar) | `app/window.ts::createMainWindow` | teste unitário do handler: `minimize` não chama `hide()`; `close` mostra o aviso uma vez |
 | T2 | Durante um preparo ou download em andamento, fechar pede confirmação em vez de sumir | `app/window.ts` + estado do preparo | E2E: fechar com preparo ativo mostra o diálogo |
+
+## Análise para a correção (2026-12-04)
+
+Símbolos abertos:
+- `app/window.ts::createMainWindow` — `minimize` → `hide()`; `close` sem `isQuitting` → `preventDefault()` + `hide()`.
+  Nenhum aviso. `focusMainWindow` (usado no second-instance) já faz `restore()` + `show()`, então a reabertura funciona
+  igual se a janela estiver só minimizada.
+- `infrastructure/electronTray.ts::createTray` — cria o `Tray` (tooltip "GODsend", menu **"Open"/"Quit" em inglês**);
+  `Open`/duplo clique fazem só `show()` + `focus()` (não restauram janela minimizada). O módulo não guarda referência ao
+  tray, então ninguém mais consegue mostrar um aviso por ele.
+- `app/bootstrap.ts` — `createMainWindow()` e logo depois `createTray(getMainWindow()!, { onQuit })`; `window-all-closed`
+  não faz nada (a bandeja mantém o app vivo).
+- A interface do app é só em pt-BR (sem i18n; `renderer/components/HomePage.tsx` tem "Qual é o seu videogame Xbox?").
+- Os `.js` compilados não são versionados (`git ls-files app/window.js` vazio); os testes unitários
+  (`tests/unit/*.test.cjs`) carregam o `.js` gerado pelo `tsc`.
+
+Decisão tomada sem o dono (default reversível, T1): **minimizar** fica normal (barra de tarefas, sem `hide`); **fechar**
+continua indo para a bandeja (downloads/preparo seguem rodando), mas na primeira vez da sessão o ícone da bandeja mostra o
+balão "O Xbox 360 Companion continua aberto". Menu da bandeja em português, e "Abrir" restaura janela minimizada.
+
+T2 (confirmação ao fechar com preparo ativo) **não entra nesta correção**: com o balão o cliente já sabe onde o app foi
+parar e o preparo segue rodando; o diálogo depende de expor o estado do preparo no processo principal. Fica como task
+separada para o dono decidir.
+
+Teste que prova: `tests/unit/windowTray.test.cjs` — `minimize` não chama `hide()`; `close` sem quit chama
+`preventDefault` + `hide` e avisa só na primeira vez; `close` com quit não faz nada.
+
+## Status
+
+- **T1 feita (2.12.143)** — `app/window.ts::attachCloseToTray` (minimizar não esconde; fechar esconde e avisa uma vez por
+  sessão via `infrastructure/electronTray.ts::showTrayBalloon`; menu "Abrir"/"Sair"; abrir restaura janela minimizada).
+  Prova: `node --test tests/unit/windowTray.test.cjs` (3 testes) e suíte unitária inteira 522/522 verde.
+- **T2 aberta** — decisão do dono (ver "Análise para a correção").
+- **Reteste pendente (máquina real, Windows 10 e 11):** minimizar → janela na barra de tarefas; X → balão aparece uma
+  vez, clicar no balão ou no ícone reabre; segundo X sem balão; "Sair" no menu fecha o processo. Não testado ainda com o
+  app empacotado (o balão depende do Windows / Assistente de foco).

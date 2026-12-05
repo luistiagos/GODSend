@@ -1,6 +1,7 @@
 import { app, BrowserWindow, shell } from "electron";
 import path from "path";
 
+import { showTrayBalloon } from "../infrastructure/electronTray";
 import { getFirstValidIconPath } from "../infrastructure/fileSystem";
 import { isAllowedApplicationNavigation, isAllowedExternalLink } from "../infrastructure/navigationPolicy";
 import { appendAppEvent } from "../infrastructure/serverLog";
@@ -133,10 +134,40 @@ export function watchRendererHealth(win: BrowserWindow, deps: Partial<RendererHe
   });
 }
 
+export interface CloseToTrayDeps {
+  isQuitting: () => boolean;
+  notify: (title: string, content: string) => void;
+  log: (category: string, message: string) => void;
+}
+
 /**
- * Create the main BrowserWindow and hook up minimize-to-tray / close-to-tray
- * behaviour.
+ * Closing the window (X) hides it to the tray so downloads/preparation keep
+ * running; the first time in a session the tray icon says so, otherwise a
+ * layperson thinks the app quit. Minimizing is left to the OS (taskbar).
+ * See [[electron-main-minimizar-ou-fechar-esconde-a-janela-na-bandeja-sem-aviso-e-o-leigo-acha-que-o-app-fechou_2026-12-04T20-00]].
  */
+export function attachCloseToTray(win: BrowserWindow, deps: Partial<CloseToTrayDeps> = {}): void {
+  const {
+    isQuitting: quitting = getIsQuitting,
+    notify = showTrayBalloon,
+    log = appendAppEvent,
+  } = deps;
+  let notified = false;
+  win.on("close", (event: Electron.Event) => {
+    if (quitting()) return;
+    event.preventDefault();
+    win.hide();
+    log("LIFECYCLE", `window hidden to tray (close) notified=${notified}`);
+    if (notified) return;
+    notified = true;
+    notify(
+      "O Xbox 360 Companion continua aberto",
+      "Ele está aqui na bandeja, perto do relógio (talvez na setinha ^). Clique no ícone para abrir de novo. Para sair de vez, clique com o botão direito no ícone e escolha Sair.",
+    );
+  });
+}
+
+/** Create the main BrowserWindow and hook up close-to-tray behaviour. */
 export function createMainWindow(): void {
   const windowIconPath = getFirstValidIconPath();
   mainWindow = new BrowserWindow({
@@ -195,16 +226,7 @@ export function createMainWindow(): void {
     mainWindow.webContents.session.clearCache().catch(() => {});
   });
 
-  mainWindow.on("minimize", () => {
-    mainWindow!.hide();
-  });
-
-  mainWindow.on("close", (event: Electron.Event) => {
-    if (!isQuitting) {
-      event.preventDefault();
-      mainWindow!.hide();
-    }
-  });
+  attachCloseToTray(mainWindow);
 
   setMainWindowRef(mainWindow);
 }

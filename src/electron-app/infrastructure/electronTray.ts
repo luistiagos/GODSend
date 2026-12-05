@@ -6,6 +6,8 @@ export interface TrayOptions {
   onQuit: () => void;
 }
 
+let activeTray: Tray | null = null;
+
 export function createTray(mainWindow: BrowserWindow, { onQuit }: TrayOptions): Tray {
   let trayIcon = nativeImage.createEmpty();
   for (const iconPath of getIconCandidates()) {
@@ -20,26 +22,27 @@ export function createTray(mainWindow: BrowserWindow, { onQuit }: TrayOptions): 
   const tray = new Tray(trayIcon);
   tray.setToolTip("GODsend");
 
-  tray.on("double-click", () => {
-    if (mainWindow) {
-      mainWindow.show();
-      mainWindow.focus();
-    }
-  });
+  const open = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  };
+  tray.on("double-click", open);
+  tray.on("balloon-click", open);
 
   const menu = Menu.buildFromTemplate([
-    {
-      label: "Open",
-      click: () => {
-        if (mainWindow) {
-          mainWindow.show();
-          mainWindow.focus();
-        }
-      },
-    },
-    { label: "Quit", click: onQuit },
+    { label: "Abrir", click: open },
+    { label: "Sair", click: onQuit },
   ]);
   tray.setContextMenu(menu);
 
+  activeTray = tray;
   return tray;
+}
+
+/** Show a notification balloon from the tray icon (no-op before the tray exists). */
+export function showTrayBalloon(title: string, content: string): void {
+  if (!activeTray || activeTray.isDestroyed()) return;
+  activeTray.displayBalloon({ title, content });
 }
