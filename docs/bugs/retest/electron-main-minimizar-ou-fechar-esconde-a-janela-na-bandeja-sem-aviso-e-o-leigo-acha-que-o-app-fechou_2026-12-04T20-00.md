@@ -96,3 +96,27 @@ Teste que prova: `tests/unit/windowTray.test.cjs` — `minimize` não chama `hid
 - **Reteste pendente (máquina real, Windows 10 e 11):** minimizar → janela na barra de tarefas; X → balão aparece uma
   vez, clicar no balão ou no ícone reabre; segundo X sem balão; "Sair" no menu fecha o processo. Não testado ainda com o
   app empacotado (o balão depende do Windows / Assistente de foco).
+
+## Passagem para a próxima sessão (2026-12-05)
+
+Feito e commitado: `03e7f18` (2.12.143), sem push. Nada pendente na árvore deste bug.
+
+Próximos passos, nesta ordem:
+
+1. **Reteste no app real (T1).** Rodar o app em modo dev
+   (`cd src/electron-app && npm run tsc && env -u ELECTRON_RUN_AS_NODE npx electron .` — ver a memória
+   ELECTRON_RUN_AS_NODE) ou gerar o portable (`npm run build:portable:x64`). Roteiro: minimizar → fica na barra de
+   tarefas; X → some e o balão "O Xbox 360 Companion continua aberto" aparece uma vez; clicar no balão ou duplo clique
+   no ícone → volta; segundo X → sem balão; minimizar e depois "Abrir" no menu → volta restaurada; "Sair" → processo
+   termina (conferir no Gerenciador de Tarefas). Conferir no log do app as linhas
+   `LIFECYCLE window hidden to tray (close) notified=false|true`. Se o balão não aparecer, checar o Assistente de foco
+   antes de mexer no código. O ideal é testar no Windows 10 e no 11 (o cliente do chamado #517 usa Windows 10 19045).
+2. **Publicar** pelo `build-and-upload.ps1` na raiz (HF + R2 + version.json). **Pedir o OK do dono antes**, porque
+   publicar é para fora. Publica a versão que estiver no `main` naquela hora (2.12.143 ou acima, se outros commits
+   subirem a versão). Depois de publicar, anotar a versão aqui e responder no chamado #517.
+3. **T2 — só se o dono pedir:** pedir confirmação ao fechar com preparo/download em andamento. Ainda **não foi
+   investigado** onde fica o estado do preparo e da fila no processo principal: abrir isso antes de planejar. O ponto de
+   entrada é `attachCloseToTray` (`app/window.ts`), que já recebe as dependências injetadas (`deps`); um `isBusy()` entraria
+   ali, com testes em `tests/unit/windowTray.test.cjs`.
+4. Quando o reteste passar e estiver publicado: mover este doc para `docs/bugs/closed/` (e ajustar o link no doc do
+   bug do preparo, `retest/electron-main-preparo-com-formatar-antes-...`, linha ~140).
