@@ -118,9 +118,19 @@ o `isVisible()` do Electron dá `false` numa janela só minimizada, então não 
 Ainda não coberto: ver o balão na tela, clicar de verdade no menu da bandeja, app empacotado (portable) e Windows 10
 (o cliente do #517 usa o 19045).
 
+## Publicado — 2026-12-05
+
+**2.12.143** publicada com o OK do dono por `build-and-upload.ps1` (padrão: x64 e ia32), a partir do `main` em `c349f1a`.
+HuggingFace `XBOX360Companion/xbox-360-companion-Portable-2.12.143{,-ia32}.exe`, R2 `xboxcompanion.exe` /
+`xboxcompanion32.exe`, e `version.json` conferido pela URL pública pelo próprio script (x64 sha256 `749bb5e2...`,
+ia32 `f4f5eb86...`). Portables sem assinatura Authenticode (como nas versões anteriores).
+Falta: responder no chamado #517 (o dono) e o reteste de campo (balão a olho, Windows 10, app empacotado).
+
 ## Passagem para a próxima sessão (2026-12-05)
 
 Feito e commitado: `03e7f18` (2.12.143), sem push. Nada pendente na árvore deste bug.
+**Atualização 2026-12-05:** passos 1 (reteste em modo dev, ver "Reteste no app real") e 2 (publicado, ver "Publicado")
+feitos. Restam o reteste de campo com o portable, a resposta no #517, o passo 3 (T2, se o dono pedir) e o passo 4.
 
 Próximos passos, nesta ordem:
 
