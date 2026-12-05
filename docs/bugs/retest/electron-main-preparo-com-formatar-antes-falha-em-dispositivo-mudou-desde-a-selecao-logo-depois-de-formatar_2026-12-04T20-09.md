@@ -28,6 +28,51 @@ Prioridade: P2 — 1 conversa (com chamado #517), 0 reembolsos, última 2026-12-
   nenhuma `revalidacao recusou`. Se uma `revalidacao recusou` aparecer, o campo que mudou está na linha.
 - Fica aberto: T3 (mensagem dizendo que o pendrive foi apagado quando o preparo falha depois de formatar).
 
+### Revisão de 7878143 (code-reviewer + conferência própria, 2026-12-04)
+
+Provado:
+- Mutação no JS compilado: "aceitar a 1ª leitura" reprova os 2 testes, e "sem zerar a contagem" reprova o 2º. O teste
+  pega o que diz.
+- `mountvol` manda o **erro para o stdout**: `((& $mountvol 'Q:\' '/L' 2>$null) -join '').Trim()` devolve
+  `O sistema nao pode encontrar o arquivo especificado.` (e `C:\` devolve `\\?\Volume{...}\`). Então, quando o
+  `mountvol` falha logo depois da formatação, a linha nativa não cai no fallback `removable|...`: o **texto do erro**
+  vira `volumeGuid`, `DiskUniqueId` e `SerialNumber`. Duas leituras seguidas com o mesmo erro passam pela regra de
+  7878143, e a conferência de 20% vê o GUID real e recusa. O retry pela física não salva: o `fingerprint` sintético usa
+  o tamanho da partição/disco, e o nativo usa o `TotalSize` do FAT32.
+- `explainSlowEnumeration` devolve sem mudança o que não é timeout. Em 7878143, a leitura boa e não confirmada
+  sobrescrevia um `lastError` de timeout e o cliente perdia a mensagem de "computador lento".
+- `formatBadAvatarPrepareErrorForUser` traduz `^O dispositivo (?:formatado ainda )?não voltou` como "desconectou ou não
+  respondeu direito".
+- O log de 7878143 gravava o **rótulo** do volume, e o GUID de fallback carrega o rótulo. O log vai cru para a
+  telemetria (`telemetry.ts::readLogTail`), e nenhum log anterior gravava rótulo nem GUID.
+
+Achados e o que muda (2.12.141):
+1. (alta) Só conta como assentada a linha com GUID do gerenciador de montagem (`\\?\Volume{...}\`), quando o
+   dispositivo de antes da formatação tinha um. Se o `mountvol` nunca respondeu nessa máquina, a regra não se aplica e
+   o comportamento fica o de antes. A regra é `deviceSafetyPolicy.ts::isMountManagerVolumeGuid`, e o chamador passa o
+   veredito do `device` anterior.
+2. (média) Uma leitura que falha entre duas boas não zera mais a contagem: a igualdade do `fingerprint` já garante que é
+   o mesmo volume. Se a 1ª leitura boa cair na última tentativa, há mais uma leitura para confirmar. Antes, 19 falhas e
+   1 sucesso devolviam o pendrive, e em 7878143 lançavam erro.
+3. (média) A leitura boa e não confirmada não mexe em `lastError`, então o timeout ainda vira a mensagem de "computador
+   lento". Se nunca houve erro, o laço termina com a mensagem que já existia: "O dispositivo não voltou a ficar
+   disponível após a formatação" ("desconectou ou não respondeu direito" na tela).
+
+Testes (`waitForFormattedDevice.test.cjs`, 7 casos, relógio falso, 0,25 s): cada regra nova tem um caso que reprova
+quando a regra é removida do JS compilado (sem a regra do GUID; zerando a contagem na falha; sem a leitura extra;
+sobrescrevendo `lastError`). Suíte unitária inteira: 512/512. No reteste, o log também pode mostrar
+`dispositivo formatado sem GUID do volume: ... guid=erro`, que é o mecanismo acontecendo e sendo esperado.
+4. (baixa) `enumerateSafeWindowsUsbDevices(false, root)`: com um disco Fixed interno que não é o do sistema, cada
+   leitura deixa de rodar a passada física de HD, que a leitura a mais tinha dobrado.
+5. (baixa) O log usa `deviceSafetyPolicy.ts::describeVolumeIdentity`: início do `fingerprint`, tipo do GUID
+   (`volume`/`fallback`/`erro`), tamanho e origem. Sem rótulo e sem o GUID cru.
+
+Risco que continua (não é deste commit): uma falha passageira do `mountvol` **na conferência de 20% ou no
+revalidador da cópia** também muda o `fingerprint` e mata o preparo, porque o texto do erro entra na identidade. Se
+o próximo log mostrar `revalidacao recusou ... guid=erro`, o próximo passo é tratar a saída do `mountvol` que não é
+`\\?\Volume{` como falha no `ENUMERATE_REMOVABLE_SCRIPT` e no `ENUMERATE_USB_SCRIPT`, e repetir a leitura antes de
+recusar.
+
 ## Sintoma, na ordem que o cliente viveu
 
 Horários em UTC.

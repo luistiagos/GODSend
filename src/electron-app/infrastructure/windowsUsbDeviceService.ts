@@ -4,6 +4,7 @@ import { tmpdir } from "os";
 import { join } from "path";
 import {
   assertDeviceStillMatches,
+  describeVolumeIdentity,
   enrichDeviceSafety,
   planRevalidationRetry,
   type PhysicalUsbDevice,
@@ -842,12 +843,10 @@ export async function requireSafeWindowsUsbTarget(
     }
     // What changed is the only lead when this fires on a stick nobody touched.
     // [[electron-main-preparo-com-formatar-antes-falha-em-dispositivo-mudou-desde-a-selecao-logo-depois-de-formatar_2026-12-04T20-09]]
-    const seen = matches[0];
     appendAppEvent(
       "usb",
       `revalidacao recusou ${normalizedRoot}: esperado ${String(expectedFingerprint).slice(0, 12)}, ` +
-        `atual ${seen.fingerprint.slice(0, 12)} guid=${seen.volumeGuid || "?"} tamanho=${seen.sizeBytes} ` +
-        `rotulo=${seen.label || "?"} origem=${seen.diskNumber === -1 ? "nativa" : "fisica"}`,
+        `atual ${describeVolumeIdentity(matches[0])}`,
     );
     throw initialError;
   }

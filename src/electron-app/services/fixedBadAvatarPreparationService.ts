@@ -42,7 +42,12 @@ import {
 import { executeTransactionalWriteToDevice } from "../infrastructure/simulatedTransactionalWriter";
 import { buildTransactionalWritePlan, validateXboxTargetRelativePath } from "../infrastructure/transactionalWritePlan";
 import { assessWriteCapacity } from "../infrastructure/writeCapacityPolicy";
-import type { PhysicalUsbDevice, SafeUsbDevice } from "../infrastructure/deviceSafetyPolicy";
+import {
+  describeVolumeIdentity,
+  isMountManagerVolumeGuid,
+  type PhysicalUsbDevice,
+  type SafeUsbDevice,
+} from "../infrastructure/deviceSafetyPolicy";
 import {
   enumerateSafeWindowsUsbDevices,
   explainSlowEnumeration,
@@ -430,26 +435,33 @@ export function inspectFixedPayloadReadiness(): {
   }
 }
 
-function describeVolumeIdentity(device: SafeUsbDevice): string {
-  return `${device.fingerprint.slice(0, 12)} guid=${device.volumeGuid || "?"} tamanho=${device.sizeBytes} ` +
-    `rotulo=${device.label || "?"} origem=${device.diskNumber === -1 ? "nativa" : "fisica"}`;
-}
+const FORMATTED_DEVICE_ATTEMPTS = 20;
 
 /**
  * The device that comes back after our own format, once its identity has settled. Windows is still
- * remounting the volume (mountvol, label, size) right after the format, and the first reading was
- * accepted 9 s before the 20% check read another fingerprint for the same stick — the preparation
- * died with "O dispositivo mudou" on a freshly erased pendrive. So a reading counts only when the
- * next one agrees.
+ * remounting the volume right after the format, and the first reading was accepted 9 s before the
+ * 20% check read another fingerprint for the same stick — the preparation died with "O dispositivo
+ * mudou" on a freshly erased pendrive. So a reading counts only when the next one agrees, and, when
+ * `mountvol` gave the volume's GUID before the format, only once it gives one again: its error text
+ * would otherwise be the identity, and it repeats (see `isMountManagerVolumeGuid`).
  * [[electron-main-preparo-com-formatar-antes-falha-em-dispositivo-mudou-desde-a-selecao-logo-depois-de-formatar_2026-12-04T20-09]]
  */
-export async function waitForFormattedDevice(root: string, expectedVolumeBytes: number) {
+export async function waitForFormattedDevice(
+  root: string,
+  expectedVolumeBytes: number,
+  requireVolumeGuid = false,
+) {
   const normalizedRoot = root.trim().toUpperCase();
   let lastError: any;
   let previous: SafeUsbDevice | null = null;
-  for (let attempt = 0; attempt < 20; attempt++) {
+  // A device first read on the last attempt still gets the reading that confirms it.
+  for (
+    let attempt = 0;
+    attempt < FORMATTED_DEVICE_ATTEMPTS || (attempt === FORMATTED_DEVICE_ATTEMPTS && previous !== null);
+    attempt++
+  ) {
     try {
-      const matches = (await enumerateSafeWindowsUsbDevices()).filter(
+      const matches = (await enumerateSafeWindowsUsbDevices(false, root)).filter(
         (candidate) => candidate.rootPath.trim().toUpperCase() === normalizedRoot,
       );
       if (matches.length !== 1 || !matches[0].safety.allowed) {
@@ -464,6 +476,10 @@ export async function waitForFormattedDevice(root: string, expectedVolumeBytes: 
       if (String(candidate.fileSystem || "").toUpperCase() !== "FAT32") {
         throw new Error("O dispositivo voltou a aparecer, mas ainda não está em FAT32.");
       }
+      if (requireVolumeGuid && !isMountManagerVolumeGuid(candidate.volumeGuid)) {
+        appendAppEvent("BADAVATAR", `dispositivo formatado sem GUID do volume: ${describeVolumeIdentity(candidate)}`);
+        throw new Error("O dispositivo formatado ainda não voltou a ficar disponível com segurança.");
+      }
       if (previous?.fingerprint === candidate.fingerprint) {
         appendAppEvent("BADAVATAR", `dispositivo formatado estavel: ${describeVolumeIdentity(candidate)}`);
         return candidate;
@@ -475,9 +491,8 @@ export async function waitForFormattedDevice(root: string, expectedVolumeBytes: 
         );
       }
       previous = candidate;
-      lastError = new Error("O dispositivo formatado ainda não voltou a ficar disponível com segurança.");
     } catch (error) {
-      previous = null;
+      // `previous` stays: a failed reading in between does not make two equal fingerprints two volumes.
       lastError = error;
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -721,7 +736,11 @@ export async function prepareFixedBadAvatarDevice(
     });
     // Quando o formatador recria a tabela (GPT, segunda partição), a partição muda de tamanho;
     // o script elevado informa qual ficou, e é contra ela que o dispositivo que volta é conferido.
-    device = await waitForFormattedDevice(request.driveRoot, formatted.partitionBytes ?? expectedVolumeBytes);
+    device = await waitForFormattedDevice(
+      request.driveRoot,
+      formatted.partitionBytes ?? expectedVolumeBytes,
+      isMountManagerVolumeGuid(device.volumeGuid),
+    );
   }
 
   const effectiveDeviceFingerprint = device.fingerprint;

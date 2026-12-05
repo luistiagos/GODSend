@@ -91,6 +91,34 @@ export function createDeviceFingerprint(device: PhysicalUsbDevice): string {
   return createHash("sha256").update(identity, "utf8").digest("hex");
 }
 
+const MOUNT_MANAGER_VOLUME_GUID = /^\\\\\?\\Volume\{[0-9a-f-]+\}\\$/i;
+
+/**
+ * Whether `mountvol <root> /L` answered with the volume's GUID. When it fails it prints the error to
+ * stdout, so the enumeration scripts turn the localized error text ("O sistema nao pode encontrar o
+ * arquivo especificado.") into the device's identity; when it prints nothing they fall back to
+ * `removable|<root>|<size>|<label>`. Neither survives the next reading that gets the GUID.
+ */
+export function isMountManagerVolumeGuid(value: unknown): boolean {
+  return MOUNT_MANAGER_VOLUME_GUID.test(String(value ?? "").trim());
+}
+
+/** A device's identity for the app log, which goes to telemetry: no volume label and no raw GUID. */
+export function describeVolumeIdentity(device: SafeUsbDevice): string {
+  const guid = String(device.volumeGuid ?? "").trim();
+  const kind = isMountManagerVolumeGuid(guid)
+    ? "volume"
+    : guid.startsWith("removable|")
+      ? "fallback"
+      : guid
+        ? "erro"
+        : "vazio";
+  return (
+    `${device.fingerprint.slice(0, 12)} guid=${kind} tamanho=${device.sizeBytes} ` +
+    `origem=${device.diskNumber === -1 ? "nativa" : "fisica"}`
+  );
+}
+
 export function assessDeviceSafety(
   device: PhysicalUsbDevice,
   systemDrive = "C:",
