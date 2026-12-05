@@ -42,7 +42,7 @@ import {
 import { executeTransactionalWriteToDevice } from "../infrastructure/simulatedTransactionalWriter";
 import { buildTransactionalWritePlan, validateXboxTargetRelativePath } from "../infrastructure/transactionalWritePlan";
 import { assessWriteCapacity } from "../infrastructure/writeCapacityPolicy";
-import type { PhysicalUsbDevice } from "../infrastructure/deviceSafetyPolicy";
+import type { PhysicalUsbDevice, SafeUsbDevice } from "../infrastructure/deviceSafetyPolicy";
 import {
   enumerateSafeWindowsUsbDevices,
   explainSlowEnumeration,
@@ -430,9 +430,23 @@ export function inspectFixedPayloadReadiness(): {
   }
 }
 
-async function waitForFormattedDevice(root: string, expectedVolumeBytes: number) {
+function describeVolumeIdentity(device: SafeUsbDevice): string {
+  return `${device.fingerprint.slice(0, 12)} guid=${device.volumeGuid || "?"} tamanho=${device.sizeBytes} ` +
+    `rotulo=${device.label || "?"} origem=${device.diskNumber === -1 ? "nativa" : "fisica"}`;
+}
+
+/**
+ * The device that comes back after our own format, once its identity has settled. Windows is still
+ * remounting the volume (mountvol, label, size) right after the format, and the first reading was
+ * accepted 9 s before the 20% check read another fingerprint for the same stick — the preparation
+ * died with "O dispositivo mudou" on a freshly erased pendrive. So a reading counts only when the
+ * next one agrees.
+ * [[electron-main-preparo-com-formatar-antes-falha-em-dispositivo-mudou-desde-a-selecao-logo-depois-de-formatar_2026-12-04T20-09]]
+ */
+export async function waitForFormattedDevice(root: string, expectedVolumeBytes: number) {
   const normalizedRoot = root.trim().toUpperCase();
   let lastError: any;
+  let previous: SafeUsbDevice | null = null;
   for (let attempt = 0; attempt < 20; attempt++) {
     try {
       const matches = (await enumerateSafeWindowsUsbDevices()).filter(
@@ -450,11 +464,23 @@ async function waitForFormattedDevice(root: string, expectedVolumeBytes: number)
       if (String(candidate.fileSystem || "").toUpperCase() !== "FAT32") {
         throw new Error("O dispositivo voltou a aparecer, mas ainda não está em FAT32.");
       }
-      return candidate;
+      if (previous?.fingerprint === candidate.fingerprint) {
+        appendAppEvent("BADAVATAR", `dispositivo formatado estavel: ${describeVolumeIdentity(candidate)}`);
+        return candidate;
+      }
+      if (previous) {
+        appendAppEvent(
+          "BADAVATAR",
+          `dispositivo formatado ainda assentando: ${describeVolumeIdentity(previous)} -> ${describeVolumeIdentity(candidate)}`,
+        );
+      }
+      previous = candidate;
+      lastError = new Error("O dispositivo formatado ainda não voltou a ficar disponível com segurança.");
     } catch (error) {
+      previous = null;
       lastError = error;
-      await new Promise((resolve) => setTimeout(resolve, 500));
     }
+    await new Promise((resolve) => setTimeout(resolve, 500));
   }
   if (lastError) throw await explainSlowEnumeration(lastError, root);
   throw new Error("O dispositivo não voltou a ficar disponível após a formatação.");

@@ -11,10 +11,22 @@ Prioridade: P2 — 1 conversa (com chamado #517), 0 reembolsos, última 2026-12-
 - **Severidade:** P2 - Médio. O agente leu o pendrive com rótulo `BADAVATAR` e só `.xbox-downloader` e disse
   *"o pendrive está pronto"* **[218772]**; o pendrive foi levado para o console de outra pessoa.
 - **Complexidade:** média
-- **Relacionado:** [retest/badavatar-preparo-expoe-enoent-cru-na-tela-e-trava-em-dispositivo-mudou-sem-atualizar-lista_2026-11-16T21-35](../retest/badavatar-preparo-expoe-enoent-cru-na-tela-e-trava-em-dispositivo-mudou-sem-atualizar-lista_2026-11-16T21-35.md)
+- **Relacionado:** [retest/badavatar-preparo-expoe-enoent-cru-na-tela-e-trava-em-dispositivo-mudou-sem-atualizar-lista_2026-11-16T21-35](badavatar-preparo-expoe-enoent-cru-na-tela-e-trava-em-dispositivo-mudou-sem-atualizar-lista_2026-11-16T21-35.md)
   (corrigido na 2.12.130). **Não é reincidência dele:** aquele corrigiu o `fingerprint` vencido que a **tela** mandava
   ao clicar de novo; aqui a tela mandou o certo, o preparo passou da formatação, e quem recusou foi a conferência
   **interna** do processo principal, contra o `fingerprint` que ele mesmo obteve depois de formatar.
+
+## Resolução (2.12.140) — aguardando reteste
+
+- `waitForFormattedDevice` (exportada) só devolve o dispositivo quando duas leituras seguidas dão o mesmo
+  `fingerprint`; enquanto oscila, loga `dispositivo formatado ainda assentando: <antes> -> <depois>` e, ao aceitar,
+  `dispositivo formatado estavel: ...` (início do `fingerprint`, `volumeGuid`, tamanho, rótulo, origem).
+- `requireSafeWindowsUsbTarget` loga `revalidacao recusou <raiz>: esperado ..., atual ...` antes de lançar o erro.
+- Teste: `src/electron-app/tests/unit/waitForFormattedDevice.test.cjs` (2 casos; com o código antigo o 1º devolve a
+  primeira leitura e reprova).
+- Reteste: preparo com "Formatar antes" num pendrive real; no log, `dispositivo formatado estavel` antes de 13% e
+  nenhuma `revalidacao recusou`. Se uma `revalidacao recusou` aparecer, o campo que mudou está na linha.
+- Fica aberto: T3 (mensagem dizendo que o pendrive foi apagado quando o preparo falha depois de formatar).
 
 ## Sintoma, na ordem que o cliente viveu
 
@@ -59,15 +71,57 @@ Fluxo no fonte (`prepareFixedBadAvatarDevice`):
    `waitForFormattedDevice` e em `requireSafeWindowsUsbTarget`.
 2. O Windows ainda remontava o volume (rótulo novo `BADAVATAR`, `volumeGuid` novo) quando `waitForFormattedDevice`
    aceitou o primeiro candidato.
-3. Ligado a [retest/electron-main-hd-externo-estoura-12s-na-enumeracao-fisica-e-recuperacao-nativa-e-cega-para-fixed_2026-11-12T20-35](../retest/electron-main-hd-externo-estoura-12s-na-enumeracao-fisica-e-recuperacao-nativa-e-cega-para-fixed_2026-11-12T20-35.md)? Não conferido.
+3. Ligado a [retest/electron-main-hd-externo-estoura-12s-na-enumeracao-fisica-e-recuperacao-nativa-e-cega-para-fixed_2026-11-12T20-35](electron-main-hd-externo-estoura-12s-na-enumeracao-fisica-e-recuperacao-nativa-e-cega-para-fixed_2026-11-12T20-35.md)? Não conferido.
 
 ## Escopo — o que NÃO é este bug
 
 - O texto da falha é tradução certa: o defeito é a recusa, não a mensagem.
 - A janela sumindo durante a conversa é outro bug:
-  [electron-main-minimizar-ou-fechar-esconde-a-janela-na-bandeja-sem-aviso-e-o-leigo-acha-que-o-app-fechou_2026-12-04T20-00](electron-main-minimizar-ou-fechar-esconde-a-janela-na-bandeja-sem-aviso-e-o-leigo-acha-que-o-app-fechou_2026-12-04T20-00.md).
+  [electron-main-minimizar-ou-fechar-esconde-a-janela-na-bandeja-sem-aviso-e-o-leigo-acha-que-o-app-fechou_2026-12-04T20-00](../open/electron-main-minimizar-ou-fechar-esconde-a-janela-na-bandeja-sem-aviso-e-o-leigo-acha-que-o-app-fechou_2026-12-04T20-00.md).
 - O agente dizer "o pendrive está pronto" sem a mensagem verde é falha do agente (caso candidato no
   digitalstoregamesproject), não deste app.
+
+## Análise 2026-12-04 (sessão de correção)
+
+Símbolos abertos:
+- `fixedBadAvatarPreparationService.ts::waitForFormattedDevice` — enumera até 20× (500 ms entre falhas) e devolve
+  o **primeiro** candidato na letra, `safety.allowed`, tamanho em 1% e FAT32. Não olha se a identidade do volume
+  já assentou. Em erro, `explainSlowEnumeration(lastError)`.
+- `::prepareFixedBadAvatarDevice` — `effectiveDeviceFingerprint = device.fingerprint` do candidato acima; usado
+  na conferência de 20% (`requireSafeWindowsUsbTarget`), no `transactionId`, no plano e no revalidador da cópia.
+- `windowsUsbDeviceService.ts::ENUMERATE_REMOVABLE_SCRIPT` (nativa) — linha com `DiskNumber=-1` e
+  `DiskUniqueId=SerialNumber=VolumeGuid=` saída do `mountvol <raiz> /L`; se o `mountvol` não responde, cai em
+  `'removable|'+raiz+'|'+TotalSize+'|'+VolumeLabel`. `SizeBytes=DriveInfo.TotalSize`.
+- `deviceSafetyPolicy.ts::createDeviceFingerprint` — hash de disco/partição, `diskUniqueId`, `serialNumber`,
+  `volumeGuid`, nome, barramento, `sizeBytes`, raiz. Numa linha nativa, tudo o que muda é **`volumeGuid`** e
+  **`TotalSize`** (e o rótulo, se o `volumeGuid` for o de fallback).
+- `::assertDeviceStillMatches` — exato ou sintético; em erro lança "O dispositivo mudou desde a seleção".
+- `windowsUsbDeviceService.ts::requireSafeWindowsUsbTarget` — nativa → retry pela física
+  (`planRevalidationRetry`); a física nunca reproduz um `fingerprint` nativo de `volumeGuid` de fallback. Em erro
+  final lança o erro da 1ª tentativa **sem logar o que viu**.
+- `fat32Format.ts` — os caminhos de formatação fazem `mountvol <letra> /D` e diskpart (`format ... label=`),
+  e no fim `Set-Volume -NewFileSystemLabel` se o rótulo não pegou: o volume é desmontado/remontado e o rótulo pode
+  chegar depois.
+- `usbSelectionIdentity.ts::isSamePhysicalUsbSelection` (proposta da T2) — para linha nativa compara só o
+  `volumeGuid`: **não resolve** se é o próprio `volumeGuid` que oscila logo depois da formatação. Descartada.
+
+Linha do tempo do log (todas pela nativa): 20:09:22.9 tentativa reprovada; 20:09:35.1 (12 s depois — o volume
+ocupado) aceita; 20:09:43.7 a conferência de 20% vê outro `fingerprint`. O volume ainda estava assentando quando
+`waitForFormattedDevice` aceitou a primeira leitura.
+
+Hipóteses:
+- 2 (volume ainda remontando quando a 1ª leitura foi aceita) — **adotada**: a única entrada que difere entre duas
+  linhas nativas do mesmo pendrive é `volumeGuid`/`TotalSize`/rótulo, e todas as três são o que a formatação acabou
+  de mexer.
+- 1 (física × nativa) — **descartada para este caso**: as três enumerações do log são nativas.
+- Relaxar a conferência de 20% para "mesmo disco físico" — **descartada**: a linha nativa não tem identidade
+  física, e afrouxar a conferência vale também para o revalidador da cópia inteira.
+
+Correção (T2 revista): `waitForFormattedDevice` só devolve o candidato quando **duas leituras seguidas** dão o mesmo
+`fingerprint`; enquanto oscila, loga `volumeGuid`/tamanho/rótulo das duas leituras. T1: `requireSafeWindowsUsbTarget`
+loga o que viu quando recusa (início do `fingerprint` esperado e atual, `volumeGuid`, tamanho, origem), para o próximo
+caso dizer qual campo mudou. Teste: `tests/unit/waitForFormattedDevice.test.cjs` (mock de
+`enumerateSafeWindowsUsbDevices`). T3 (mensagem "o pendrive foi apagado") fica para depois.
 
 ## Tarefas propostas / Próximos passos
 
