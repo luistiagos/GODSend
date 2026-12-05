@@ -29,6 +29,7 @@ import {
 } from "../../services/preparedDeviceCopy.ts";
 import { XBOX360_SYSTEM_UPDATE_USB_URL } from "../../infrastructure/navigationPolicy.ts";
 import { isSamePhysicalUsbSelection } from "../../infrastructure/usbSelectionIdentity.ts";
+import { confirmDialog } from "../lib/confirmDialog";
 
 interface UsbDrive {
   rootPath: string;
@@ -333,7 +334,7 @@ export default function BadAvatarUsbPage({
       );
       const effectiveFormatDrive = formatDrive && formatAvailable && latestHasStableVolume;
       if (effectiveFormatDrive) {
-        const confirmed = window.confirm(
+        const confirmed = await confirmDialog(
           `Formatar ${latestDevice.rootPath} e preparar para o Xbox 360?\n\nOs jogos instalados nesta unidade serão apagados.\n\nNota: Perfis pessoais e saves de jogos encontrados no pendrive serão salvos em backup no computador e restaurados automaticamente após a formatação.`,
         );
         if (!confirmed) {

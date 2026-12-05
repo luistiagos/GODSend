@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer } from "electron";
 contextBridge.exposeInMainWorld("godsendApi", {
   getLogsInfo:              () => ipcRenderer.invoke("logs:get-info"),
   openLogsFolder:           () => ipcRenderer.invoke("logs:open-folder"),
+  confirmDialog:            (message: string) => ipcRenderer.invoke("ui:confirm", message),
   getStartupEnabled:        () => ipcRenderer.invoke("startup:get"),
   setStartupEnabled:        (enabled: boolean) => ipcRenderer.invoke("startup:set", enabled),
   getOutputBuffer:          () => ipcRenderer.invoke("godsend:get-buffer"),

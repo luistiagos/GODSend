@@ -1,9 +1,10 @@
-import { app, ipcMain, protocol, net, dialog } from "electron";
+import { app, BrowserWindow, ipcMain, protocol, net, dialog } from "electron";
 import { pathToFileURL } from "url";
 import fs from "fs";
 
 import { appendAppEvent, getLogInfo } from "../infrastructure/serverLog";
 import { reportError } from "../infrastructure/telemetry";
+import { buildConfirmMessageBoxOptions } from "../infrastructure/confirmDialogOptions";
 
 // Catch otherwise-fatal errors in the main process, log them to the daily
 // log file, and show the user where to find it. Without this the user just
@@ -115,6 +116,15 @@ function registerIpcHandlers(): void {
     }
     return true;
   });
+  ipcMain.handle("ui:confirm", async (event, message: string) => {
+    const win = BrowserWindow.fromWebContents(event.sender) || getMainWindow();
+    const options = buildConfirmMessageBoxOptions(message);
+    const res = win && !win.isDestroyed()
+      ? await dialog.showMessageBox(win, options)
+      : await dialog.showMessageBox(options);
+    return res.response === 0;
+  });
+
   ipcMain.handle("telemetry:report", (_event, payload) => {
     try {
       reportError(

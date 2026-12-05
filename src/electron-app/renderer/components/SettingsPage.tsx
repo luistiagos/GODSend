@@ -7,6 +7,7 @@ import { Label } from "./ui/label";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "./ui/collapsible";
 import { ScrollArea } from "./ui/scroll-area";
 import { cn } from "../lib/utils";
+import { confirmDialog } from "../lib/confirmDialog";
 import { formatErrorForUser } from "../../infrastructure/userFriendlyError.ts";
 
 // ── Shared layout helpers ──────────────────────────────────────────────────────
@@ -727,7 +728,7 @@ export default function SettingsPage({
       ? `ATENÇÃO: Há ${dataStatus.active_jobs} tarefa(s) ativa(s) e ${dataStatus.pending_ftp_jobs} aguardando envio ao Xbox.\n\nApagar cancelará todas elas.\n\nDeseja continuar?`
       : "Apagar todos os arquivos temporários de downloads e cancelar envios pendentes?\n\nEssa ação não pode ser desfeita.";
 
-    if (!window.confirm(warn)) return;
+    if (!(await confirmDialog(warn))) return;
 
     setDataClearLoading(true);
     setDataStatusMsg("Limpando...");

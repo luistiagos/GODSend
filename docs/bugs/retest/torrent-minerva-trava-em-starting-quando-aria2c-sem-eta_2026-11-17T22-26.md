@@ -87,7 +87,7 @@ Triagem do chamado `#454` (sessão `199810569265156@lid`, `XBOX360_AGENT`, conta
 - **`[203618]` 19:26:10:** *"Tem alguns jogo q não estou conseguindo colocar no HD"*.
 - **`[203619]` 19:26:25:** foto da Fila de tarefas: `Midnight Club 3 - DUB Edition Remix (USA)` em `Processando`, status `Torrenting (Minerva): starting... (5343 MB)`.
 - **`[203620]` 19:26:30:** *"Trava ai e tenho q excluir"*.
-- A foto não mostra há quanto tempo a tarefa estava parada. O operador perguntou *"trava nessa tela?"* (`[204264]`, 28/11 00:47) e a resposta ainda não veio.
+- A foto não mostra há quanto tempo a tarefa estava parada. O operador perguntou *"trava nessa tela?"* (`[204264]`, 28/11 00:47) e o cliente confirmou: *"Isso, trava e não faz o download"* (`[204283]`, 28/11 00:58). A resposta não diz por quanto tempo nem em qual versão, então a decisão abaixo continua a mesma.
 
 **Versão do cliente: não determinada.** A conta 2183 não tem nenhum erro em `errors`, e não houve erro de Minerva na telemetria entre 27/11 17:30 e 28/11 01:00. O contato anterior do cliente foi em 22/09, quando a versão publicada era a 2.12.10x. O atualizador só oferece a versão nova e o usuário pode dispensá-la (`autoUpdateService.ts::dismissVersion`). A 2.12.134 (publicada em 26/11) contém este fix (2.12.131).
 

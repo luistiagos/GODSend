@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
+import { confirmDialog } from "../lib/confirmDialog";
 import { formatErrorForUser } from "../../infrastructure/userFriendlyError.ts";
 import {
   isSmallCapacityForXeniaGames,
@@ -231,7 +232,7 @@ export default function XboxOneSeriesUsbPage({
           `Formatar ${selectedMounted?.rootPath} em NTFS e aplicar as permissões do Xbox One / Series (Modo Desenvolvedor / Xenia)?\n\n` +
           `Todos os arquivos existentes nesta unidade serão apagados.`;
       }
-      if (!window.confirm(confirmMsg)) return;
+      if (!(await confirmDialog(confirmMsg))) return;
     }
 
     setBusy(true);

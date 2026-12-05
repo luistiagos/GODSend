@@ -188,3 +188,49 @@ O que fazer:
   `Get-Volume` mostra sistema de arquivos ≠ FAT32, dizer "o disco foi formatado por fora do programa" em vez de
   "desconectou". Teste: unidade do mapeamento de erro com `lstat UNKNOWN` + volume NTFS.
 - Corrigir a "Ressalva assumida" no CHANGELOG/AGENTS quando T1 ou T2 entrar.
+
+## Evidência — chamado #473 (2026-12-01): cliente na 2.12.134, antes do fix; compatível, não provada
+
+O cliente usa uma versão **anterior** ao fix (2.12.134 < 2.12.138), então este doc fica em `retest/`. Esta evidência
+não conta contra o critério 3 ("nenhum novo caso").
+
+- **Cliente:** chamado **#473**, sessão `26311540142175@lid`. Notebook Windows 10 19045, Companion **2.12.134**, HD
+  externo de **500 GB** "JMicron Generic" (D:), bem acima de 32 GB.
+- **Preparo 1** (`2026-11-29 16:49-16:51` UTC, RGH, "Formatar antes"): deu certo. `verificacao fisica pos-gravacao
+  concluida em D:\: 2/2` e `recibo do preparo gravado: modo rgh, pacote 1.3, layout ok`.
+- **Preparo 2** (`22:55:53` → `22:56:50`, `modo=rgh; formatar=true`): falhou aos 80% da cópia da Aurora, com
+  `ENOENT: no such file or directory, rename 'D:\.xbox-downloader\staging\...\Aurora\Plugins\WebRoot\js\vendor.js.partial'
+  -> '...vendor.js'` (telemetria **15144**, `prepareFixedBadAvatarDevice` →
+  `simulatedTransactionalWriter.js::copyAndVerify`).
+- **Preparo 3** (`22:58:23` → `22:58:38`, `formatar=true`): falhou aos 22%, em "Verificando arquivos conflitantes na
+  raiz", com `ENOENT: no such file or directory, scandir 'D:\'` (telemetria **15145**,
+  `rootBootConflicts.js::quarantineConflictingRootBootEntries`).
+- **O HD não caiu:** nos dois preparos, o log `APP_USB` mostra `D:\:permitida` a cada 5 s, e `enumeracao fisica
+  encontrou 1 unidade(s): D:\` aparece segundos antes e depois de cada falha. Arquivo e raiz sumiram com o volume
+  presente. É a assinatura da formatação concorrente descrita em T3 (a 15067 do #464 era `lstat UNKNOWN` no meio da
+  cópia da Aurora).
+- **Não provado:** não há print nem mensagem do cliente entre 22:33 e 00:33, então não se sabe se o modal apareceu ou
+  se ele clicou em "Formatar disco". Fica como hipótese compatível.
+- **Consequência que importa ao suporte:** depois de 22:58 o estado da raiz do HD é desconhecido. Pode ter ficado sem
+  Aurora/`launch.ini`, porque o preparo 2 formatou e parou aos 80% da cópia. No dia seguinte o console abriu o painel
+  oficial e listou o jogo em Armazenamento, mas a Aurora não abriu **[209488-209564]**.
+- **Atualização (2026-12-01, telemetria 15210-15224, mesmo `hostname`, 2.12.134):** o HD foi apagado e depois formatado
+  **por fora do app**, várias vezes.
+  - **Até 02:23 UTC de 30/11:** a varredura `APP_BROWSE` achava 4 jogos (`GTA V - 545408A7`,
+    `Battlefield - Bad Co. 2 - 454108A8`...).
+  - **13:17 UTC:** o console ainda listava `gtav 7,7 GB` **[209564]**.
+  - **14:10 UTC:** de volta ao PC, a varredura acha **0 jogos**. O app ficou parado entre 02:29 e 14:09, então o
+    apagamento aconteceu fora dele.
+  - **14:15:** o layout chega `tipo 4, offset 0, SUPERFLOPPY, 500107862016 bytes`, formato que o app não grava.
+  - **Entre 14:16 e 15:07:** 8 preparos RGH seguidos falham. Mensagens: `ENOENT` no `rename` (90%),
+    `detectado: NTFS`, `lstat UNKNOWN` no staging e nas transactions, *"voltou a aparecer, mas ainda não está em
+    FAT32"*, `detectado: exFAT`. A partição passa a ter **250057064448 bytes** (metade do disco).
+  - O volume troca de sistema de arquivos **durante** os preparos: é a formatação concorrente de T3, agora com NTFS,
+    exFAT e repartição. A cliente do #464 fez o mesmo pelo modal.
+  - **Último estado visto:** exFAT, 250 GB. O Xbox não lê.
+  - No WhatsApp, 01/12 18:24 UTC: *"Baixei outros jogos tbm e nem aparecem no hd"* **[213207]**.
+  - Continua sem prova de quem formatou (o modal do Windows, o Gerenciamento de Disco ou o próprio Xbox em
+    Armazenamento).
+- **Por que o cliente refez o preparo:** a Fila mostrou "confira a conexão USB" para uma release incompleta. Bug à
+  parte em
+  [../open/electron-renderer-fila-mostra-erro-de-usb-para-release-incompleta-porque-eio-casa-com-veio_2026-12-01T14-33.md](../open/electron-renderer-fila-mostra-erro-de-usb-para-release-incompleta-porque-eio-casa-com-veio_2026-12-01T14-33.md).

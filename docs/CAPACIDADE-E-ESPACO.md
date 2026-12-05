@@ -72,9 +72,15 @@ reconhecer o volume formatado. O app repete a regra em
 [`xboxDiskLayoutPolicy.ts`](../src/electron-app/infrastructure/xboxDiskLayoutPolicy.ts) antes
 de declarar o dispositivo pronto.
 
-Consequência prática para recomendação de compra: **2 TB é o teto útil por disco**.
+Consequência prática para recomendação de compra: **para Xbox 360, 2 TB é o teto útil por disco**.
 Comprar 4 TB para Xbox 360 é pagar o dobro por metade aproveitável; para mais que isso,
 use dois discos.
+
+> **Exceção — Xbox One / Xbox Series X|S (Modo Desenvolvedor / Xenia):** esse teto de
+> 2 TiB se aplica apenas ao **Xbox 360** (FAT32/MBR). No fluxo **Xbox One / Series**,
+> discos acima de 2 TiB são formatados automaticamente em **GPT + NTFS**
+> (`xboxOneSeriesDiskLayoutPolicy.ts` / `ntfsXboxFormat.ts`), aproveitando 100% da
+> capacidade de HDs de 3 TB, 4 TB, 8 TB etc.
 
 ## Aviso na tela de seleção
 

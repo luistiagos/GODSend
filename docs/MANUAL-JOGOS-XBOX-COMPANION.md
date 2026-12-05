@@ -1,25 +1,25 @@
 # Guia Definitivo do Xbox 360 Companion 🎮
 
 > **Aplicação:** Xbox 360 Companion  
-> **Sistemas Suportados:** Consoles RGH / JTAG e Consoles Bloqueados / LT (via Exploit BadAvatar)  
-> **Dashboard Alvo:** Aurora Dashboard  
+> **Sistemas Suportados:** Xbox 360 (RGH / JTAG e Bloqueado / LT via BadAvatar) e Xbox One / Xbox Series X|S (Modo Desenvolvedor / Xenia)  
+> **Dashboards / Emuladores Alvo:** Aurora Dashboard (Xbox 360) e Xenia Canary UWP (Xbox One / Series)  
 > **Idioma:** Português (Brasil)  
 
 ---
 
 ## 1. Visão Geral
 
-O **Xbox 360 Companion** é uma solução completa para computador que simplifica o download de jogos de Xbox 360 (inclusive direto para qualquer pasta do computador, sem exigir pendrive), a preparação de pendrives ou HDs externos e o envio de jogos, DLCs e atualizações para o console.
+O **Xbox 360 Companion** é uma solução completa para computador que simplifica o download de jogos (inclusive direto para qualquer pasta do computador, sem exigir pendrive), a preparação de pendrives ou HDs externos para **Xbox 360** e para **Xbox One / Xbox Series X|S (Modo Desenvolvedor / Xenia)**, além do envio de jogos, DLCs e atualizações.
 
 ### 💡 Principais Recursos
 * **Download direto no computador (sem pendrive):** Pelo **Catálogo de Jogos**, você pode baixar os arquivos dos jogos já preparados diretamente em qualquer pasta do seu PC (Downloads, Documentos, HD externo, etc.).
-* **Zero necessidade de conversões manuais:** O aplicativo baixa e prepara os jogos automaticamente nos formatos corretos aceitos pelo Xbox 360 (`GOD` ou `XEX`), eliminando a necessidade de converter imagens `.ISO` manualmente.
-* **Formatação Integrada em FAT32:** O próprio aplicativo inclui formatador interno para preparar pendrives e HDs externos grandes no padrão **FAT32** exato exigido pelo console.
-* **Automação via Rede (FTP):** Transfere arquivos diretamente do computador para o console RGH por Wi-Fi ou cabo de rede.
+* **Suporte a dois mundos com segurança (Xbox 360 e Xbox One / Series):** Na preparação guiada, você escolhe na foto qual é o seu console — **Xbox 360** (FAT32 com Aurora/BadAvatar) ou **Xbox One / Series** (NTFS com permissões do Xenia). Um console nunca é confundido com o outro.
+* **Zero necessidade de conversões manuais ou XboxMediaUSB:** O aplicativo baixa e prepara os jogos automaticamente (`GOD` ou `XEX`), formata o USB em **FAT32** (Xbox 360) ou **NTFS com permissões do Modo Desenvolvedor** (Xbox One / Series) e valida tudo antes de concluir.
+* **Automação via Rede (FTP — Xbox 360 RGH):** Transfere arquivos diretamente do computador para o console Xbox 360 RGH com Aurora por Wi-Fi ou cabo de rede.
 
 Na tela inicial do programa, você escolhe o que deseja fazer:
-1. **Catálogo de Jogos (*Sem precisar de pendrive*):** Vai direto para a lista de jogos para baixar os arquivos **em qualquer pasta do seu computador** (ou em um pendrive já preparado).
-2. **Preparar Pendrive / HD (*Passo a passo guiado*):** Prepara o seu pendrive ou HD externo com a dashboard **Aurora** (para RGH) ou o exploit **BadAvatar** (para consoles Bloqueados/LT), ou configura o envio via **Rede (FTP)** para consoles RGH.
+1. **Catálogo de Jogos (*Sem precisar de pendrive*):** Vai direto para a lista completa de jogos para baixar os arquivos **em qualquer pasta do seu computador** (ou em um pendrive já preparado).
+2. **Preparar Pendrive / HD (*Passo a passo guiado*):** Primeiro pergunta **qual é o seu videogame Xbox** (*Xbox 360* ou *Xbox One / Xbox Series*) e guia todo o preparo do pendrive/HD (ou a conexão via Rede/FTP no Xbox 360 RGH).
 
 ---
 
@@ -41,26 +41,33 @@ Use esta opção quando quiser apenas baixar os arquivos dos jogos de Xbox 360 p
 
 ## 3. Preparando o Pendrive ou HD Externo (USB)
 
-Use este método para preparar a mídia que carregará a dashboard alternativa **Aurora** e armazenará seus jogos para rodar direto na TV.
+Na tela inicial, clique em **Preparar Pendrive / HD** (*Passo a passo guiado*). O aplicativo mostrará a tela **"Qual é o seu videogame Xbox?"** com as fotos dos consoles para você escolher o fluxo exato:
 
-### 📋 Requisitos para o USB
-* Pendrive ou HD externo USB de no mínimo **8 GB** (recomendado 32 GB ou mais).
-* O aplicativo **Xbox 360 Companion** aberto no computador.
+---
 
-### 🛠️ Passo a Passo da Preparação:
+### 🟢 Opção A: Para Xbox 360 (FAT32 · Aurora / BadAvatar)
+
+Use esta opção para preparar o pendrive ou HD que carregará a dashboard alternativa **Aurora** e armazenará seus jogos para rodar direto no **Xbox 360**.
+
+#### 📋 Requisitos para o USB (Xbox 360)
+* Pendrive ou HD externo USB de no mínimo **8 GB** (recomendado 32 GB ou mais; limite máximo de **2 TB** por disco no Xbox 360).
+* O aplicativo **Xbox 360 Companion** aberto no computador (Windows).
+
+#### 🛠️ Passo a Passo da Preparação (Xbox 360):
 1. Abra o **Xbox 360 Companion** no computador.
 2. Na tela inicial, clique em **Preparar Pendrive / HD** (*Passo a passo guiado*).
-3. Selecione o tipo de desbloqueio do seu console:
+3. Clique no cartão da esquerda: **Se quer para Xbox 360 — clique aqui** (*Xbox 360 · FAT32*).
+4. Selecione o tipo de desbloqueio do seu console:
    * **Xbox Desbloqueado RGH:** Se o seu console inicia na tela azul do XeLL ao ligar pelo botão Eject. O aplicativo gravará a Aurora e a inicialização automática (`launch.ini`).
    * **Xbox Bloqueado ou LT:** Se o console for travado ou rodar jogos piratas apenas em DVD. O aplicativo configurará o **BadAvatar** (exploit temporário para iniciar a Aurora com segurança na versão de sistema 17559).
-4. Clique em **Avançar** e escolha **Gravar em um Pendrive ou HD** (*Bloqueado / LT / RGH*).
-5. Conecte o pendrive/HD externo no computador e clique em **Atualizar**. Selecione a unidade correspondente.
-6. **Formatação Automática (Recomendado):** Marque a opção **Formatar antes** para apagar os dados antigos e formatar a unidade em **FAT32**.
+5. Clique em **Avançar** e escolha **Gravar em um Pendrive ou HD** (*Bloqueado / LT / RGH*).
+6. Conecte o pendrive/HD externo no computador e clique em **Atualizar**. Selecione a unidade correspondente.
+7. **Formatação Automática (Recomendado):** Marque a opção **Formatar antes** para apagar os dados antigos e formatar a unidade em **FAT32**.
    * *Nota:* Confirme a permissão de administrador (UAC) caso o Windows solicite para executar o formatador integrado.
-7. Se escolheu o modo **Bloqueado / LT**, confirme que sua dashboard é a versão **17559** e que os avatares dos perfis estão coloridos.
-8. Clique em **Preparar pendrive/HD** e aguarde até a conclusão.
+8. Se escolheu o modo **Bloqueado / LT**, confirme que sua dashboard é a versão **17559** e que os avatares dos perfis estão coloridos.
+9. Clique em **Preparar pendrive/HD** e aguarde até a conclusão.
 
-### 📺 Como Usar no Xbox 360:
+#### 📺 Como Usar no Xbox 360:
 * **No Console RGH:**
   1. Plugue o pendrive/HD preparado com o videogame desligado.
   2. Ligue o console. A dashboard **Aurora** carregará automaticamente!
@@ -71,6 +78,37 @@ Use este método para preparar a mídia que carregará a dashboard alternativa *
   4. Permaneça na tela de seleção de perfis por 30s a 2 minutos enquanto o console lê o avatar modificado.
   5. A tela piscará e a **Aurora** carregará automaticamente.
   6. Dentro da Aurora, faça **Sign In** no seu perfil pessoal para jogar e salvar seu progresso.
+
+---
+
+### 🔵 Opção B: Para Xbox One ou Xbox Series X|S (Modo Desenvolvedor / Xenia)
+
+Use esta opção se você tem um **Xbox One, Xbox One S/X, Xbox Series S ou Xbox Series X** já configurado com o **Modo Desenvolvedor** e o emulador **Xenia**. O aplicativo substitui completamente o `XboxMediaUSB` e configurações manuais de permissões no Windows.
+
+#### 📋 Requisitos (Xbox One / Series)
+* Console **Xbox One** ou **Xbox Series X|S** com o **Modo Desenvolvedor** ativado e o **Xenia** instalado.
+* Pendrive ou HD/SSD externo USB (recomendado 32 GB ou mais; HDs acima de 2 TB — como 3 TB, 4 TB ou 8 TB — são formatados automaticamente em **GPT + NTFS** e aproveitam **100% da capacidade**!).
+* O aplicativo **Xbox 360 Companion** aberto no **Windows**.
+
+#### 🛠️ Passo a Passo da Preparação (Xbox One / Series):
+1. Na tela inicial do **Xbox 360 Companion**, clique em **Preparar Pendrive / HD**.
+2. Clique no cartão da direita: **Se quer para Xbox One ou Xbox Series — clique aqui** (*Xbox One / Series · Modo Desenvolvedor (Xenia)*).
+   * *Se o seu HD já estiver preparado para Xenia, o aplicativo reconhece na hora e oferece abrir os Jogos Instalados ou ir direto para o catálogo do Xbox One / Series!*
+3. Conecte o pendrive ou HD externo no computador e clique em **Atualizar**. Selecione o dispositivo na lista:
+   * Se o HD já havia sido formatado antes pelo próprio Xbox em *"Jogos e Aplicativos"* (e sumiu do Meu Computador sem letra), ele aparece na lista como **HD/Pendrive USB (Sem letra / Formato Xbox)** e será recuperado automaticamente ao preparar.
+   * Se você selecionar um pendrive que estava preparado para **Xbox 360**, o aplicativo exibirá um aviso claro antes de formatar.
+4. Escolha o modo de preparo:
+   * **Formatar e preparar do zero (NTFS):** Apaga tudo, formata em NTFS (MBR até 2 TB ou GPT acima de 2 TB), cria as pastas `Games` e `Content`, aplica as permissões universais do Xbox (`ALL APPLICATION PACKAGES`) e testa a gravação.
+   * **Corrigir permissões (preservando jogos):** Se o seu HD **já está em NTFS** com jogos dentro e o Xenia não enxerga ou dá erro de permissão, basta **desmarcar** a caixinha *"Formatar e preparar do zero (NTFS)"*. O aplicativo reaplica todas as permissões sem apagar nenhum jogo!
+5. Clique em **Formatar e preparar para Xbox One / Series** (ou **Corrigir permissões (preservando jogos)**) e confirme a janela de administrador (UAC) do Windows quando aparecer.
+6. Ao concluir, clique em **Adicionar jogos (Xbox One / Series)** para baixar jogos direto para o HD (no modo Xbox One / Series, o catálogo oculta jogos de *Original Xbox*, que não rodam no Xenia, e oculta opções de FTP da Aurora) — ou clique em **Ejetar pendrive/HD com segurança** antes de tirar do PC.
+
+#### 📺 Como Usar no Xbox One / Series (MUITO IMPORTANTE!):
+1. Conecte o pendrive ou HD preparado na entrada USB do Xbox One / Series (de preferência USB 3.0) com o **Modo Desenvolvedor** aberto.
+2. **ATENÇÃO MÁXIMA:** Quando aparecer uma mensagem na tela do Xbox perguntando o que fazer com o dispositivo, escolha sempre **"Usar para Mídia"** (ou aperte **B** para cancelar). **NUNCA clique em "Formatar dispositivo de armazenamento"**, senão o Xbox apagará os jogos e travará o HD para formato exclusivo de jogos originais!
+3. Abra o **Xenia** no console, vá em abrir jogo e navegue até a unidade externa (geralmente `E:\Games\`).
+4. **DLCs, XBLA e Disco 1 (ex.: GTA V):** O aplicativo grava esses pacotes automaticamente em `Content\0000000000000000\`. No Xenia, use a opção *Install Content* ou aponte a pasta de conteúdo para esses arquivos.
+5. *Dica:* Se copiar jogos manualmente pelo Windows Explorer depois e o Xenia não enxergar, abra **Jogos Instalados** no aplicativo, selecione o HD NTFS e clique em **Corrigir permissões (Xenia)**.
 
 ---
 
@@ -122,3 +160,9 @@ Para que os jogos instalados apareçam na sua biblioteca do Aurora com capas e i
   * Feche o Windows Explorer ou qualquer programa que esteja acessando arquivos da unidade USB e tente novamente.
 * **Transferência via rede lenta ou desconectando:**
   * A placa Wi-Fi original do Xbox 360 é antiga. Para transferências rápidas e estáveis de jogos grandes (mais de 8 GB), conecte o console ao roteador via **cabo de rede (RJ45)**.
+* **Meu HD estava no Xbox One/Series e sumiu do Windows (aparece sem letra):**
+  * Se o HD foi formatado antes pelo próprio Xbox para *"Jogos e Aplicativos"*, o Windows não mostra letra para ele. Entre em **Preparar Pendrive / HD** ➡️ **Xbox One ou Xbox Series**; ele aparecerá na lista como **Sem letra / Formato Xbox** e será recuperado e formatado em NTFS automaticamente.
+* **O Xenia não encontra os jogos ou dá erro de acesso no Xbox One / Series:**
+  * Abra **Jogos Instalados** no aplicativo, selecione seu HD NTFS e clique em **Corrigir permissões (Xenia)** (isso reaplica as permissões do Modo Desenvolvedor sem apagar seus jogos). E lembre-se: ao plugar o HD no console, escolha sempre **Usar para Mídia** e **nunca** clique em *Formatar dispositivo de armazenamento*.
+* **Posso usar o mesmo pendrive no Xbox 360 e no Xbox One / Series?**
+  * Não ao mesmo tempo: o Xbox 360 exige **FAT32** (limite de 2 TB por disco) e o Xbox One / Series (Xenia) exige **NTFS com permissões do Modo Desenvolvedor** (suportando HDs de 3 TB, 4 TB, 8 TB inteiros em GPT). O aplicativo detecta automaticamente de qual console é cada pendrive e avisa antes de formatar para o outro.

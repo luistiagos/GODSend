@@ -1,13 +1,15 @@
 # Primeiros passos e solução de problemas
 
 Guia para quem vai **usar** o aplicativo para preparar um pendrive ou HD para o
-Xbox 360. Não é necessário entender de programação.
+**Xbox 360** ou para o **Xbox One / Xbox Series X|S (Modo Desenvolvedor / Xenia)**. Não é necessário entender de programação.
 
 ## O que este aplicativo faz
 
 Ele oferece dois caminhos logo na tela inicial:
 1. **Catálogo de Jogos (*Sem precisar de pendrive*):** permite baixar jogos de Xbox 360 já convertidos diretamente para qualquer pasta do seu computador (ou para um pendrive já preparado).
-2. **Preparar Pendrive / HD (*Passo a passo guiado*):** prepara um pendrive ou HD USB com o **BadAvatar** e o **Aurora** já incluídos e configurados para rodar direto no Xbox 360 (ou conecta o PC ao console RGH pela rede).
+2. **Preparar Pendrive / HD (*Passo a passo guiado*):** pergunta primeiro qual é o seu console:
+   - **Xbox 360:** prepara um pendrive ou HD USB em **FAT32** com o **BadAvatar** e o **Aurora** já incluídos e configurados para rodar direto no Xbox 360 (ou conecta o PC ao console RGH pela rede).
+   - **Xbox One / Xbox Series X|S (Modo Desenvolvedor / Xenia):** formata o pendrive ou HD em **NTFS** (ou apenas corrige as permissões preservando jogos já gravados), configura todas as permissões exigidas pelo Xenia sem precisar do `XboxMediaUSB`, recupera HDs sem letra formatados antes no Xbox e valida o acesso antes de concluir.
 
 ## O que ele **não** faz
 
@@ -42,19 +44,30 @@ No **computador** você vai precisar de:
 2. Escolha o jogo desejado e, em **Onde você quer salvar este jogo?**, deixe marcada a opção **Pasta no PC**.
 3. Clique em **Salvar em uma pasta…**, escolha a pasta no Windows e acompanhe o progresso na aba **Fila** até aparecer **Pronto**.
 
-### Para preparar o pendrive/HD (BadAvatar ou Aurora)
+### Para preparar o pendrive/HD para Xbox 360 (BadAvatar ou Aurora)
 
 1. **Conecte** o pendrive ou HD numa porta USB do computador.
-2. Na tela inicial, clique em **Preparar Pendrive / HD**, escolha o tipo de desbloqueio do console e avance para a tela de preparação.
-3. Em **"Dispositivo conectado"**, confira se o pendrive apareceu. Se
+2. Na tela inicial, clique em **Preparar Pendrive / HD** e clique em **Se quer para Xbox 360 — clique aqui**.
+3. Escolha o tipo de desbloqueio do console e avance para a tela de preparação.
+4. Em **"Dispositivo conectado"**, confira se o pendrive apareceu. Se
    não apareceu, clique em **Atualizar**.
-4. (Opcional) Marque **"Formatar antes"** para apagar tudo e deixar o
+5. (Opcional) Marque **"Formatar antes"** para apagar tudo e deixar o
    dispositivo em FAT32. O Windows vai pedir sua autorização antes de começar.
    > Formatar **apaga todos os arquivos** do dispositivo. Faça backup antes.
-5. Marque a confirmação de que o console está no **dashboard 17559**, com os
+6. Marque a confirmação de que o console está no **dashboard 17559**, com os
    **dados de Avatar** e ficará **sem internet**.
-6. Clique em **"Preparar pendrive/HD"** e aguarde a barra de progresso terminar.
-7. Quando aparecer **"Pronto!"**, leve o dispositivo para o Xbox 360.
+7. Clique em **"Preparar pendrive/HD"** e aguarde a barra de progresso terminar.
+8. Quando aparecer **"Pronto!"**, leve o dispositivo para o Xbox 360.
+
+### Para preparar o pendrive/HD para Xbox One / Series (Modo Desenvolvedor / Xenia)
+
+1. **Conecte** o pendrive ou HD numa porta USB do computador.
+2. Na tela inicial, clique em **Preparar Pendrive / HD** e clique em **Se quer para Xbox One ou Xbox Series — clique aqui**.
+3. Selecione o pendrive ou HD na lista (inclusive HDs sem letra que foram formatados antes no console como *"Jogos e Aplicativos"*).
+4. Deixe marcada a opção **Formatar e preparar do zero (NTFS)** — ou desmarque-a caso o HD já esteja em NTFS e você queira apenas **Corrigir permissões (preservando jogos)**.
+5. Clique em **Formatar e preparar para Xbox One / Series** e autorize a janela do Windows (UAC).
+6. Ao terminar, clique em **Adicionar jogos (Xbox One / Series)** para baixar jogos direto para ele (ou em **Ejetar pendrive/HD com segurança**).
+7. **Ao plugar no Xbox One / Series:** escolha sempre **Usar para Mídia** (ou aperte **B**). **Nunca** clique em *Formatar dispositivo de armazenamento* no videogame! Depois abra o **Xenia** no Modo Desenvolvedor e acesse `E:\Games\`.
 
 ## No Xbox 360
 

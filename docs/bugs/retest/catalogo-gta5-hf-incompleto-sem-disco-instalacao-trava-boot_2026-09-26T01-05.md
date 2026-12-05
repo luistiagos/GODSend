@@ -326,3 +326,7 @@ Sem tarefa de codigo. Acoes (dono):
 
 - dev: effort low, ultrathink nao — nao ha codigo a mudar.
 - teste: effort low, ultrathink nao — so conferencia da listagem remota e do filtro.
+
+## Recorrência 2026-12-02 (chamado #492, caminho do celular — não passou pelo Companion)
+
+A pendência "Catálogo online" acima **continua aberta há 65 dias**: `curl -s "https://emuladores.pythonanywhere.com/api/rom/list?system=xbox360rgh&source_id=1"` (2026-12-02, 1.916 itens) ainda traz `GTA 5 7z` (6758.12MB), `Grand Theft Auto V� OG ONLINE + DLC FULL ( XBOX 360 RGH ).zip` (4.98 GiB) e `GTA 5 PT-BR + DLC + TU + SAVE 100 % .GOD ( XBOX 360 RGH ).zip` (21.96 GiB). Um cliente que usa o catálogo da área de membros pelo celular (sem o Companion) baixou o 7.61 (Disco 2 só). O filtro do app (`knownBadHuggingFaceFiles`) não o protege, porque o catálogo React lê `/api/catalog/manifest` da mesma tabela `ROM`. Este doc não deve ficar em `retest/` enquanto a ação do dono estiver pendente. Análise completa, riscos de apagar e tasks em `docs/modules/area-membros/bugs/2026-12-02-catalogo-xbox360-rgh-serve-gta5-so-com-disco-2-e-dois-gta-que-sao-sleeping-dogs-e-so-o-app-do-companion-filtra.md` (repo `digitalstoregamesproject`).

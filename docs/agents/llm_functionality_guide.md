@@ -293,7 +293,7 @@ The React UI is isolated and cannot import Node modules. It communicates with th
 * **`config:*`**: Handles setting and reading paths, port values, and Internet Archive credentials.
 * **`browse:*`**: Handles catalog listing (`browse:get-games`), multi-disc grouping (`browse:get-release-groups`), cover lookup/hints (`browse:fetch-cover`, `browse:get-cover-hints`), installed games scanning (`browse:get-installed-games`), native OS folder selection for saving directly to a PC folder (`browse:choose-folder`), and queueing downloads (`browse:queue-game` supporting `destinationType: "local"` for both prepared USB drives and arbitrary PC folders via `destinationKind: "folder"`, or `"ftp"` for console transfers).
 * **`xbox:*`**: Handles console pings, FTP directory queries, Aurora asset operations, and Title Update selection.
-* **`tools:*`**: Handles ISO conversions, BadAvatar formatting, and raw file manipulation.
+* **`tools:*`**: Handles ISO conversions, BadAvatar formatting (`tools:badavatar-*`), Xbox One / Series NTFS+ACL preparation (`tools:xenia-list-drives`, `tools:xenia-prepare`, `tools:xenia-repair-permissions`, plus push `tools:xenia-prepare-progress`), drive maintenance (`tools:drive-diagnose`, `tools:drive-repair`, `tools:drive-probe-fake`, `tools:drive-eject`), and raw file manipulation.
 * **`saves:*`**: Handles save management triggers and backup progress reporting.
 * **`telemetry:report`**: Exposes the error reporting tool to the React frontend.
 
@@ -374,6 +374,40 @@ The writer generates a JSON transaction journal (`.xbox-downloader/journal.json`
 
 * **Atomic Renaming (Promotion)**: Files are written to a temporary staging path first (e.g. `BadUpdatePayload/default.xex.uuid.tmp`). Once the written file's SHA-256 hash is verified, the writer atomically renames it to its final destination path.
 * **Interrupted Write Resumption**: If the USB drive is unplugged during a write operation, the system re-reads `journal.json` upon reconnection. It checks the integrity of completed files and resumes the write plan from the last verified block.
+
+---
+
+## 7B. Xbox One / Xbox Series X|S Dev Mode USB Preparation (`Xenia`)
+
+In addition to Xbox 360 (FAT32/MBR), the Windows Electron app prepares USB flash drives and external HDDs/SSDs for **Xbox One and Xbox Series X|S** running **Xenia Canary UWP** in Developer Mode, replacing manual `XboxMediaUSB` / Windows Security permission workflows.
+
+### 7B.1 Console Isolation & Orthogonal State
+* **Disjoint Markers & Receipts (`infrastructure/xeniaPreparationReceipt.ts`)**:
+  * Xbox 360 uses `.xbox-downloader/ready-to-play-v<N>.marker` and `.xbox-downloader/preparo.json`.
+  * Xbox One / Series uses `.xbox-downloader/xenia-devmode-v1.marker` and `.xbox-downloader/preparo-xenia.json` (`consoleTarget: "xbox-one-series"`, `mode: "xenia-devmode"`).
+* **Cross-Console Detection (`services/preparedDeviceState.ts` & `services/xboxOneSeriesDeviceState.ts`)**:
+  * `detectPreparedDeviceState()` (Xbox 360) returns `"sem-preparo"` for any volume with `xenia-devmode-v*.marker` or non-FAT32 filesystem (`NTFS`/`exFAT`), never returning `preparado-rgh` or `preparado-bloqueado-lt`.
+  * `detectXboxOneSeriesDeviceState()` returns `"preparado-outro-console"` when a drive has Xbox 360 markers/payloads (`ready-to-play-v*.marker`, `BadUpdatePayload/default.xex`, `Aurora/default.xex`, `launch.ini`), `"sem-preparo"` for non-NTFS drives, `"ntfs-sem-permissoes"` when NTFS lacks marker/folders/ACLs, and `"preparado-xenia"` only when NTFS + marker + `Games/` + `Content/0000000000000000/` + valid `S-1-15-2-1` ACLs are verified.
+* **No PowerShell on 5 s Home Poll**: `badAvatarUsbService.ts` caches `xeniaAclCache` keyed by mounted volume signature so UI polling never spawns repeated PowerShell windows.
+
+### 7B.2 Disk Layout, Universal SIDs & Real ACL Probe
+* **Disk Layout Policy (`infrastructure/xboxOneSeriesDiskLayoutPolicy.ts`)**: Pure rule requiring `NTFS`, single data partition (`partitionCount === 1`), `partitionOffsetBytes > 0` (rejects superfloppy), logical sector size `512` or `4096` bytes, **MBR** for disks `≤ 2 TiB` and **GPT** for disks `> 2 TiB` (allowing full 3 TB / 4 TB / 8 TB capacity).
+* **Elevated Format & ACL Script (`infrastructure/ntfsXboxFormat.ts`)**: Resolves Windows executables via `windowsSystemExecutables.ts`, validates physical identity (`VolumeGuid` or `DiskNumber + UniqueId/Serial + SizeBytes`), supports **recovering unassigned/RAW XboxFS USB disks** (`listUnassignedXboxUsbDisks()` in `xboxOneSeriesUsbService.ts`), closes Explorer windows on the target volume, formats in NTFS (MBR/GPT) or preserves existing data when `formatDrive: false`, removes `Deny` ACEs, re-enables inheritance, and grants `(OI)(CI)F` exclusively via **numeric universal SIDs** (locale-independent, never localized names like `"Everyone"` or `"ALL APPLICATION PACKAGES"`):
+  * `*S-1-15-2-1` (`ALL APPLICATION PACKAGES`)
+  * `*S-1-15-2-2` (`ALL RESTRICTED APPLICATION PACKAGES`)
+  * `*S-1-1-0` (`Everyone`)
+  * `*S-1-5-32-544` (`Administrators`)
+  * `*S-1-5-18` (`SYSTEM`)
+  * Skips protected folders (`System Volume Information`, `$RECYCLE.BIN`, `Config.Msi`).
+* **Post-Prep Verification Gate (`infrastructure/ntfsAclVerifier.ts`)**: Before writing `xenia-devmode-v1.marker` and `preparo-xenia.json`, `verifyXboxOneSeriesAclAndProbe()` creates and syncs a temporary probe file inside `Games/` and audits `X:\`, `X:\Games`, `X:\Content\0000000000000000`, `X:\.xbox-downloader`, and the probe file to prove `S-1-15-2-1` `FullControl` inheritance works end-to-end (critical because the Go backend's `copyTreeLocal` moves files via `os.Rename` from `.xbox-downloader/copy-staging`, preserving staging ACLs).
+
+### 7B.3 Wizard Navigation & Catalog Context (`catalogConsolePolicy.ts`)
+* `HomePage.tsx` opens in `"welcome-choice"` (**Catálogo de Jogos** vs **Preparar Pendrive / HD**). Clicking **Preparar Pendrive / HD** enters `"console-choice"` (Xbox 360 vs Xbox One / Series), routing Xbox One / Series through `checking-prepared-xenia` → `prepared-detected-xenia` or `usb-xenia` (`XboxOneSeriesUsbPage.tsx`).
+* `catalogConsolePolicy.ts` enforces `CatalogConsoleContext` (`"all" | "xbox360" | "xbox-one-series"`):
+  * `"all"` (direct from Home): shows all platforms and never blocks any drive.
+  * `"xbox-one-series"`: hides `"xbox"` (Original Xbox, unsupported by Xenia) and FTP Aurora, pre-selects `preparado-xenia` drives, and blocks writes to Xbox 360 FAT32 drives.
+  * `"xbox360"`: blocks accidental writes to `preparado-xenia` drives.
+* `UsbGamesPage.tsx` tags drives by console and exposes **"Corrigir permissões (Xenia)"** (`tools:xenia-repair-permissions`) for NTFS drives.
 
 ---
 

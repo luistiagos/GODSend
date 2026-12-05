@@ -74,6 +74,29 @@ origem):
 | T2 | não duplicar `Content/` na pasta do jogo | -- | -- | -- | -- |
 | T3 | cobrir os quatro chamadores | -- | -- | -- | -- |
 
+## Evidência de campo — chamado #473 (2026-12-01)
+
+Primeira reprodução de ponta a ponta, em cliente. A seção "Sintoma" dizia que a recusa era prevista e não reproduzida.
+
+- **Cliente:** chamado **#473**, sessão `26311540142175@lid`, `XBOX360_AGENT`. Notebook Windows 10 19045, Companion
+  **2.12.134**, HD externo de 500 GB (D:) recém-preparado como RGH, sem nada de GTA V nele.
+- **Telemetria:** **15109** (`2026-11-29 17:34:10` UTC) e **15137** (`22:21:31`), `xbox-360-companion/pipeline`,
+  `fallback.go::ProcessGameWithFallback`, `pipeline v2.12.134`: `huggingface: release incompleta: Grand Theft Auto V +
+  MOD Definitive Edition 1.5.1 ( COPIA E COLA ) exige o conteudo de instalacao do Disco 1 em
+  Content/0000000000000000/545408A7/00000002, que nao veio no arquivo baixado nem esta no destino (faltam
+  545408A700000000, 545408A700000001, 545408A700000002, 545408A700000003)`. IA e Minerva não têm a entrada.
+- **Conversa:** *"Deu esse erro"* **[208244]**, *"Nenhum jogo está baixando"* **[208653]**, *"Ele carrega e no final
+  apar cê essa mesmo msg"* **[208668]**, e depois *"Soh aquele que não baixou / Consegui baixar outro"*
+  **[208987, 208989]**.
+- **Custo:** o cliente perdeu 2 downloads de ~16 GB, tentou refazer o preparo do HD 2 vezes com "Formatar antes" (as
+  duas tentativas falharam) e abriu chamado. A
+  Fila mostrou "confira a conexão USB" em vez da recusa. Esse problema de tradução é outro bug:
+  [electron-renderer-fila-mostra-erro-de-usb-para-release-incompleta-porque-eio-casa-com-veio_2026-12-01T14-33](electron-renderer-fila-mostra-erro-de-usb-para-release-incompleta-porque-eio-casa-com-veio_2026-12-01T14-33.md).
+- **Código no HEAD:** `multi_disc.go::FindCompanionContentPayloads` L71 continua pulando a árvore inteira quando
+  `excludeDir` é a raiz. T1-T3 continuam sem commit.
+- **Enquanto T1 não entra:** a entrada falha para **todo** cliente com destino sem os 4 PIRS. Uma saída barata é tirar a
+  entrada do catálogo do app ou marcá-la como indisponível. Isso é decisão do dono.
+
 ## Critérios para fechar
 - [ ] Definitive 1.5.1 instala num destino vazio, com os 4 PIRS em `Content/0000000000000000/545408A7/00000002/`
 - [ ] Teste automatizado do formato "XEX na raiz + `Content/` ao lado"

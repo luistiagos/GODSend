@@ -505,7 +505,7 @@ export default function HomePage({
 
   // ── Render Simple Mode (Friendly Dashboard) ──────────────────────────────
   const isXboxConnected = ftpStatus === "connected";
-  const unlockModeLabel = selectedUnlockMode ? "Xbox Desbloqueado RGH" : "Xbox Bloqueado ou LT";
+  const unlockModeLabel = selectedUnlockMode ? "Xbox Desbloqueado RGH" : "Xbox Bloqueado ou Desbloqueio LT";
 
   return (
     <div className="flex h-screen flex-col gap-5 overflow-y-auto px-4 py-5">
@@ -1058,7 +1058,7 @@ export default function HomePage({
                       }`}
                     onClick={() => setSelectedUnlockMode(false)}
                   >
-                    Xbox Bloqueado ou LT
+                    Xbox Bloqueado ou Desbloqueio LT
                   </button>
                   <button
                     type="button"
