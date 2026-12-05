@@ -97,6 +97,27 @@ Teste que prova: `tests/unit/windowTray.test.cjs` — `minimize` não chama `hid
   vez, clicar no balão ou no ícone reabre; segundo X sem balão; "Sair" no menu fecha o processo. Não testado ainda com o
   app empacotado (o balão depende do Windows / Assistente de foco).
 
+## Reteste no app real — 2026-12-05 (modo dev, 2.12.143, Windows 11 10.0.26300)
+
+Como foi feito: `npm run tsc` e `env -u ELECTRON_RUN_AS_NODE NODE_ENV=development npx electron --inspect=9239 .`.
+Os passos foram disparados pelo inspetor do processo principal (`w.minimize()`, `w.close()`, `tray.emit(...)`) e o estado
+da janela foi lido pela API do Windows (`IsWindowVisible`, `IsIconic`, `WS_EX_TOOLWINDOW` no HWND), não pelo Electron:
+o `isVisible()` do Electron dá `false` numa janela só minimizada, então não serve para provar que ela está na barra.
+
+| passo | resultado |
+|---|---|
+| minimizar | `IsWindowVisible=True IsIconic=True`: minimizada **na barra de tarefas** (antes sumia) ✅ |
+| X (1ª vez) | `IsWindowVisible=False`, processo vivo; log `APP_LIFECYCLE window hidden to tray (close) notified=false` ✅ |
+| balão | o ícone da bandeja existe (`Tray`, `getBounds` 32×48 na barra); balão de teste disparado pelo mesmo `showTrayBalloon` gerou `balloon-show` e, ~6 s depois, `balloon-closed` ✅ no Windows. **Não visto a olho**: um recorte do canto inferior direito não o mostrou (havia um navegador em tela cheia à frente, e o Windows segura notificações sobre app em tela cheia). Conferir com uma pessoa olhando a tela. |
+| clique no balão | `balloon-click` → janela volta (`IsWindowVisible=True`) ✅ |
+| X (2ª vez) | some de novo, log `notified=true`, nenhum `balloon-show` ✅ |
+| duplo clique no ícone | janela volta ✅ |
+| minimizar + "Abrir" | `IsIconic=True` → depois `IsIconic=False`, visível: restaurada ✅ (chamada a mesma função `open` ligada ao menu; o clique no item do menu em si não foi feito) |
+| "Sair" | mesmo caminho do `onQuit` (`setIsQuitting(true)` + `app.quit()`): `electron.exe` e `godsend-backend` somem do `tasklist` ✅ |
+
+Ainda não coberto: ver o balão na tela, clicar de verdade no menu da bandeja, app empacotado (portable) e Windows 10
+(o cliente do #517 usa o 19045).
+
 ## Passagem para a próxima sessão (2026-12-05)
 
 Feito e commitado: `03e7f18` (2.12.143), sem push. Nada pendente na árvore deste bug.
