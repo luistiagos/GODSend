@@ -12,6 +12,7 @@ const ERRNO_PREFIX_PATTERN = /^(E[A-Z0-9_]+|UNKNOWN)\s*:/i;
 const SIMPLE_LIST_PASSTHROUGH_PREFIXES = [
   "O Windows ainda está reconhecendo seu pendrive ou HD",
   "Seu pendrive ou HD está conectado, mas o computador está demorando",
+  "O Windows não respondeu à busca por pendrives e HDs",
   "O Windows PowerShell não foi encontrado neste computador",
 ];
 

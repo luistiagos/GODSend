@@ -637,7 +637,11 @@ export async function enumerateSafeWindowsUsbDevices(
       const removable = await parseNativeOutput(
         await runPowerShell(
           ENUMERATE_REMOVABLE_SCRIPT,
-          enumerationTimeout(REMOVABLE_RECOVERY_TIMEOUT_MS),
+          // With no success yet there is nothing to adapt from, and a machine that is always past
+          // the base would never get a first measurement: give this attempt the ceiling.
+          recentPowerShellDurationsMs.size === 0
+            ? ENUMERATION_TIMEOUT_CEILING_MS
+            : enumerationTimeout(REMOVABLE_RECOVERY_TIMEOUT_MS),
           "enumeracao nativa, nova tentativa",
         ),
       );
@@ -699,6 +703,10 @@ export async function enumerateSafeWindowsUsbDevices(
     if (isUsbEnumerationTimeout(error)) {
       const recovered = await recoverNativeListing("enumeracao fisica excedeu o tempo");
       if (recovered) return recovered;
+      // No drive letter is known here, so nothing can be said about the device itself.
+      error.message =
+        "O Windows não respondeu à busca por pendrives e HDs. " +
+        "Retire o pendrive ou HD do computador e clique em “Atualizar”.";
     }
     throw error;
   }

@@ -202,6 +202,9 @@ test("formatBadAvatarListErrorForUser preserva mensagens simples e oculta erros 
   const slowMsg = "O Windows ainda está reconhecendo seu pendrive ou HD. Aguarde alguns instantes e clique no botão 'Atualizar'.";
   assert.equal(formatBadAvatarListErrorForUser(new Error(slowMsg)), slowMsg);
 
+  const noAnswer = "O Windows não respondeu à busca por pendrives e HDs. Clique em “Atualizar”.";
+  assert.equal(formatBadAvatarListErrorForUser(new Error(noAnswer)), noAnswer);
+
   const psErr = formatBadAvatarListErrorForUser(new Error("Get-Disk : Invalid class Win32_DiskDrive"));
   assert.match(psErr, /Atualizar/i);
   assert.ok(!psErr.includes("Get-Disk"));

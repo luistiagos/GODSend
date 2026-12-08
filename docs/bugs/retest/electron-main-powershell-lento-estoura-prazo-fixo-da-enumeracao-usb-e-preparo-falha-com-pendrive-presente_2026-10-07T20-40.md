@@ -2,6 +2,8 @@
 
 ## Status
 
+- **Em `retest/` desde 2026-12-08:** reabertura do #541 corrigida na 2.12.144, commit local, **ainda não publicada**. Ver "Correção aplicada (2.12.144)" no fim.
+- **REABERTO em 2026-12-07** (chamado #541, 2.12.143): a mesma mensagem, com o pendrive presente em `D:`, e **nenhum** PowerShell termina no prazo — como o prazo só cresce depois de um sucesso, nessa máquina ele nunca cresce. Ver "Reaberto 2026-12-07" no fim.
 - Movido de `open/` para `retest/` em 2026-10-12 a pedido do dono, depois da execucao 20261010-2242 do pipeline (planning: correcao ja em `origin/main`, sem codigo a mudar).
 - **Corrigido em:** 2026-10-07 (2.12.108); **publicado** na 2.12.109 (x64 e ia32, `version.json` de 2026-10-08).
 - **Commits:** `1ea25b6` fix(usb) (prazo da enumeracao acompanha PC lento).
@@ -14,7 +16,7 @@
 - **Classe:** falha funcional (o preparo não anda) + mensagem que culpa o dispositivo errado
 - **Severidade:** **P1 — Alto**: o preparo é a porta de entrada do produto e falha com o pendrive presente; reproduzido em 4 máquinas distintas em 2 dias, 2 delas já na 2.12.107
 - **Versões:** visto na **2.12.107** (já com a correção da varredura síncrona, `9258bfe`/`426d4ff`/`91d20dc`) e na 2.12.106/2.12.97
-- **Reincidência:** mesma **mensagem** de [`electron-main-varredura-sincrona-...`](electron-main-varredura-sincrona-de-jogos-instalados-congela-a-janela-e-gera-falso-timeout-de-usb_2026-10-05T17-25.md) e de [`closed/enumeracao-usb-timeout-...`](../closed/enumeracao-usb-timeout-e-dispositivo-mudou-desde-a-selecao_2026-09-08T00-00.md); **causa diferente** — aqui o loop de eventos NÃO está bloqueado, o PowerShell é que é lento de verdade
+- **Reincidência:** mesma **mensagem** de [`electron-main-varredura-sincrona-...`](../retest/electron-main-varredura-sincrona-de-jogos-instalados-congela-a-janela-e-gera-falso-timeout-de-usb_2026-10-05T17-25.md) e de [`closed/enumeracao-usb-timeout-...`](../closed/enumeracao-usb-timeout-e-dispositivo-mudou-desde-a-selecao_2026-09-08T00-00.md); **causa diferente** — aqui o loop de eventos NÃO está bloqueado, o PowerShell é que é lento de verdade
 
 ## Sintoma
 
@@ -98,7 +100,7 @@ maior pedaço — **não medido lá**.
 - Barra em ~12% na foto: coerente com falha depois da formatação (`formatVolumeFat32` limita o
   progresso a 12%, segue `waitForFormattedDevice`), mas não dá para afirmar só pela foto. O log não
   diz: o preparo não loga nem reporta a falha — é o bug aberto
-  [`electron-main-falha-no-preparo-do-pendrive-nao-chega-a-telemetria_2026-10-04T23-28.md`](electron-main-falha-no-preparo-do-pendrive-nao-chega-a-telemetria_2026-10-04T23-28.md).
+  [`electron-main-falha-no-preparo-do-pendrive-nao-chega-a-telemetria_2026-10-04T23-28.md`](../retest/electron-main-falha-no-preparo-do-pendrive-nao-chega-a-telemetria_2026-10-04T23-28.md).
 - Durante o preparo a tela continua pedindo a lista (polling) e o contador de jogos também: em
   máquina lenta, mais `powershell.exe` concorrentes deixam cada um mais lento. No `9529` há linhas
   `enumeracao nativa falhou` e `enumeracao fisica falhou` intercaladas de duas enumerações ao mesmo
@@ -262,7 +264,7 @@ T1–T4 implementadas como planejado, sem desvio. Símbolos novos/alterados:
 - Confirmação em campo: próximo report de máquina lenta deve trazer as linhas
   `powershell (...) respondeu em N ms` e nenhum preparo falhando com a letra presente.
 - T5 continua dependente de
-  [`electron-main-falha-no-preparo-do-pendrive-nao-chega-a-telemetria_2026-10-04T23-28.md`](electron-main-falha-no-preparo-do-pendrive-nao-chega-a-telemetria_2026-10-04T23-28.md).
+  [`electron-main-falha-no-preparo-do-pendrive-nao-chega-a-telemetria_2026-10-04T23-28.md`](../retest/electron-main-falha-no-preparo-do-pendrive-nao-chega-a-telemetria_2026-10-04T23-28.md).
 
 ### Prova com pendrive real (2026-10-07, mesma sessão)
 
@@ -370,7 +372,7 @@ A causa raiz e a correção estão nas seções acima e conferem com o código a
 
 - **Ainda há código a fazer neste bug:** não. T1–T4 aplicadas e provadas (unitário com controle
   positivo, mutações, pendrive real, preparo ponta a ponta com PowerShell atrasado 6 s). T5 é do bug
-  [`electron-main-falha-no-preparo-do-pendrive-nao-chega-a-telemetria_2026-10-04T23-28`](electron-main-falha-no-preparo-do-pendrive-nao-chega-a-telemetria_2026-10-04T23-28.md).
+  [`electron-main-falha-no-preparo-do-pendrive-nao-chega-a-telemetria_2026-10-04T23-28`](../retest/electron-main-falha-no-preparo-do-pendrive-nao-chega-a-telemetria_2026-10-04T23-28.md).
 - **Mandar para dev/teste (`corrigir`) só para mover o doc:** o dev não teria diff, e a T2 pela UI
   exige preparar um pendrive (disco real proibido no pipeline); o máximo sem disco já está feito
   (`powershellSlowMachine.test.cjs`).
@@ -409,6 +411,115 @@ Nenhuma tarefa de código. Ações (sem código):
 
 ### Achado lateral
 
-- [`electron-main-preparo-em-pc-lento-para-a-copia-a-cada-revalidacao-usb-e-a-fisica-de-hd-entra-em-toda-revalidacao_2026-10-10T23-00`](electron-main-preparo-em-pc-lento-para-a-copia-a-cada-revalidacao-usb-e-a-fisica-de-hd-entra-em-toda-revalidacao_2026-10-10T23-00.md)
+- [`electron-main-preparo-em-pc-lento-para-a-copia-a-cada-revalidacao-usb-e-a-fisica-de-hd-entra-em-toda-revalidacao_2026-10-10T23-00`](../retest/electron-main-preparo-em-pc-lento-para-a-copia-a-cada-revalidacao-usb-e-a-fisica-de-hd-entra-em-toda-revalidacao_2026-10-10T23-00.md)
   — a "observação fora do escopo" acima (preparo de 805 s), agravada por `0a719db`: com um D:
   interno, cada revalidação do preparo roda também a enumeração física. P3, perf.
+
+## Reaberto 2026-12-07 — chamado #541: partida a frio, o prazo adaptativo nunca liga
+
+Origem: triagem do chamado #541 (sessão `118232245641292@lid`, Xbox 360 RGH, Windows 10 `10.0.19044`, x64).
+Versão do cliente: **2.12.143** (`latest=2.12.143, updateAvailable=false` no log), que contém o fix `1ea25b6`.
+
+### Sintoma, como o cliente viveu (horários UTC)
+
+- [224150] 12-06 19:01: print da tela "Prepare seu pendrive ou HD" com *"O Windows ainda está reconhecendo..."* e o
+  botão **Preparar pendrive/HD** desativado.
+- [224158] 19:06: o pendrive (32 GB) aparece no Windows como `D`.
+- [224244]/[224246] 19:37: versão 2.12.143 confirmada na tela.
+- [225865] 12-07 14:30 e [225897] 14:45: *"Continua o mesmo problema"*, *"ele reconhece no computador mas no programa
+  de vocês não"*.
+
+### Evidência (telemetria `xbox-360-companion/electron-main`)
+
+Erros `15843`, `15929`, `15958`, `15959` (mesmo host, três redes diferentes). A ligação com o cliente do chamado:
+a pasta `Downloads\Application\godsend-data` do `15843` é a que aparece no print [224233], e os horários batem com os
+prints [224150] e [225865].
+
+`python telemetria.py logs <id>` + `grep -ac 'respondeu em\|encontrou'` / `grep -ac 'excedeu o prazo'`:
+
+| erro | enumerações com sucesso | estouros de prazo |
+|---|---|---|
+| `15843` | 0 | 3 |
+| `15929` | 0 | 3 |
+| `15958` | 0 | 3 |
+| `15959` | 0 | 405 |
+
+Cada rodada: nativa 5 s → nova tentativa 12 s → física 12 s → `falha ao listar unidades`.
+
+Mesma sequência de três estouros, também na 2.12.143, em outras duas máquinas: `15932` e `15937`.
+(`15947` é diferente: a nativa responde em ~2,5 s e só a física estoura.)
+
+### Por que o fix de 2.12.108 não alcança
+
+Símbolos abertos em 2026-12-07:
+
+- `infrastructure/windowsUsbDeviceService.ts::runPowerShell` só grava duração em execução **bem-sucedida**;
+  `enumerationTimeoutFor` é `max(base, 3 × mais lenta recente)`. Sem nenhum sucesso, os prazos ficam em 5/12/12 s e o
+  teto de 30 s nunca é tentado.
+- `...::enumerateSafeWindowsUsbDevices` só dá o teto direto quando `onlyPhysicalCanList`, o que exige a nativa ter
+  respondido. `explainSlowEnumeration` (mensagem honesta) só entra nesse ramo e na revalidação do preparo; na
+  **listagem** sai a mensagem que manda trocar de porta.
+- `services/badAvatarUsbService.ts::listWindowsUsbDrivesOnVolumeChange` não tem `usbListLastGood` para devolver
+  (nunca houve sucesso) e relança o erro. A tela fica sem dispositivo e o preparo nem começa.
+
+### Hipóteses — nenhuma verificada
+
+- Quanto o `powershell.exe` leva nesse notebook: não se sabe. Pode passar de 12 s por pouco ou travar (antivírus,
+  política, perfil do Windows). O log só diz que não terminou no prazo. Medir antes de escolher a correção.
+- Se só for lento: partida a frio com o teto (30 s) depois do primeiro estouro resolveria.
+- Se travar: nenhum prazo resolve; a listagem precisaria de um caminho sem PowerShell (o próprio
+  `readMountedVolumes` já enxerga as letras por `fs.stat`, mas não sabe dizer se o disco é USB — não é substituto
+  direto da checagem de segurança).
+
+- **Uma unidade travando o script** (o próprio pendrive, leitor de cartão, unidade de rede mapeada):
+  `ENUMERATE_REMOVABLE_SCRIPT` consulta `IsReady` de toda unidade. O Explorer mostrar `D:` não descarta isso.
+
+### Hipóteses descartadas
+
+- **App desatualizado:** 2.12.143, `updateAvailable=false`.
+- **PowerShell ausente ou fora do PATH:** o log traz `powershellNoDisco=true pathTemWindowsPowerShell=true`.
+- **Loop de eventos bloqueado** (bug de 10-05): no `15958`, linhas `BACKEND_OUT` continuam entrando entre os estouros.
+
+### Passagem para a sessão de correção (2026-12-07)
+
+Estado: análise feita, **nenhum código alterado**, nada commitado. Este doc saiu de `retest/` com `mv` (sem `git mv`):
+no commit entram o caminho antigo (apagado) e o novo. Não usar `git add` amplo neste repo.
+
+- [x] **T1 — partida a frio ganha o teto.** `infrastructure/windowsUsbDeviceService.ts::enumerateSafeWindowsUsbDevices`,
+  função interna `recoverNativeListing`: quando não há nenhuma medida de sucesso (`recentPowerShellDurationsMs` vazio),
+  a nova tentativa usa `ENUMERATION_TIMEOUT_CEILING_MS` (30 s) em vez de `enumerationTimeout(REMOVABLE_RECOVERY_TIMEOUT_MS)`.
+  A primeira tentativa continua em 5 s. Custo aceito se o script travar: a falha passa de ~30 s para ~48 s, também na
+  revalidação do preparo (`readSingleUsbTarget`).
+  **Prova:** teste novo em `tests/unit/`, no padrão de `usbFixedOnlyPhysicalDeadline.test.cjs` (`freshUsbDevices`, porque
+  as medidas são estado do módulo; `fakePowerShell`): nativa responde em 13 s e física nunca → hoje rejeita, depois
+  lista. Controle: nativa que nunca responde continua rejeitando com `code=USB_ENUMERATION_TIMEOUT`.
+- [x] **T2 — a listagem para de mandar trocar de porta quando tudo estoura.** Mesmo símbolo, no `throw error` final
+  (ramo da física). Sem raiz conhecida, `explainSlowEnumeration` não serve: precisa de texto próprio, que diga que o
+  Windows não respondeu, **sem afirmar que o pendrive está bom**, e sugira retirar o pendrive e clicar em Atualizar.
+  O texto novo precisa entrar em `infrastructure/badAvatarPrepareError.ts::SIMPLE_LIST_PASSTHROUGH_PREFIXES`; se contiver
+  "Atualizar", a caixa em `renderer/components/BadAvatarUsbPage.tsx` segue âmbar (`/reconhecendo|atualizar/i`).
+  **Prova:** o controle da T1 confere o texto; caso em `tests/unit/badAvatarPrepareError.test.cjs` para o prefixo.
+- [x] **T3 — fechar a versão.** `npm --prefix src/electron-app run test:safety`; bump nos 4 lugares + `CHANGELOG.md`.
+  Publicar só com OK do dono.
+- [ ] **Campo, sem código:** com este cliente, (a) tirar o pendrive e clicar em Atualizar: se a mensagem sumir e aparecer
+  "Conecte um pendrive ou HD USB", a unidade é que trava o script, e a T1 não resolve o caso dele; (b) quanto o
+  PowerShell leva para abrir. Se for travamento, abrir análise de um caminho de listagem sem PowerShell.
+
+### Correção aplicada (2.12.144, 2026-12-08)
+
+- T1: `recoverNativeListing` dá `ENUMERATION_TIMEOUT_CEILING_MS` quando `recentPowerShellDurationsMs.size === 0`.
+- T2: no `throw` final do ramo da física, o timeout sai como *"O Windows não respondeu à busca por pendrives e HDs.
+  Retire o pendrive ou HD do computador e clique em “Atualizar”."* (mesmo objeto de erro, então `code`/`timeoutMs`
+  ficam e `explainSlowEnumeration` segue valendo no preparo). Prefixo em `SIMPLE_LIST_PASSTHROUGH_PREFIXES`.
+- T3: versão 2.12.144 nos 4 lugares + `CHANGELOG.md`. **Não publicada** (aguarda OK do dono).
+
+Provas: `tests/unit/usbColdStartRecoveryDeadline.test.cjs` (nativa em 13 s; tudo travado) e o caso novo em
+`badAvatarPrepareError.test.cjs` falharam antes (3 falhas, rejeição em ~30 s com o texto de trocar de porta);
+`npm run test:safety` depois: 524/524. O PowerShell é simulado: **nada foi medido na máquina do cliente**.
+
+Pendente: publicar; item "Campo, sem código" acima. Se o script travar de fato, esta correção não lista o pendrive,
+só troca a mensagem.
+
+Contorno para este cliente: o envio por rede (RGH + Aurora) funcionou — [224327] e [224663], jogando Limbo.
+
+Fora desta correção (docs próprios): capa de PS4 no catálogo e o agente que insiste em "a versão nova corrige".
