@@ -2,7 +2,7 @@
 
 ## Status
 
-- **Em `retest/` desde 2026-12-08:** reabertura do #541 corrigida na 2.12.144, commit local, **ainda não publicada**. Ver "Correção aplicada (2.12.144)" no fim.
+- **Em `retest/` desde 2026-12-08:** reabertura do #541 corrigida na 2.12.144, **publicada em 2026-12-08** (commit `0a985ac`; `version.json`, tamanhos e sha256 conferidos, x64 e ia32). Falta o reteste de campo. Ver "Correção aplicada (2.12.144)" no fim.
 - **REABERTO em 2026-12-07** (chamado #541, 2.12.143): a mesma mensagem, com o pendrive presente em `D:`, e **nenhum** PowerShell termina no prazo — como o prazo só cresce depois de um sucesso, nessa máquina ele nunca cresce. Ver "Reaberto 2026-12-07" no fim.
 - Movido de `open/` para `retest/` em 2026-10-12 a pedido do dono, depois da execucao 20261010-2242 do pipeline (planning: correcao ja em `origin/main`, sem codigo a mudar).
 - **Corrigido em:** 2026-10-07 (2.12.108); **publicado** na 2.12.109 (x64 e ia32, `version.json` de 2026-10-08).
@@ -511,13 +511,13 @@ no commit entram o caminho antigo (apagado) e o novo. Não usar `git add` amplo 
 - T2: no `throw` final do ramo da física, o timeout sai como *"O Windows não respondeu à busca por pendrives e HDs.
   Retire o pendrive ou HD do computador e clique em “Atualizar”."* (mesmo objeto de erro, então `code`/`timeoutMs`
   ficam e `explainSlowEnumeration` segue valendo no preparo). Prefixo em `SIMPLE_LIST_PASSTHROUGH_PREFIXES`.
-- T3: versão 2.12.144 nos 4 lugares + `CHANGELOG.md`. **Não publicada** (aguarda OK do dono).
+- T3: versão 2.12.144 nos 4 lugares + `CHANGELOG.md`. **Publicada** em 2026-12-08 com OK do dono.
 
 Provas: `tests/unit/usbColdStartRecoveryDeadline.test.cjs` (nativa em 13 s; tudo travado) e o caso novo em
 `badAvatarPrepareError.test.cjs` falharam antes (3 falhas, rejeição em ~30 s com o texto de trocar de porta);
 `npm run test:safety` depois: 524/524. O PowerShell é simulado: **nada foi medido na máquina do cliente**.
 
-Pendente: publicar; item "Campo, sem código" acima. Se o script travar de fato, esta correção não lista o pendrive,
+Pendente: item "Campo, sem código" acima. Se o script travar de fato, esta correção não lista o pendrive,
 só troca a mensagem.
 
 Contorno para este cliente: o envio por rede (RGH + Aurora) funcionou — [224327] e [224663], jogando Limbo.
