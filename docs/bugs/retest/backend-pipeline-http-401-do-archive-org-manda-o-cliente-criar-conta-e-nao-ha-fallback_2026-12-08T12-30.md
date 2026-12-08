@@ -1,5 +1,6 @@
 # Bug: HTTP 401 do archive.org vira "crie uma conta" na tela do app, e o jogo fica sem nenhuma fonte
 
+- **Status:** em `retest/` desde 2026-12-08. Corrigido na 2.12.145 (commit `7840c4a`) e **publicada em 2026-12-08** (HF + R2 + `version.json` conferidos, x64 e ia32: tamanhos e sha256 iguais aos locais). **Falta o reteste de campo**: o PC do cliente do #541 ainda não rodou a 2.12.145 e a causa do 401 nele segue não provada; se voltar, o erro de telemetria traz `IAAuthDiagnostic()` (cookie do usuário, sessão no jar, estado do login compartilhado) e mostra qual caminho falhou. O bug do agente (prompt) é outro doc, no `digitalstoregamesproject`, e **não** está corrigido.
 - **Detectado em:** 2026-12-08 11:30 (UTC-3), chamado #541, sessão `118232245641292@lid`
 - **Origem:** conversa de suporte + telemetria 16080 (com os 4 logs de provedor) + leitura de `user_error.go`, `fallback.go`, `ia_auth.go`, `ia.go`
 - **Classe:** falha funcional (jogo sem fonte) + mensagem errada ao usuário
@@ -76,7 +77,7 @@ mandou o cliente criar conta no archive.org com um Google Docs.
 Para decidir: pedir o log do app com as linhas `Internet Archive:` (`automatic shared-account login failed`, `session
 refresh failed`, `Cookie header set`) ou esperar a próxima ocorrência, que agora traz o diagnóstico (abaixo).
 
-## Auto-cura do 401 (feito em 2026-12-08, sem commit)
+## Auto-cura do 401 (feito em 2026-12-08, commit `7840c4a`)
 
 `src/server/app/ia_auth.go` (+ campos em `app.go`, `ApplyArchiveOrgHeaders` em `config.go`):
 
@@ -97,7 +98,7 @@ apagado): cookie pessoal inválido → `401` no `Sonic Adventure 2` → Refresh 
 
 Limite conhecido: não há `-race` nesta máquina (sem compilador C); a concorrência foi coberta pelo teste paralelo.
 
-## Diagnóstico no erro 401 (feito em 2026-12-08, sem commit)
+## Diagnóstico no erro 401 (feito em 2026-12-08, commit `7840c4a`)
 
 - `ia_auth.go`: `App.IAAuthDiagnostic()` (sem segredo: cookie/authorization do usuário sim/não, sessão no jar sim/não, estado e
   último erro do login compartilhado; usa `TryLock` para não travar o relato). `ia.go`: `iaHTTPError` anexa o diagnóstico
@@ -107,9 +108,9 @@ Limite conhecido: não há `-race` nesta máquina (sem compilador C); a concorr�
 
 1. **Provar a causa no PC do cliente:** pedir o log local (linhas `Internet Archive:`) ou ler o diagnóstico na próxima
    telemetria 401. Teste: o download do Sonic Adventure 2 conclui nesse PC.
-2. ~~Tornar o 401 auto-curável~~ **feito em 2026-12-08, sem commit** (ver "Auto-cura do 401" abaixo). Falta só confirmar no PC
+2. ~~Tornar o 401 auto-curável~~ **feito em 2026-12-08, commit `7840c4a`** (ver "Auto-cura do 401" abaixo). Falta só confirmar no PC
    do cliente do #541 depois de publicar.
 3. **Cobertura do catálogo `digital`:** listar quantos títulos dependem só do `ia` (HF não serve `digital`) e podem falhar
    do mesmo jeito.
 4. **Agente:** ver o doc irmão no `digitalstoregamesproject` (moratória de prompts: caso de eval e aprovação do dono).
-5. Antes de commitar: bump de versão nos 4 lugares, `CHANGELOG.md` em `[Unreleased]` e doc-sync (não feitos).
+5. ~~Bump, `CHANGELOG.md` e doc-sync~~ feitos na 2.12.145 (commit `7840c4a`); publicada em 2026-12-08.
