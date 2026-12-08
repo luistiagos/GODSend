@@ -105,6 +105,21 @@ test("errno e extensao so casam como palavra inteira: 'veio', 'cheio' e 'prepara
   assert.match(formatErrorForUser("download stall detected", { area: "queue" }), /download pela internet/);
 });
 
+test("401/403 do archive.org nunca manda o cliente criar conta ou entrar em Configuracoes (chamado #541)", () => {
+  // O app loga sozinho com a conta compartilhada; pedir conta ao cliente nao procede.
+  const raws = [
+    "HTTP 401 from archive.org: acesso recusado mesmo com a sessao da conta compartilhada (item restrito ou sessao nao autenticada) [cookie_do_usuario=nao]",
+    "Download falhou em todas as fontes para Sonic Adventure 2 (digital): ia: Download failed: HTTP 403",
+    "login required",
+  ];
+  for (const raw of raws) {
+    const msg = formatErrorForUser(raw, { area: "queue" });
+    assert.match(msg, /N[ãa]o precisa criar conta/, msg);
+    assert.doesNotMatch(msg, /Entre com sua conta|conta gratuita|Internet Archive|Configura[çc][õo]es/i, msg);
+    assert.equal(hasTechnicalErrorLeak(msg), false, msg);
+  }
+});
+
 test("preserva mensagens amigaveis em portugues sem texto tecnico", () => {
   const friendly = "Este pendrive não tem espaço livre suficiente. Apague alguns jogos ou use um pendrive maior.";
   assert.equal(formatErrorForUser(friendly, { area: "queue" }), friendly);

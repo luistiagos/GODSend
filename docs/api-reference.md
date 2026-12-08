@@ -77,8 +77,8 @@ The backend creates these under its working directory (or `GODSEND_HOME` if set)
 | `GODSEND_HOME` | binary directory | Root path for Transfer/Ready/Temp/cache |
 | `GODSEND_TORRENT_TEMP` | roomiest fixed NTFS/exFAT drive (Windows), else `$GODSEND_HOME/Temp/torrent-dl` | aria2c Minerva torrent download staging (`.torrent` scratch + `gd-dl-*` folders) |
 | `GODSEND_TRANSFER` | `$GODSEND_HOME/Transfer` | Override Transfer folder path independently |
-| `GODSEND_IA_COOKIE` | — | `logged-in-user=…; logged-in-sig=…` session cookie for IA auth |
-| `GODSEND_IA_AUTHORIZATION` | — | Bearer token as an alternative to cookie auth |
+| `GODSEND_IA_COOKIE` | — | `logged-in-user=…; logged-in-sig=…` session cookie for IA auth. Optional: without it the backend logs in by itself with the shared account. If archive.org answers 401/403 to it, it is dropped for that run and the shared account is used (the saved value is not erased) |
+| `GODSEND_IA_AUTHORIZATION` | — | Bearer token as an alternative to cookie auth. Same fallback to the shared account on 401/403 |
 | `GODSEND_IA_MAX_CONNECTIONS` | `16` | Max concurrent HTTP range requests per large IA / EdgeEmu download (1–32). Optional. |
 | `GODSEND_IA_CONCURRENCY` | — | Legacy alias for `GODSEND_IA_MAX_CONNECTIONS` (same clamp 1–32). |
 | `GODSEND_PORT` | `8080` | Backend listen port |

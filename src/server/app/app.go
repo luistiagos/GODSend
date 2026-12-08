@@ -57,6 +57,14 @@ type App struct {
 	iaAutoLoginMu          sync.Mutex
 	iaAutoLoginLastAttempt time.Time
 	iaAutoLoginLastErr     error
+	// iaLoginGen counts shared-account login rounds, so callers that queued behind
+	// the mutex can tell that someone else already tried while they waited.
+	iaLoginGen atomic.Uint64
+	// iaUserCredsRejected: the user's own cookie/Authorization (Settings) drew a
+	// 401/403, so the shared account is used instead for the rest of the run.
+	iaUserCredsRejected atomic.Bool
+	// loginSharedFn replaces the real archive.org login in tests.
+	loginSharedFn func() error
 
 	// ── Shared buffers ────────────────────────────────────────────────
 	CopyBuffer []byte

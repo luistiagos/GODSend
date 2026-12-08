@@ -718,7 +718,7 @@ func (a *App) ApplyArchiveOrgHeaders(req *http.Request) {
 		return
 	}
 	_ = a.EnsureIAAuthSession()
-	if a.IAAuthorizationHeader != "" {
+	if a.hasUserAuthorization() {
 		req.Header.Set("Authorization", a.IAAuthorizationHeader)
 	}
 	if req.Header.Get("Accept") == "" {

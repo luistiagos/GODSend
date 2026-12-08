@@ -21,6 +21,12 @@ func TestFormatErrorForUserTranslatesTechnicalErrors(t *testing.T) {
 			forbidden: []string{"dial tcp", "https://", "Download failed"},
 		},
 		{
+			name:      "archive.org 401 never asks the customer for an account",
+			raw:       "HTTP 401 from archive.org: acesso recusado mesmo com a sessao da conta compartilhada (item restrito ou sessao nao autenticada)",
+			wantMatch: "Não precisa criar conta",
+			forbidden: []string{"conta gratuita", "Internet Archive", "archive.org", "Configurações", "HTTP 401"},
+		},
+		{
 			name:      "ftp connect error",
 			raw:       "FTP connect: dial tcp 192.168.1.50:21: i/o timeout",
 			wantMatch: "Aurora",

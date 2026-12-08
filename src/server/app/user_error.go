@@ -106,7 +106,9 @@ func FormatErrorForUser(raw string) string {
 		return "Este jogo não tem fontes disponíveis no servidor Minerva no momento (sem seeders ativos). Tente escolher outra versão do jogo na lista ou tente novamente mais tarde."
 	}
 	if strings.Contains(lower, "401") || strings.Contains(lower, "403") || strings.Contains(lower, "unauthorized") {
-		return "O site onde o jogo está hospedado pediu login ou bloqueou o download agora. Entre com sua conta gratuita do Internet Archive em “Configurações” e tente novamente."
+		// O app loga sozinho com a conta compartilhada do Internet Archive: o cliente
+		// nunca deve ser mandado criar conta (decisao do dono, chamado #541).
+		return "O servidor onde este jogo está hospedado recusou o download agora. Não precisa criar conta nem fazer login. Tente novamente em alguns minutos ou escolha outra versão do jogo na lista."
 	}
 	if strings.Contains(lower, "download failed") ||
 		strings.Contains(lower, "download:") ||

@@ -278,7 +278,7 @@ export function formatErrorForUser(error: unknown, ctx: UserErrorContext = {}): 
     return "Este jogo não está disponível para download neste catálogo no momento. Tente outra versão do jogo na lista ou tente novamente mais tarde.";
   }
   if (/HTTP 401|HTTP 403|iaCookie|login required|authorization/i.test(raw)) {
-    return "O servidor de download pediu login ou bloqueou o acesso agora. Entre com sua conta gratuita do Internet Archive em “Configurações” e tente novamente.";
+    return "O servidor onde este jogo está hospedado recusou o download agora. Não precisa criar conta nem fazer login. Tente novamente em alguns minutos ou escolha outra versão do jogo na lista.";
   }
   if (/Download failed|no such host|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNRESET|muito lento|estagnado|\bstall|HTTP 5\d\d|HTTP 4\d\d/i.test(raw)) {
     if (area === "browse") {

@@ -52,8 +52,8 @@ The backend reads all its settings from environment variables — no config file
 | `GODSEND_TORRENT_TEMP` | No | aria2c Minerva torrent staging. When unset, Windows auto-selects the roomiest fixed NTFS/exFAT drive (`<drive>\godsend-temp\torrent-dl`); otherwise falls back to `$GODSEND_HOME/Temp/torrent-dl`. |
 | `GODSEND_TRANSFER` | No | Override the Transfer folder independently (defaults to `$GODSEND_HOME/Transfer`). |
 | `GODSEND_PORT` | No | HTTP listen port (default `8080`). |
-| `GODSEND_IA_COOKIE` | For IA | `logged-in-user=…; logged-in-sig=…` session cookie from archive.org. |
-| `GODSEND_IA_AUTHORIZATION` | For IA | Bearer token (alternative to cookie). |
+| `GODSEND_IA_COOKIE` | Optional | `logged-in-user=…; logged-in-sig=…` session cookie from archive.org. Without it the backend logs in with the shared account; a cookie that draws 401/403 is dropped for that run and the shared account takes over. |
+| `GODSEND_IA_AUTHORIZATION` | Optional | Bearer token (alternative to cookie), with the same fallback on 401/403. |
 | `GODSEND_IA_MAX_CONNECTIONS` | No | Max concurrent HTTP range requests per large download (default `16`, max `32`). Optional. Legacy: `GODSEND_IA_CONCURRENCY` is accepted as an alias. |
 | `GODSEND_FTP_USER` | For FTP | FTP username for the Xbox (default `xboxftp`). |
 | `GODSEND_FTP_PASS` | For FTP | FTP password for the Xbox (default `xboxftp`). |

@@ -212,10 +212,13 @@ func ensureDownloadSpace(dest string, totalSize int64) error {
 }
 
 // iaHTTPError turns an HTTP status into an actionable message.
-// 401/403 on archive.org almost always mean the item is restricted to logged-in accounts.
-func iaHTTPError(status int, urlStr string) error {
+// 401/403 on archive.org means the shared-account session (EnsureIAAuthSession /
+// RefreshIAAuthSession) was refused for this item. The message is for logs and
+// telemetry only: the customer is never told to create or use an account.
+// authDiag (App.IAAuthDiagnostic) goes into the error so telemetry shows the login state.
+func iaHTTPError(status int, urlStr, authDiag string) error {
 	if (status == 401 || status == 403) && isIAURL(urlStr) {
-		return fmt.Errorf("HTTP %d — este item do Internet Archive exige conta logada. Em Configurações → Conta do Internet Archive, entre com seu login do archive.org e tente novamente", status)
+		return fmt.Errorf("HTTP %d from archive.org: acesso recusado mesmo com a sessao da conta compartilhada (item restrito ou sessao nao autenticada) [%s]", status, authDiag)
 	}
 	return fmt.Errorf("HTTP %d from %s", status, urlStr)
 }
@@ -1087,7 +1090,7 @@ func (s *Service) fetchDynamicSegment(
 					return fmt.Errorf("HTTP %d on resolved node; refreshing URL", status), 500 * time.Millisecond, nil
 				}
 			}
-			return nil, 0, iaHTTPError(status, originalURL)
+			return nil, 0, iaHTTPError(status, originalURL, s.App.IAAuthDiagnostic())
 		}
 		if status == http.StatusNotFound || status == http.StatusGone {
 			if targetURL != originalURL {
@@ -1097,7 +1100,7 @@ func (s *Service) fetchDynamicSegment(
 					return fmt.Errorf("HTTP %d on resolved node; falling back to original URL", status), 0, nil
 				}
 			}
-			return nil, 0, iaHTTPError(status, originalURL)
+			return nil, 0, iaHTTPError(status, originalURL, "")
 		}
 
 		// Rate limit / overload (429 / 503): learn host connection cap + honor Retry-After.
@@ -1357,7 +1360,7 @@ func (s *Service) iaDownloadSingleAttempt(urlStr, dest, name, ref string, isIA b
 		_ = s.App.RefreshIAAuthSession()
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
-		return iaHTTPError(resp.StatusCode, urlStr)
+		return iaHTTPError(resp.StatusCode, urlStr, s.App.IAAuthDiagnostic())
 	}
 	appendMode := resumeOK && resp.StatusCode == http.StatusPartialContent
 	responseValidator := resp.Header.Get("ETag")
