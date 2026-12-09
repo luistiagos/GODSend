@@ -319,7 +319,7 @@ export default function HomePage({
         onReconnect(); // update FTP status indicator globally
       } else {
         setScanState("not-found");
-        setStatusMsg(`Conectado ao Xbox 360 (${detectedIp}), mas não foi possível enviar os arquivos da loja para a Aurora. Verifique se há espaço livre no HD do console e tente novamente.`);
+        setStatusMsg(`Conectado ao Xbox 360 (${detectedIp}), mas não foi possível enviar os arquivos da loja para a Aurora: ${uploadRes.error}`);
       }
     } catch (err: any) {
       setScanState("error");
@@ -368,7 +368,7 @@ export default function HomePage({
         onReconnect();
       } else {
         setScanState("error");
-        setStatusMsg("Conectado ao Xbox 360, mas não foi possível enviar os arquivos da loja para a Aurora. Tente novamente em instantes.");
+        setStatusMsg(`Conectado ao Xbox 360, mas não foi possível enviar os arquivos da loja para a Aurora: ${uploadRes.error}`);
       }
     } catch (err: any) {
       setScanState("error");

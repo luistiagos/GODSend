@@ -988,7 +988,7 @@ function XboxDiscoveryModal({ onClose, onSuccess }: XboxDiscoveryModalProps) {
         onSuccess(detectedIp);
       } else {
         setScanState("not-found");
-        setStatusMsg(`Conectado ao IP ${detectedIp}, mas falhou ao enviar os scripts do Aurora.`);
+        setStatusMsg(`Conectado ao IP ${detectedIp}, mas os scripts da Aurora não foram enviados: ${uploadRes.error}`);
       }
     } catch (err: any) {
       setScanState("error");
@@ -1034,7 +1034,7 @@ function XboxDiscoveryModal({ onClose, onSuccess }: XboxDiscoveryModalProps) {
         onSuccess(manualIp.trim());
       } else {
         setScanState("error");
-        setStatusMsg(`Conexão estabelecida, mas falhou ao enviar os scripts do Aurora.`);
+        setStatusMsg(`Conexão estabelecida, mas os scripts da Aurora não foram enviados: ${uploadRes.error}`);
       }
     } catch (err: any) {
       setScanState("error");

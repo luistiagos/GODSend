@@ -51,3 +51,32 @@ Prioridade: P3 — 1 conversa (sem chamado), 0 reembolsos, US$ 0,88 em geraçõe
 2. `xbox:ftp-scripts`: `reportError` quando `r.ok` for falso e no `catch`, com IP mascarado.
 3. Sucesso de verdade: esperar o job de `/ftp/upload-scripts` (`GET /ftp/jobs`) até `done` ou `error` antes de dizer "Conectado com sucesso". Mostrar `j.Error` quando o job falhar. Teste Go com FTP falso que recusa `STOR`: o job termina em erro e a tela recebe o motivo.
 4. Depois disso, um envio real num RGH com a Aurora fora de `Hdd1:\Aurora` (por exemplo, rodando do pendrive) para ver se o caminho fixo `/Hdd1/Aurora/User/Scripts/Utility/GODSend` é aceito.
+
+## Análise para a correção (2026-12-09)
+
+### Símbolos abertos
+
+- `src/electron-app/ipc/xboxFtpHandlers.ts::xbox:ftp-scripts` — devolve `{ok, remotePath, error}`; `error` já passa por `formatErrorForUser(…, {area:"ftp"})`. Em `r.ok` devolve sucesso **só com o job aceito**: nunca consulta o job. Falhas vão para `appendAppEvent`, nunca para `reportError`. Em exceção: `catch` → `{ok:false, error}` (não propaga).
+- `src/electron-app/infrastructure/backendHttp.ts::backendPost` — resolve com o JSON; corpo não-JSON vira `{error: data}`; rede/timeout rejeitam. `backendGet` devolve o corpo cru (string).
+- `src/server/interfaces/http/handlers_ftp_manager.go::handleFTPUploadScripts` — 400 com `jsonError` se faltar campo; senão `{"ok":true,"id","name"}` na hora. `::handleFTPJobs` (`GET /ftp/jobs`) → `{"ok":true,"jobs":[ManagerJob…]}`.
+- `src/server/infrastructure/ftp/manager.go::doUploadScripts` — falhas (connect, leitura da pasta, `Stor`, `state.lua`) gravam `j.State="Error"` e `j.Error`, **sem log**; sucesso `j.State="Ready"`. JSON do job: `id`, `state`, `error`.
+- `src/electron-app/ipc/toolsHandlers.ts::xbox:move-game` — já tem o padrão de polling em `/ftp/jobs` (achar por `id`, `Ready`/`Error`).
+- `src/electron-app/infrastructure/telemetry.ts::reportError(component, file, method, message, pageUrl, extraLogs, terminal)` — nunca lança; dedup por `component|message` (por isso o IP fica fora da mensagem).
+- Chamadores de `ftpAuroraScripts`: `BrowsePage.tsx::XboxDiscoveryModal` (busca automática e manual — frase do cliente bate com este), `HomePage.tsx` (busca automática e manual: frase fixa "verifique espaço livre"/"tente em instantes", também descarta `error`), `SettingsPage.tsx` (já mostra `r.error`).
+
+### Hipóteses descartadas
+
+- Teste Go com FTP falso recusando `STOR`: `doUploadScripts` já grava `j.Error` corretamente em todo ramo; o defeito é o Electron não ler o job. Não precisa de mudança no Go.
+- Teste de renderer: o app não tem infra de teste de componente (só `node --test` sobre o JS compilado). A mudança do renderer é trocar a frase fixa por `uploadRes.error`; fica coberta por typecheck. O teste fica no handler IPC, que é onde está a lógica.
+
+### O que será feito
+
+1. `xbox:ftp-scripts`: depois do `ok` do backend, consultar `GET /ftp/jobs` até o job `id` ficar `Ready` (sucesso) ou `Error` (devolve `formatErrorForUser(job.error)`), com prazo de 60 s (estourou → falha "não confirmou"). Job sumido da lista → falha. `reportError` em toda falha, sem IP na mensagem. Teste: `tests/unit/xboxFtpHandlers.test.cjs` (backend aceita + job `Error` → `ok:false` e reporte; job `Processing`→`Ready` → `ok:true`; backend rejeita → `ok:false` e reporte).
+2. `BrowsePage.tsx` e `HomePage.tsx`: mostrar `uploadRes.error` no lugar da frase fixa.
+
+## Status (2026-12-09)
+
+- **Corrigido em 2.12.147, sem publicar.** Tarefas 1, 2 e 3 da lista proposta feitas como descrito em "O que será feito" (prazo do job: 60 s; job sumido = falha).
+- Provas: `node --test tests/unit/xboxFtpHandlers.test.cjs` → 4/4; `npm run test:safety` (tsc + typecheck do renderer + unitários) → 529/529; `renderer-dist` refeito.
+- O motivo mostrado ao cliente é o de `formatErrorForUser(…, {area:"ftp"})`; um `STOR` recusado (550) cai na frase genérica de FTP. O motivo técnico chega pela telemetria (`xbox-360-companion/electron-main`, método `xbox:ftp-scripts`) — é por lá que a causa do caso de 04/11 vai aparecer na próxima ocorrência.
+- **Falta:** publicar; tarefa 4 (envio real com a Aurora fora de `Hdd1:\Aurora`); reteste de campo.

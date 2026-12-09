@@ -24,9 +24,31 @@ import { xboxAuroraMediaDir } from "../services/auroraPathHelper";
 import { xboxBuildGameNameMap } from "../services/auroraLibraryService";
 import { backendGet, backendPost } from "../infrastructure/backendHttp";
 import { formatErrorForUser } from "../infrastructure/userFriendlyError";
+import { reportError } from "../infrastructure/telemetry";
 
 const MISSING_IP_MSG =
   "O endereço do seu Xbox 360 ainda não foi configurado. Vá em “Configurações”, informe o IP do videogame e tente novamente.";
+
+const SCRIPTS_JOB_POLL_MS    = 500;
+const SCRIPTS_JOB_TIMEOUT_MS = 60000;
+
+/**
+ * /ftp/upload-scripts only queues the job; the upload to the console happens
+ * afterwards. Wait for the job to end so "success" means the scripts arrived.
+ * Returns null on success, or the technical reason the upload failed.
+ */
+async function waitForScriptsJob(jobId: number): Promise<string | null> {
+  const deadline = Date.now() + SCRIPTS_JOB_TIMEOUT_MS;
+  for (;;) {
+    const data = JSON.parse(await backendGet("/ftp/jobs"));
+    const job  = (data.jobs || []).find((j: any) => j.id === jobId);
+    if (!job) return `scripts job ${jobId} missing from /ftp/jobs`;
+    if (job.state === "Ready") return null;
+    if (job.state === "Error") return job.error || "scripts job failed without detail";
+    if (Date.now() >= deadline) return `scripts job ${jobId} still ${job.state} after ${SCRIPTS_JOB_TIMEOUT_MS / 1000}s`;
+    await new Promise((res) => setTimeout(res, SCRIPTS_JOB_POLL_MS));
+  }
+}
 
 function getLocalIPAddress(): string | null {
   const ifaces = os.networkInterfaces();
@@ -171,6 +193,13 @@ export function register(ipcMain: IpcMain): void {
       return { ok: false, error: formatErrorForUser("local IPv4 unavailable", { area: "ftp" }) };
     }
 
+    const fail = (raw: string, stack?: string) => {
+      appendAppEvent("FTP", `upload scripts failed host=${xboxIp} path=${remotePath}: ${raw}`);
+      reportError("electron-main", "xboxFtpHandlers.ts", "xbox:ftp-scripts", raw, "",
+        [`remotePath=${remotePath}`, ...(stack ? [stack] : [])], false);
+      return { ok: false, remotePath, error: formatErrorForUser(raw, { area: "ftp" }) };
+    };
+
     try {
       sendProgress("Uploading scripts via backend...");
       const r = await backendPost("/ftp/upload-scripts", {
@@ -180,16 +209,14 @@ export function register(ipcMain: IpcMain): void {
         server_ip:   pcIp,
         server_port: String(serverPort),
       });
-      if (r.ok) {
-        sendProgress("Upload complete.");
-        appendAppEvent("FTP", `upload complete host=${xboxIp} path=${remotePath}`);
-      } else {
-        appendAppEvent("FTP", `upload scripts failed host=${xboxIp}: ${r.message || r.error || "unknown"}`);
-      }
-      return { ok: r.ok, remotePath, error: r.ok ? undefined : formatErrorForUser(r.message || r.error || "Upload failed", { area: "ftp" }) };
+      if (!r.ok) return fail(r.message || r.error || "Upload failed");
+      const jobError = await waitForScriptsJob(r.id);
+      if (jobError) return fail(jobError);
+      sendProgress("Upload complete.");
+      appendAppEvent("FTP", `upload complete host=${xboxIp} path=${remotePath}`);
+      return { ok: true, remotePath };
     } catch (err: any) {
-      appendAppEvent("FTP", `error: ${err.message || String(err)}`);
-      return { ok: false, error: formatErrorForUser(err, { area: "ftp" }) };
+      return fail(err?.message || String(err), err?.stack);
     }
   });
 
