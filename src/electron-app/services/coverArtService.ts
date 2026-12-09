@@ -348,7 +348,8 @@ function getDiskCoverCacheDir(): string {
 // in the user's cache and each card resolves again. Covers shipped in resources/cache/covers are not touched.
 // v2: discards the covers saved by the September 2026 resolvers (same franchise cover on different games,
 // e.g. Air Conflicts Pacific Carriers / Secret Wars with Vietnam's) and the old GTA/LEGO ones.
-export const COVER_CACHE_VERSION = "2";
+// v3: discards the PS4 box art Wikipedia gave FIFA 18 / PES 2018 (Wikipedia covers are no longer saved here).
+export const COVER_CACHE_VERSION = "3";
 const COVER_CACHE_VERSION_FILE = ".cover-cache-version";
 
 let legacyCachePurged = false;
@@ -639,6 +640,19 @@ export function generateSearchCandidateEntries(gameName: string): SearchCandidat
     const nfsLong = replaced.replace(/\bnfs\b/gi, "Need for Speed");
     add(nfsLong);
     lookupTitleIds(normalizeTitleKey(nfsLong));
+  }
+
+  // Pro Evolution Soccer expansions: XboxUnity knows "Pro Evolution Soccer 2018", not "PES 2018",
+  // and without a hit there the cascade ended on Wikipedia's PS4 box art.
+  if (/\bpro evolution soccer\b/i.test(replaced)) {
+    const pesShort = replaced.replace(/\bpro evolution soccer\b/gi, "PES");
+    add(pesShort);
+    lookupTitleIds(normalizeTitleKey(pesShort));
+  }
+  if (/\bpes\b/i.test(replaced)) {
+    const pesLong = replaced.replace(/\bpes\b/gi, "Pro Evolution Soccer");
+    add(pesLong);
+    lookupTitleIds(normalizeTitleKey(pesLong));
   }
 
   // Skyrim & Elder Scrolls

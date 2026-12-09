@@ -345,3 +345,19 @@ test("coverArtService: getCoverStatusHints separates cached covers, confirmed mi
     browseCoverCache.delete("Confirmed No Cover");
   }
 });
+
+test("coverArtService: PES titles also search as Pro Evolution Soccer, the name XboxUnity knows", () => {
+  // "PES 2018" alone finds nothing on XboxUnity and the cascade ended on Wikipedia's PS4 box art.
+  assert.ok(generateSearchCandidates("PES 2018").includes("Pro Evolution Soccer 2018"));
+  assert.ok(generateSearchCandidates("Pro Evolution Soccer 2018").includes("PES 2018"));
+});
+
+test("coverArtService: a cover saved under cache version 2 (FIFA 18 with PS4 art) is discarded", () => {
+  fs.mkdirSync(USER_COVERS_DIR, { recursive: true });
+  fs.writeFileSync(path.join(USER_COVERS_DIR, ".cover-cache-version"), "2");
+  fs.writeFileSync(path.join(USER_COVERS_DIR, "fifa_18.jpg"), FAKE_JPEG);
+  resetCoverCachePurgeForTests();
+
+  assert.equal(getCachedCoverFromDisk("FIFA 18"), null);
+  assert.equal(fs.existsSync(path.join(USER_COVERS_DIR, "fifa_18.jpg")), false);
+});

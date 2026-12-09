@@ -287,6 +287,9 @@ export function register(ipcMain: IpcMain): void {
       }
 
       // ── 3. Wikipedia REST API (looping through candidates) ───────────────────
+      // Its infobox art is often another console's box (FIFA 18 / PES 2018 showed PS4's), so a Wikipedia
+      // cover is kept in memory only: the next start tries XboxUnity again instead of serving it forever.
+      const fromWikipedia = !imgBuf;
       if (!imgBuf) {
         for (const cand of candidates) {
           const wikiTitles = [`${cand.term} (video game)`, cand.term];
@@ -309,7 +312,7 @@ export function register(ipcMain: IpcMain): void {
         (imgBuf[0] === 0x89 && imgBuf[1] === 0x50) ? "image/png"  : "image/jpeg";
       const result = { ok: true, dataUrl: `data:${mime};base64,${imgBuf.toString("base64")}` };
       browseCoverCache.set(base, result);
-      saveCoverToDisk(base, imgBuf, mime);
+      if (!fromWikipedia) saveCoverToDisk(base, imgBuf, mime);
       return result;
     } catch {
       return { ok: false };
