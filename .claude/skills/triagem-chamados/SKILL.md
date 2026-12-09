@@ -29,7 +29,8 @@ Assuma que voce comeca **sem contexto previo** — tudo que precisa esta aqui.
 
 > **Fonte e copias.** A fonte desta skill e `source\skills\triagem-chamados\` no retrobatnew
 > (o `.claude\skills\triagem-chamados` do retrobatnew e *junction* para la). Os outros repos
-> carregam copias, que devem ser byte-identicas a fonte (`SKILL.md` + `scripts/chamado.py`):
+> carregam copias, que devem ser byte-identicas a fonte (`SKILL.md` + `scripts/chamado.py` +
+> `scripts/test_chamado.py`):
 >
 > | Repo (chave do mapa) | Pasta da copia |
 > |---|---|
@@ -61,6 +62,7 @@ Assuma que voce comeca **sem contexto previo** — tudo que precisa esta aqui.
 |---|---|
 | Chamados e conversa (API) | `POST https://digitalstoregames.pythonanywhere.com/diag/query` — **so `SELECT`**, LIMIT 500, Bearer token |
 | Token (`DIAG_API_TOKEN`) | linha `DIAG_API_TOKEN=` do `source/.env` do retrobatnew (nao versionado), lida pelo `source/scripts/env_local.py`; variavel de ambiente nao vazia vence. Ausente, o script aborta dizendo o nome. O `chamado.py` acha o leitor subindo dele e do diretorio atual; fora do retrobatnew e dos repos irmaos, defina `RETROBAT_ROOT` |
+| Memoria do chamado (API) | `GET /diag/support-memory/<id>` e `POST /diag/support-memory/apply`, com o segredo proprio `SUPPORT_MEMORY_TOKEN` (lido como o `DIAG_API_TOKEN`; nunca impresso). Sem ele no servidor, 503; com outro segredo, 401 |
 | Painel dos chamados (UI) | `ddigitaladmfrontend/src/pages/SupportTickets.jsx` |
 | Temporarios | o **scratchpad desta sessao** — fora de pasta versionada e **fora de pasta compartilhada** (ver o aviso do atalho) |
 | Interprete | `python` (nao `python3`) |
@@ -81,6 +83,9 @@ python "$SP/chamado.py" ticket 29 46
 python "$SP/chamado.py" conversa 29
 python "$SP/chamado.py" promessas 29
 python "$SP/chamado.py" sql "SELECT ..."
+python "$SP/chamado.py" memoria 29                    # Passo 1: triagem anterior
+python "$SP/chamado.py" problemas                     # Passo 7.9: problemas abertos
+python "$SP/chamado.py" gravar-triagem "$SP/t.json"   # Passo 7.9: ensaio
 ```
 
 Os artefatos saem em `<pasta do script>/saida-chamados/`.
@@ -103,9 +108,17 @@ O trabalho que **so voce faz** e o dos Passos 3 a 7.
 
 ---
 
-## Passo 1 — Ficha e linha do tempo do chamado
+## Passo 1 — Memoria, ficha e linha do tempo do chamado
 
-`chamado.py ticket <ids>`. O que ler na ficha (`wpp_support_ticket`):
+**Antes de investigar, `chamado.py memoria <id>`** (um por chamado). Ele imprime a **triagem
+anterior** (data, linha `Veredito:` e o caminho do registro), do proprio chamado ou de um chamado
+anterior da mesma pessoa, alem da pendencia vigente, dos problemas ligados (com a prioridade do
+sistema), dos chamados anteriores e dos erros de telemetria da conta. Com triagem anterior, **leia o
+registro dela primeiro** e relate ao usuario o que ja foi decidido. A rodada nova parte dali e
+investiga so o que mudou (mensagens novas, versao nova), sem refazer a investigacao. O JSON fica em
+`saida-chamados/memoria_<id>.json`.
+
+Depois, `chamado.py ticket <ids>`. O que ler na ficha (`wpp_support_ticket`):
 
 | campo | para que serve |
 |---|---|
@@ -468,6 +481,10 @@ Area: `<arquivo::simbolo>`, `<AGENTE>`
 | T1 | passada 1 — sintoma e evidencia do chamado #N | -- | backlog | -- | -- |
 ```
 
+- **Linha `Problema: #N`** ao lado do numero do chamado, em todo bug doc (de qualquer projeto)
+  que veio de chamado. `N` e o problema que o `gravar-triagem --executar` do Passo 7.9 devolve
+  (`problema #N` na linha do `problema_do_bug`). O doc e gravado antes, a linha entra depois da
+  gravacao.
 - **`## Tasks` com no minimo `T1` e obrigatoria.** Voce escreve `#` e `task`; `commit`,
   `estado` e `modelo` ficam `--` (o gerador preenche a partir do `[Tn]` do commit).
 - **Nao digite `Status:` nem `Commits:`** — `tools/gen_status.py` deriva os dois.
@@ -531,6 +548,41 @@ erros de telemetria da conta (2d)>
 
 O registro **e um arquivo novo por rodada**: nunca edite registro de rodada anterior (rodada que
 volta ao mesmo chamado grava outro e cita o anterior). Commitar segue a regra do Passo 8.
+
+### 7.9b — Gravar a memoria do chamado (obrigatorio, toda rodada, por chamado)
+
+Depois do registro, um `gravar-triagem` **por chamado triado**. E isto que o Passo 1 da proxima
+rodada le, e o que liga o chamado ao problema no painel. Nada disso chega ao cliente nem ao agente,
+entao a skill grava sem pedir aprovacao. O que pede aprovacao continua no Passo 8.
+
+1. `chamado.py problemas` lista os problemas abertos. Um achado de **limite** ou de **lado do
+   cliente** que ja tem problema entra em `ligar`. A skill **nao cria** problema sem bug, porque ele
+   ficaria sem chave de dedupe: um problema novo dessas classes, o dono cria na tela de problemas.
+2. Escreva `$SP/t<id>.json`:
+
+   ```json
+   {"chamado": 520,
+    "registro": "<caminho do registro do 7.9>",
+    "veredito": "2 achados: 1 bug novo (retrobatnew), 1 reincidencia (DSG); 1 descartado",
+    "texto": "opcional: uma linha por achado; o registro guarda o resto",
+    "bugs": [{"projeto": "retrobatnew", "doc": "<caminho do bug doc>", "titulo": "<titulo do doc>",
+              "classe": "bug"}],
+    "ligar": [12],
+    "pendencia": "o que falta e quem faz" }
+   ```
+
+   - `bugs`: um por bug doc do achado (novo, reaberto ou com evidencia anexada), com o `projeto` do
+     Passo 4 (`digitalstoregamesproject`, `retrobatnew`, `Lemuroid`, `ARMSX2-forkv2`,
+     `PS2Companion`, `Downloader-XBOX360`). O caminho do doc vai como esta no disco: o script tira o
+     caminho relativo ao topo git (`docs/bugs/...` no retrobatnew, nunca `source/docs/...`).
+   - `pendencia` e **obrigatoria**: o texto do que falta, ou `null` quando a triagem decide que nao
+     falta nada (conclui a pendencia vigente).
+   - A nota sai como `Veredito: <veredito>` + `texto`, ate 4000 caracteres, com o `ref` do registro.
+3. `chamado.py gravar-triagem "$SP/t<id>.json"` **ensaia** (nada grava): confira `faria` em cada op.
+   Lote recusado (HTTP 400) diz a op e o campo.
+4. `chamado.py gravar-triagem "$SP/t<id>.json" --executar` grava. Reenviar o mesmo arquivo nao
+   duplica nada (sai `nada`). Escreva o `problema #N` devolvido no bug doc (Passo 7).
+5. No registro e no relatorio, cite o resultado (`fez` por op).
 
 ---
 
