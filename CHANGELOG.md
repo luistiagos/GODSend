@@ -32,7 +32,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - `xbox:ftp-scripts` espera o job de `/ftp/upload-scripts` em `GET /ftp/jobs` terminar (`Ready` ou `Error`, prazo de 60 s) e devolve o motivo traduzido; toda falha vai para a telemetria (sem o IP na mensagem).
   - As telas de busca do Xbox (catálogo e início) mostram esse motivo no lugar da frase fixa.
   - Teste: `src/electron-app/tests/unit/xboxFtpHandlers.test.cjs`.
-- **Catálogo não mostra mais capa de PS4 em jogo de Xbox 360 (2.12.146) (`src/electron-app/services/coverArtService.ts`, `src/electron-app/ipc/browseHandlers.ts`)**
+- **Catálogo não mostra mais capa de PS4 em jogo de Xbox 360 (2.12.147) (`src/electron-app/services/coverArtService.ts`, `src/electron-app/ipc/browseHandlers.ts`)**
   - Caso (chamado #541): FIFA 18 e PES 2018 apareciam com a capa de PS4. A cascata de capas termina na Wikipedia, cuja imagem do artigo é a capa de PS4; a capa era gravada no cache em disco e servida para sempre.
   - `PES 2018` não achava nada no XboxUnity: os candidatos de busca passam a incluir `Pro Evolution Soccer <ano>` (e o inverso), como já se fazia com NFS/COD/GTA; PES 2018 agora acha o TitleID 4A3007D3 e a capa do Xbox 360.
   - FIFA 18 é achado no XboxUnity, mas numa vez em que ele não respondeu a capa da Wikipedia ficou gravada. Capa vinda da Wikipedia agora fica só na memória: na próxima abertura o XboxUnity é tentado de novo.

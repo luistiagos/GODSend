@@ -64,10 +64,10 @@ Só o relato. O cliente não disse quais jogos nem mandou print.
 
 ## Status (2026-12-09)
 
-- Implementado em 2.12.146 (os três itens acima). `node --test tests/unit/*.test.cjs`: 531/531.
+- Implementado no commit 44d3da4, sai na 2.12.147 (a outra sessão subiu a versão em 2c62b5e; a 2.12.146 nunca foi gerada). `node --test tests/unit/*.test.cjs`: 531/531.
   Casos novos: "PES titles also search as Pro Evolution Soccer" e "a cover saved under cache version 2 … is discarded".
 - Resolvedor real depois da correção: `PES 2018` → `4A3007D3` primeiro, capa do Xbox 360 conferida abrindo a
   imagem; `PES 2017` → `4A3007D1`; `Pro Evolution Soccer 2016` → `4B4E0861`.
-- Falta: publicar a 2.12.146 e o reteste de campo (abrir o catálogo e ver FIFA 18 e PES 2018).
+- Falta: publicar a 2.12.147 e o reteste de campo (abrir o catálogo e ver FIFA 18 e PES 2018).
 - Fora do escopo, não feito: um jogo que só exista na Wikipedia ainda pode mostrar a capa de outro console
   (agora só durante a sessão). Se aparecer um caso concreto, a saída é capa custom (`CUSTOM_COVER_URLS`).
