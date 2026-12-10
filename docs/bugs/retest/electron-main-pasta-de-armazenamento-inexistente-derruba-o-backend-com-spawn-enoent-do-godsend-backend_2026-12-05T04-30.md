@@ -2,7 +2,7 @@
 
 Prioridade: P2 — 1 conversa (com chamado #338), 0 reembolsos, US$ 0,51 em gerações, última 2026-11-10, vivo na versão publicada (2.12.139: `prepareWritableRuntime`, `ensureDirectory`, `config:set-storage-path` e o `proc.on("error")` de `startGodsend` sem mudança desde 2026-11-09)
 
-- **Detectado em:** 2026-12-05 04:30 UTC (triagem geral dos candidatos B6/B11 da análise de 2026-12-03; chamado **#338**, sessão `161546672038116@lid`, `XBOX360_AGENT`)
+- **Detectado em:** 2026-12-05 04:30 UTC (triagem geral dos candidatos B6/B11 da análise de 2026-12-03; chamado **#338**, sessão `161546672038116@lid`, `XBOX360_AGENT`) Problema: #33 (memória gravada em 2026-12-10).
 - **Origem:** conversa de suporte + reprodução do erro no Node + leitura de
   `src/electron-app/services/backendClient.ts::startGodsend`,
   `src/electron-app/infrastructure/fileSystem.ts::prepareWritableRuntime` / `::ensureDirectory` / `::getWritableRuntimeRoot`,
