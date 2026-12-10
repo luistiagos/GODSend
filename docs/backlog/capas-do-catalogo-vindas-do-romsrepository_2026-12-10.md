@@ -385,7 +385,11 @@ Prova (`prova.py`, scratchpad; versão antiga = `git show HEAD:extract_xbox_unit
 - Varredura: 256 × 200, todas com proporção de capa; as **41 `official: false`** vistas na folha de contato:
   todas certas (Micro Machines com capa do Xbox Clássico).
 
-**Pendente: gravar as 256** — a escrita em produção foi barrada pelo classificador de permissões da sessão e
-espera o OK do dono. Comando: `python ingest269.py opt2_matches.jsonl D:/projects/romsrepository/.env` (no
-scratchpad; mesmo `UPDATE` com guarda `cover2d_url IS NULL AND image_url IS NULL`). Esperado: 256 linhas;
-depois conferir divergências pelo jsonl e a contagem "sem capa" por console (hoje 1608 / 521 / 1283).
+**Feito (dado, 2026-12-10):** o dono rodou `python ingest269.py opt2_matches.jsonl D:/projects/romsrepository/.env`
+→ 13 lotes, **256 linhas afetadas**. Conferência: 256 linhas, **0 divergentes** do jsonl. Sem capa depois:
+145692 = **1520**, 144719 = **516**, 43321854 = **1120** (o esperado); total de INFOs por console igual.
+`get_medias` com capa: xbox360rgh/1 **1244 → 1366** de 1914; xbox360/1 279 de 358; xbox360/2 1487 de 2098.
+Rollback: `UPDATE INFO SET cover2d_url=NULL, image_url=NULL WHERE info_id IN (<256 ids do opt2_matches.jsonl>)`.
+
+**Soma das opções 1 e 2:** 525 capas gravadas; INFOs sem capa 3681 → 3156. O resto (~3150) é a opção 3 (base
+de TitleIDs: nomes regionais, títulos fora da base).
