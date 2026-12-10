@@ -528,6 +528,45 @@ Próximo passo: **task 2** (`.zip` do archive.org: diretório central por Range,
 
 Próximo passo: **task 3** (`.rar` do archive.org e HF: 173 xbox360 + 464 RGH + 6 HF; `.7z` HF: 76).
 
+#### Task 3 — parcial (2026-12-10): `.rar` funcionam, custo depende da posição do `default.xex`
+
+`xbox_titleid_by_range.py`: `rar_members` percorre os cabeçalhos RAR4/RAR5 por Range (janela de 64 KB, então
+arquivos pequenos vizinhos saem do mesmo GET; cada membro grande custa um GET) e para no primeiro
+`default.xex/xbe` até um nível de pasta ou no primeiro `.iso`; `title_id_from_rar` lê o TitleID se o membro está
+sem compressão, e um `.iso` sem compressão dentro do `.rar` vai para `title_id_from_iso(base=offset do membro)`.
+`_get` ganhou nova tentativa em 5xx/erro de conexão (o proxy deu um 502 passageiro).
+
+Amostra de 11 (5 RGH ZTM, 4 xbox360 `XBOX_360_*`, 2 RGH do HF), todos RAR4 menos `FABLE 3 PT-BR` (RAR5),
+nenhum sólido nem com cabeçalho cifrado:
+
+| ROM | Resultado | Posição do default | GETs | Tempo |
+|---|---|---|---|---|
+| F.E.A.R. EUR (ZTM) | 565507D9 = F.E.A.R. | 1º membro, stored | 3 | 5 s |
+| Planet 51 USA (ZTM) | 5345082B = Planet 51 | 1º, stored | 3 | 7 s |
+| Champion Jockey EUR (ZTM) | 4B5607D5 = Champion Jockey G1 & GR | 63º, stored | 59 | 63 s |
+| Naval Assault USA (ZTM) | (achado sem teto) | 327º = último, stored | 50 | 47 s |
+| Karaoke Revolution Glee 3 (ZTM) | (achado sem teto) | 754º = último, stored | 367 | 411 s |
+| Banjo Kazooie N&B (HF) | (achado sem teto) | 463º = último, stored | 279 | 108 s |
+| FABLE 3 PT-BR (HF, RAR5) | 4D5308D6 = Fable III | 287º, stored | 113 | 55 s |
+| GRAW2 Legacy [RF][DVD1] (`XBOX_360_2`) | 555307F0 = TC's GRAW2 | `.iso` stored no `.rar` | 6 | 9 s |
+| 50 Cent / Adidas MiCoach / FIFA WC 2010 (`XBOX_360_1_OTHER`) | **fora**: `.iso` comprimido (method 3) | — | 1 | 3–10 s |
+
+TitleIDs conferidos na base local (`iso2god_titles.jsonl`): 5/5 certos. Nos RGH o `default.xex` vem sempre
+**sem compressão** (o RAR guarda executável já comprimido como store), mas fica no começo ou no **fim** da lista
+(ordem do empacotador), e no fim custa um GET por arquivo grande antes dele.
+
+**Bloqueio — cota do proxy:** os itens `mx360gc*-x360-ztm` e `XBOX_360_*` também dão **401** sem login (`curl -r
+0-99`: 401; `CentralArquivista` dá 206 direto). Pelo `archive-proxy` (plano gratuito: **100 mil pedidos/dia**,
+divididos com os downloads dos clientes), os 637 `.rar` do archive.org a ~50–370 GETs cada (média estimada ~100)
+dariam **~60 mil pedidos**. Opções para o dono:
+
+1. Rodar pelo proxy em 2–3 dias, com teto diário (ex.: 25 mil pedidos/dia).
+2. Login próprio do script no archive.org (mesma conta do proxy, senha na tabela `CREDENTIALS`): sem cota do
+   proxy, roda numa vez só (estimativa: ~1–2 h com 8 em paralelo).
+3. Só os baratos: teto de ~60 membros por `.rar` (pega os que têm o `default.xex` no começo), pelo proxy.
+
+Falta medir: `.7z` do HF (76 RGH, provável sólido/LZMA → fora) e `.rar` restantes para estimar a média real.
+
 Scripts desta sessão (podem sumir com limpeza do Temp):
 `C:\Users\luist\AppData\Local\Temp\claude\s\684216745329\scratchpad\` — `scan.py`, `sheet.py`,
 `ingest269.py`, `prova.py`, `fetch2.py`, `full_matches.jsonl` e `opt2_matches.jsonl` (ids para rollback).
