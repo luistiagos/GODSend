@@ -26,6 +26,8 @@ import {
   CROSS_CONSOLE_NOTICE,
   DEVICE_STATE_BADGE,
   SKIP_SCREEN_TEXT,
+  isXbox360FileSystem,
+  notFat32Notice,
 } from "../../services/preparedDeviceCopy.ts";
 import { XBOX360_SYSTEM_UPDATE_USB_URL } from "../../infrastructure/navigationPolicy.ts";
 import { isSamePhysicalUsbSelection } from "../../infrastructure/usbSelectionIdentity.ts";
@@ -265,6 +267,16 @@ export default function BadAvatarUsbPage({
     [drives, declaredRghOrPersisted],
   );
   const deviceAllowed = selectedDevice?.safety?.allowed === true;
+  const deviceUnhealthy = Boolean(
+    selectedDevice &&
+      (selectedDevice.needsRepair ||
+        selectedDevice.healthStatus === "Warning" ||
+        /Repair|Need|Corrupt/i.test(selectedDevice.operationalStatus || "")),
+  );
+  // Só com o formato conhecido: sem ele a linha do dispositivo nem mostra o sistema de arquivos.
+  const needsXboxFormat = Boolean(
+    selectedDevice?.fileSystem && !isXbox360FileSystem(selectedDevice.fileSystem),
+  );
   const hasStableVolumeIdentity = /^\\\\\?\\Volume\{[0-9a-f-]+\}\\?$/i.test(
     selectedDevice?.volumeGuid || "",
   );
@@ -644,8 +656,8 @@ export default function BadAvatarUsbPage({
                   {formatBytes(selectedDevice.freeBytes) && (
                     <span>{formatBytes(selectedDevice.freeBytes)} livres</span>
                   )}
-                  <span className={deviceAllowed ? "text-green-400" : "text-red-300"}>
-                    {deviceAllowed ? "Pronto para uso" : "Não pode ser usado"}
+                  <span className={!deviceAllowed ? "text-red-300" : needsXboxFormat ? "text-amber-300" : "text-green-400"}>
+                    {!deviceAllowed ? "Não pode ser usado" : needsXboxFormat ? "Precisa formatar para o Xbox 360" : "Pronto para uso"}
                   </span>
                 </div>
               )}
@@ -678,7 +690,17 @@ export default function BadAvatarUsbPage({
                 );
               })()}
 
-              {selectedDevice && (selectedDevice.needsRepair || selectedDevice.healthStatus === "Warning" || /Repair|Need|Corrupt/i.test(selectedDevice.operationalStatus || "")) && (
+              {selectedDevice && deviceUnhealthy && !isXbox360FileSystem(selectedDevice.fileSystem) && (
+                <div className="mt-3 rounded-lg border border-amber-500/40 bg-amber-950/20 px-3 py-3 text-[12px] text-amber-200 flex items-start gap-2.5">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+                  <div>
+                    <span className="font-semibold block text-amber-400">{notFat32Notice(selectedDevice.fileSystem).title}</span>
+                    {notFat32Notice(selectedDevice.fileSystem).detail}
+                  </div>
+                </div>
+              )}
+
+              {selectedDevice && deviceUnhealthy && isXbox360FileSystem(selectedDevice.fileSystem) && (
                 <div className="mt-3 rounded-lg border border-amber-500/40 bg-amber-950/20 px-3 py-3 text-[12px] text-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                   <div className="flex items-start gap-2.5">
                     <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />

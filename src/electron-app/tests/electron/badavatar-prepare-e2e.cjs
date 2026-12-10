@@ -347,8 +347,32 @@ async function main() {
     assert.equal(s4.reports[0][3], rawPsFormatError);
     assert.ok(s4.events.some((e) => e[0] === "BADAVATAR" && e[1].includes(rawPsFormatError)));
 
+    // Scenario 5 (chamado #473): NTFS volume flagged for repair must not offer CHKDSK
+    // "para corrigir a tabela FAT32"; it must say to format. FAT32 + repair keeps CHKDSK.
+    const ntfsNeedsRepair = { ...swappedToshiba, needsRepair: true, healthStatus: "Warning" };
+    await electronApp.evaluate(({ }, payload) => {
+      global.__e2eState.driveQueue = [[payload.drive]];
+    }, { drive: ntfsNeedsRepair });
+    await page.evaluate(() => window.mountBadAvatarPage());
+    await page.getByRole("button", { name: "Xbox Bloqueado ou LT", exact: true }).click();
+    await page.getByRole("button", { name: "Avançar", exact: true }).click();
+    await page.getByText("NTFS", { exact: true }).waitFor({ state: "visible" });
+    await page.getByText(/Ele está em NTFS, e o Xbox 360 só lê FAT32/).waitFor({ state: "visible" });
+    await page.getByText("Precisa formatar para o Xbox 360", { exact: true }).waitFor({ state: "visible" });
+    assert.equal(await page.getByRole("button", { name: /Reparar \(CHKDSK\)/ }).count(), 0);
+    assert.equal(await page.getByText("Pronto para uso", { exact: true }).count(), 0);
+
+    const fat32NeedsRepair = { ...sameSeagateFat32, needsRepair: true, healthStatus: "Warning" };
+    await electronApp.evaluate(({ }, payload) => {
+      global.__e2eState.driveQueue = [[payload.drive]];
+    }, { drive: fat32NeedsRepair });
+    await page.getByRole("button", { name: "Atualizar", exact: true }).click();
+    await page.getByRole("button", { name: /Reparar \(CHKDSK\)/ }).waitFor({ state: "visible" });
+    await page.getByText("Pronto para uso", { exact: true }).waitFor({ state: "visible" });
+    assert.equal(await page.getByText(/o Xbox 360 só lê FAT32/).count(), 0);
+
     assert.deepEqual(pageErrors, []);
-    process.stdout.write("E2E BadAvatar prepare flow verified across all 4 scenarios.\n");
+    process.stdout.write("E2E BadAvatar prepare flow verified across all 5 scenarios.\n");
   } finally {
     if (electronApp) await electronApp.close().catch(() => {});
     if (server) await server.close().catch(() => {});

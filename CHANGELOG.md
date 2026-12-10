@@ -27,6 +27,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - Testes: `src/electron-app/tests/unit/browseCatalogSort.test.cjs`, `src/electron-app/tests/unit/coverArtService.test.cjs`, `src/electron-app/tests/unit/browseHandlers.test.cjs` e smoke test Electron `src/electron-app/tests/electron/browse-sort-smoke.cjs`.
 
 ### Fixed
+- **Tela de preparo não oferece mais o CHKDSK "para corrigir a tabela FAT32" num HD em NTFS/exFAT, e não diz "Pronto para uso" ao lado de um formato que o Xbox 360 não lê (2.12.149) (`src/electron-app/renderer/components/BadAvatarUsbPage.tsx`, `src/electron-app/services/preparedDeviceCopy.ts`)**
+  - Caso (chamado #473): HD em NTFS marcado pelo Windows como "precisa de reparo" mostrava ao mesmo tempo "Pronto para uso", o aviso de CHKDSK e "Formatar antes", e o cliente não sabia qual escolher.
+  - O aviso de reparo (CHKDSK) só aparece em FAT32. Fora dele, o aviso diz o formato atual, que o Xbox 360 só lê FAT32 e que o caminho é "Formatar antes". O rótulo ao lado de NTFS/exFAT passa a ser "Precisa formatar para o Xbox 360".
+  - Testes: `preparedDeviceCopy.test.cjs` e cenário 5 do E2E `tests/electron/badavatar-prepare-e2e.cjs`.
 - **Pasta de armazenamento que sumiu (HD externo ou pendrive desconectado) não aparece mais como `spawn ...\godsend-backend.exe ENOENT` (2.12.148) (`src/electron-app/services/backendClient.ts`, `src/electron-app/infrastructure/fileSystem.ts`, `src/electron-app/ipc/configHandlers.ts`, `src/electron-app/renderer/components/SettingsPage.tsx`)**
   - Caso (chamado #338): com a "Pasta de armazenamento local" numa unidade ausente, o `spawn` do backend falhava por pasta de trabalho inexistente, e a mensagem citava o executável. O suporte culpou antivírus e espaço em disco.
   - Configurações recusa uma pasta onde não dá para gravar (cria, grava e apaga um arquivo de teste) e mostra o motivo abaixo do campo, sem salvar.

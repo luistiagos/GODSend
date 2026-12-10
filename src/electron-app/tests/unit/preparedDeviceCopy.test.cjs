@@ -7,6 +7,8 @@ const {
   PREPARED_DEVICE_SUMMARY,
   PREPARED_DEVICE_TITLE,
   SKIP_SCREEN_TEXT,
+  isXbox360FileSystem,
+  notFat32Notice,
 } = require("../../services/preparedDeviceCopy.js");
 const { canSkipPreparation } = require("../../services/preparedUsbDetection.js");
 
@@ -71,4 +73,20 @@ test("o alerta amarelo cobre todo estado que nao pode pular, menos o dispositivo
   assert.equal(DEVICE_STATE_BADGE["jogos-apenas"].tone, "amber");
   assert.equal(DEVICE_STATE_BADGE["preparado-rgh"].tone, "amber");
   assert.equal(DEVICE_STATE_BADGE["preparado-bloqueado-lt"].tone, "green");
+});
+
+// Chamado #473: o aviso de CHKDSK prometia "corrigir a tabela FAT32" num HD em NTFS.
+test("so FAT32 e o formato do Xbox 360; fora dele o aviso manda formatar, nunca reparar", () => {
+  assert.equal(isXbox360FileSystem("FAT32"), true);
+  assert.equal(isXbox360FileSystem(" fat32 "), true);
+  for (const fs of ["NTFS", "exFAT", "RAW", "", undefined]) {
+    assert.equal(isXbox360FileSystem(fs), false, String(fs));
+    const notice = notFat32Notice(fs);
+    const text = `${notice.title} ${notice.detail}`;
+    assert.match(text, /Formatar antes/);
+    assert.match(text, /só lê FAT32/);
+    assert.doesNotMatch(text, /CHKDSK|preservando/);
+  }
+  assert.match(notFat32Notice("NTFS").detail, /^Ele está em NTFS,/);
+  assert.match(notFat32Notice("").detail, /^Ele não está em FAT32,/);
 });

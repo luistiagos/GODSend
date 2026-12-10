@@ -103,6 +103,11 @@ gravar por cima pode falhar ou piorar o dano. Em **Jogos Instalados**, use
 **Reparar (CHKDSK)**, que tenta preservar perfis e saves, e prepare de novo. Se o
 reparo não resolver, marque **"Formatar antes"** (apaga tudo no pendrive).
 
+### "Precisa formatar para o Xbox 360"
+O pendrive ou HD está em NTFS, exFAT ou outro formato, e o Xbox 360 só lê FAT32. Reparar não
+muda o formato, por isso a tela não oferece o CHKDSK nesse caso: marque **"Formatar antes"**
+(apaga tudo no dispositivo) ou use outro que já esteja em FAT32.
+
 ### A opção "Formatar antes" está desabilitada
 O formatador FAT32 não veio nesta instalação. Você pode formatar o pendrive em
 FAT32 pelo próprio Windows antes de preparar.
