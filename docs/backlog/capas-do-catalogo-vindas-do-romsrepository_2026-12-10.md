@@ -307,3 +307,85 @@ derrubam a nota para 0,5 (o mesmo veto de `is_valid_unity_match`).
 3. **Fonte de TitleID melhor** (o grosso): investigar se há lista completa de títulos do XboxUnity ou do
    Xbox (com nomes regionais/alternativos), ou herdar o TitleID de outra INFO do mesmo jogo que já tem capa. É
    tarefa de investigação própria.
+
+**Decisão do dono (2026-12-10): opção 1, depois opção 2.**
+
+### Opção 1 — gravar as 269 (2026-12-10)
+
+Análise antes da escrita (AGENTS.md do romsrepository):
+
+- **Entrada:** `full_matches.jsonl` do teste completo (269 linhas, 269 `info_id` distintos; 266 por TitleID, 3
+  por texto: `JOJO'S BIZARRE ADVENTURE 7z` → `... HD Ver.`, `Street Fighter II 7z` → `Street Fighter II' HF`,
+  `The Simpsons Arcade 7z` → `The Simpsons Arcade Game` — os três certos).
+- **Varredura das capas** (`scan.py`, scratchpad): GET das 269 `cover_url` → **269 × 200**, todas abrem no PIL
+  e todas com proporção de capa (altura/largura entre 1,2 e 1,6). As **39 `official: false`** vistas uma a uma
+  numa folha de contato: todas do jogo certo e com moldura do Xbox 360/XBLA; nenhuma de outro console, vídeo ou
+  deitada. (`R-Type Dimensions` tem cabeçalho "Home Brew games" feito por usuário, mas é o jogo certo: fica.)
+- **Estado antes:** as 269 INFOs têm `cover2d_url` e `image_url` **NULL** (269/269). INFOs sem capa:
+  145692 = 1631, 144719 = 521, 43321854 = 1529.
+- **Por que não `--ingest` do script:** refaria o casamento inteiro (~1 h) e o `_execute_ingest_chunk` não tem
+  guarda (`UPDATE ... WHERE info_id IN (...)` sobrescreveria uma capa gravada nesse meio tempo). Em vez disso:
+  `ingest269.py` (scratchpad) com o mesmo `UPDATE ... CASE`, lotes de 20, e `AND cover2d_url IS NULL AND
+  image_url IS NULL` no `WHERE`.
+- **Esperado depois:** 269 linhas afetadas; sem capa: 145692 = 1608, 144719 = 521, 43321854 = 1283.
+- **Rollback:** `UPDATE INFO SET cover2d_url=NULL, image_url=NULL WHERE info_id IN (<269 ids do jsonl>)`.
+
+**Feito:** `ingest269.py full_matches.jsonl <.env>` → 14 lotes, **269 linhas afetadas**. Conferência:
+`SELECT info_id, cover2d_url, image_url ... WHERE info_id IN (<269>)` → 269 linhas, **0 divergentes** do jsonl.
+Sem capa depois: 145692 = **1608**, 144719 = 521, 43321854 = **1283** (exatamente o esperado); total de INFOs
+por console igual (7293 / 2031 / 3718). `get_medias?system=xbox360rgh&source_id=1`: com capa **1000 → 1244**
+de 1914 (`Alan Wake.rar` → `boxartfront/24644`).
+
+### Opção 2 — correções baratas no casamento (2026-12-10)
+
+Análise: `near.py` (scratchpad) lista, para os 3412 ainda sem capa, a chave da base mais parecida (≥ 0,85):
+844 pares. Padrões que dá para resolver **sem casamento aproximado** (continua chave exata, só mais variações):
+
+1. **Entidade HTML na base** (`Tom Clancy&#039;s EndWar`, `Cabela&#039;s ...`, `Command &amp; Conquer ...`):
+   `canonical_key` vira `tomclancy039sendwar`. Correção: `html.unescape` no nome ao carregar as três bases em
+   `TitleIdDatabase._load_datasets`.
+2. **` - Disc-N` no fim** (`Batman - Arkham Origins (BR) - Disc-1`): o corte de subtítulo (`\s+-\s+.*$`) corta
+   no primeiro ` - ` e sobra `Batman`. Correção: variação sem ` - Disc[- ]N...` antes das outras.
+3. **Artigo deslocado antes de subtítulo** (`Elder Scrolls V, The - Skyrim`, `Tour de France, Le`): variação
+   `The X - Y`. Hoje o `, The` só é tratado no fim do nome.
+4. **Tag de cena/região sem colchete no fim** (RGH: `Batman Arkham City GOTY`, `Dead Space 2 GER`, `Dynasty
+   Warriors 8 ASiA`, `Magna Carta 2 KOR`, `Memories Off ... HKTW`, `METAL GEAR SOLID V ... PT BR`): variação sem
+   `GOTY|GER|KOR|ASIA|HKTW|TWN|JPN|BR|PT BR` no fim. Fora: `HD`, `TUB`, `BIB`, `TFS` (mudam o jogo ou ambíguos).
+5. **` 1` sobrando no fim** (RGH: `Crackdown 1`, `Mass Effect 1`, `Left 4 Dead 1`, `Call Of Duty Black Ops 1 7z`):
+   variação sem o ` 1` final. O veto de sequência não entra aqui (é chave exata).
+6. **Parêntese sem fechar** depois de tirar a extensão (`Evil Dead - A Fistful of Boomstick (Eu.iso`): tirar
+   `\s*\([^)]*$` em `clean_game_name`.
+
+Fica de fora (não é barato ou casaria errado): erros de digitação (`Colletion`, `Gerrilla`), numeração de cena
+(`Call of Duty 10 Ghosts`), `PES 20xx` (a base não tem), `Amazing Spider Man 2` sem `The`.
+
+- **Quem usa:** só o próprio script; as variações novas entram no **fim** de `generate_title_variations`, então
+  quem já casava continua casando igual (a primeira chave achada vence).
+- **Banco:** nenhuma escrita na mudança de código.
+- **Prova:** (a) os 269 do `full_matches.jsonl`: `lookup_title_id` devolve o mesmo TitleID (0 diferenças nos 266
+  por TitleID); (b) contar, nos 3412 sem capa, quantos passam a ter TitleID e revisar a lista inteira à mão.
+- **Execução:** em vez do teste completo (~1 h), buscar capa no XboxUnity só para os que passaram a ter TitleID
+  (o caminho por texto não muda), gerar um jsonl, varrer as capas como na opção 1 e gravar com a mesma guarda.
+- **Rollback:** reverter o commit do script; dado: `UPDATE ... = NULL` pelos ids do jsonl novo.
+
+**Feito (código):** romsrepository `e176140`, `extract_xbox_unity_covers.py` — `import html`; `html.unescape` nos três
+loaders; `clean_game_name` tira parêntese sem fechar; `generate_title_variations` ganha, no fim, as variações
+sem ` - Disc-N`, com artigo deslocado (`, The|A|An|Le|La|Les`), sem tag RGH no fim e sem ` 1` final.
+
+Prova (`prova.py`, scratchpad; versão antiga = `git show HEAD:extract_xbox_unity_covers.py`):
+
+- 269 já gravados: `lookup_title_id` igual nos 266 por TitleID (**0 diferenças**).
+- 3412 sem capa: **257 passam a ter TitleID**, **0 trocam** de TitleID (xbox360rgh 164, xbox360 88, xbox 5).
+  Lista inteira revisada à mão: todos do jogo certo (ex.: `Crackdown 1` → Crackdown, `Elder Scrolls V, The -
+  Skyrim (Japan)` → Skyrim, `Batman - Arkham Origins (BR) - Disc-1`, `Tom Clancys EndWar` → `Tom Clancy&#039;s
+  EndWar`, `Evil Dead - A Fistful of Boomstick (Eu.iso`, `Wall-E KOR` → `WALL€E`).
+- `fetch2.py`: XboxUnity devolve capa para **256** (sem capa: `Memories Off Yubikiri no Kioku HKTW`, `535807D1`).
+  Saída: `opt2_matches.jsonl` (scratchpad desta sessão,
+  `C:\Users\luist\AppData\Local\Temp\claude\s\684216745329\scratchpad\opt2_matches.jsonl`).
+- Varredura: 256 × 200, todas com proporção de capa; as **41 `official: false`** vistas na folha de contato:
+  todas certas (Micro Machines com capa do Xbox Clássico).
+
+**Pendente: gravar as 256** — a escrita em produção foi barrada pelo classificador de permissões da sessão e
+espera o OK do dono. Comando: `python ingest269.py opt2_matches.jsonl D:/projects/romsrepository/.env` (no
+scratchpad; mesmo `UPDATE` com guarda `cover2d_url IS NULL AND image_url IS NULL`). Esperado: 256 linhas;
+depois conferir divergências pelo jsonl e a contagem "sem capa" por console (hoje 1608 / 521 / 1283).
