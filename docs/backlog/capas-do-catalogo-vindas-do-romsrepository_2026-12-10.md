@@ -594,3 +594,42 @@ Scripts desta sessão (podem sumir com limpeza do Temp):
 `C:\Users\luist\AppData\Local\Temp\claude\s\684216745329\scratchpad\` — `scan.py`, `sheet.py`,
 `ingest269.py`, `prova.py`, `fetch2.py`, `full_matches.jsonl` e `opt2_matches.jsonl` (ids para rollback).
 
+#### Task 5 — capa por TitleID: análise antes da escrita (2026-12-10)
+
+Scratchpad desta sessão: `C:\Users\luist\AppData\Local\Temp\claude\fde56c90789a2972\a381f34f-f497-466c-9a0a-2cb3a822d1c6\scratchpad\`.
+
+- **`fetch5.py <tid_all.jsonl> <.env> task5_matches.jsonl`** (só leitura): agrupa o `tid_all.jsonl` por
+  `info_id` (sem `00000000`) → **610 INFOs, 0 divergentes**; lê `name`/capa no banco → 610 achadas, **0 já com
+  capa**; `XboxUnityClient.fetch_covers_by_title_id` (com 2ª tentativa sem cache: o cliente guarda `None` também
+  em falha de rede) → **484 com capa**, 126 sem (`task5_matches.jsonl.miss.json`: Clássico 66, RGH 43, xbox360
+  17). 116 s.
+- **Varredura** (`scan.py` da sessão das opções 1/2): **484 × 200**, todas abrem, todas com proporção de capa,
+  0 `info_id` repetido. Por console: RGH 267 (46 `official: false`), xbox360 194 (17), Clássico 23 (4).
+- **Folha de contato das 67 `official: false`:** todas do jogo certo. Dois casos:
+  - `FIFA 06 (Europe).iso` (`45410078`): o XboxUnity rotula como `Family Guy`, mas a **imagem é a capa do FIFA 06**
+    (prefixo `4541` = EA). Fica.
+  - `Love Tore Sweet` (395029, `324707D1`): a 1ª capa (`boxartfront/24334`) é **toda preta** (média 0, desvio 0;
+    única assim nas 484, checado com `ImageStat`). Trocada à mão no jsonl pela `boxartfront/24335` (capa certa,
+    Kinect NTSC-J).
+- **19 `official: true` do Clássico** vistas também (o XboxUnity é quase todo 360): todas capas de Xbox Clássico
+  do jogo certo (`Tenku 2` → Amped 2, `Senor de los Anillos` → LOTR Third Age, `Project Zero II` → Fatal Frame 2).
+- **Nome × `matched_name`:** 169 pares com similaridade < 0,5, revisados: siglas (`GTA IV`, `MLB 2K11`, `PES
+  2009`), nome japonês (`スーパーロボット大戦ＸＯ`), nome de outra região (`Winning Eleven 2007`, `Check vs Mate`,
+  `Dragons 2`). `Hitman HD Trilogy [DVD2]` → `Hitman: Blood Money` (o disco 2 é o Blood Money): fica.
+- **Estado antes** (`SELECT console_id, COUNT(*), SUM(cover2d_url IS NULL) ... GROUP BY console_id`): sem capa
+  145692 = **1496**, 144719 = **509**, 43321854 = **1120** (total 7293 / 2031 / 3718). Desde a opção 2 caiu 24 e 7
+  por escrita de outra origem; os 484 alvos continuam com `cover2d_url` e `image_url` NULL (484/484).
+- **Escrita:** `ingest269.py task5_matches.jsonl <.env>` (mesmo `UPDATE ... CASE`, lotes de 20, guarda `AND
+  cover2d_url IS NULL AND image_url IS NULL`).
+- **Esperado depois:** 484 linhas afetadas; sem capa 145692 = **1302**, 144719 = **486**, 43321854 = **853**.
+- **Rollback:** `UPDATE INFO SET cover2d_url=NULL, image_url=NULL WHERE info_id IN (<484 ids do task5_matches.jsonl>)`.
+
+**Feito (dado, 2026-12-10, OK do dono):** `ingest269.py task5_matches.jsonl D:/projects/romsrepository/.env` →
+25 lotes, **484 linhas afetadas**. Conferência: `SELECT info_id, cover2d_url, image_url ... WHERE info_id IN
+(<484>)` → 484 linhas, **0 divergentes** do jsonl. Sem capa depois: 145692 = **1302**, 144719 = **486**, 43321854 =
+**853** (exatamente o esperado); total por console igual (7293 / 2031 / 3718).
+
+**Soma das opções 1, 2 e task 5:** 1009 capas gravadas. Sobram sem capa por TitleID lido: 126 INFOs sem capa no
+XboxUnity (`task5_matches.jsonl.miss.json`), as do `.rar` além do teto de 60 membros (149 RGH + 2), os `.iso`
+comprimidos dentro de `.rar` (116 ROMs) e os ~1300 `.zip` deflate (task 2).
+
