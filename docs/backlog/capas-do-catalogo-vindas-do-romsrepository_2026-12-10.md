@@ -1,7 +1,8 @@
 # Capas do catálogo vindas do romsrepository
 
 - **Estado:** análise feita e decisões D1–D3 tomadas (2026-12-10, ver "Respostas do dono"). Nada
-  implementado. Próximo passo: R1/R2 numa sessão no repo `D:\projects\romsrepository`.
+  implementado. R0 feita (ver "R0 — resultado"): XBLA está dentro do console 145692 e o extrator já o cobre;
+  1354 ROMs sem INFO ficam fora do R1; pergunta D4 aberta. Próximo passo: R1 em `--dry-run`.
 - **Origem:** pedido do dono depois do bug
   [`electron-app-catalogo-mostra-capa-de-ps4-em-jogos-de-xbox-360`](../bugs/open/electron-app-catalogo-mostra-capa-de-ps4-em-jogos-de-xbox-360_2026-12-07T17-45.md)
   (corrigido em 44d3da4): "o certo seria as capas virem de romsrepository e estarem corretas".
@@ -127,3 +128,72 @@ Abrir em `D:\projects\romsrepository` e ler: o `AGENTS.md` de lá e esta seção
   também as do XboxUnity que forem `official: false`.
 - Scripts da medição deste doc (`ps4scan.py`, `match.py`) estavam no scratchpad desta sessão e não foram
   guardados: refazer a partir da descrição em "Medições".
+
+## R0 — resultado (2026-12-10)
+
+Só leitura: `SELECT` via `GET /api/executeQuery?query=...&token=$EXECUTE_QUERY_TOKEN` (o token está no `.env`
+do romsrepository; `SHOW`/`DESCRIBE` são recusados, a resposta não é JSON).
+
+### Consoles
+
+| mnemônico | console_id | o que é |
+|---|---|---|
+| `xbox360` | 145692 | Xbox 360, **inclusive XBLA** |
+| `xbox` | 144719 | Xbox Clássico |
+| `xbox360rgh` | 43321854 | Xbox 360 RGH |
+| `xboxone` / `xboxseries` | 147459 / 183551 | fora do escopo |
+
+- **XBLA não tem console nem mnemônico próprio.** Está dentro do 145692, quase todo na fonte 20, pasta
+  `sto2.romsforever.co/0:/Xbox-360-Digital/`: 759 ROMs / 702 INFOs, nomes `... (XBLA).zip`.
+- Então o `extract_xbox_unity_covers.py` **já cobre os três sistemas** (`CONSOLE_MAP`: 145692, 144719, 43321854;
+  filtra `INFO.console_id`, e o XBLA entra pelo 145692). Não precisa de console novo no script.
+- A base de TitleIDs do script (`TitleIdDatabase._load_datasets`) lê `src/server/data/iso2god_titles.jsonl`
+  deste repo, que tem `TitleType` 360: 3425, **XBLA: 702**, **Xbox1: 693**, HomeBrew: 84; mais
+  `cache/title_id_datasets/gist_title_ids.json` (5133) e `xboxdb_browse_pairs.json` (1736). XBLA e Clássico
+  têm TitleID na base.
+
+### Cobertura real (a tabela de "Medições" só via as fontes 1 e 2)
+
+`SELECT r.console_id, r.source_id, COUNT(*), SUM(i.image_url<>''), SUM(r.info_id IS NULL) FROM ROM r LEFT JOIN
+INFO i ON i.info_id=r.info_id WHERE r.console_id IN (145692,144719,43321854) GROUP BY 1,2`:
+
+| console / fonte | ROMs | com capa | ROM sem INFO | hosts das capas |
+|---|---|---|---|---|
+| xbox360 / 1 (HF) | 358 | 273 | 0 | XboxUnity |
+| xbox360 / 2 (archive redump) | 2098 | 1441 | 0 | XboxUnity 1417, HF 20 |
+| xbox360 / 5 (archive GODSend) | 3881 | 2722 | **120** | XboxUnity 2619, HF 103 |
+| xbox360 / 10 (HF `luisluis123/xbox360`) | 58 | 0 | **58** | – |
+| xbox360 / 20 (romsforever) | 3794 | 3786 | 0 | XboxUnity 2106, HF 1680 |
+| ↳ só XBLA (`Xbox-360-Digital`) | 759 | 754 | 0 | HF 709, XboxUnity 45 |
+| xbox / 1 | 457 | 340 | 0 | hfsplay 251, github raw 50, HF 28, XboxUnity 11 |
+| xbox / 5 | 2264 | 960 | **1176** | hfsplay 762, github raw 162, XboxUnity 23 |
+| xbox / 20 | 2568 | 2568 | 0 | hfsplay 1735, HF 619, github raw 200, XboxUnity 14 |
+| xbox360rgh / 1 | 1914 | 1000 | 0 | XboxUnity 863, mobygames 64, outros ~70 |
+
+INFOs sem capa (`cover2d_url` vazio), alvo do extrator: 145692 = 1631 (1228 ligadas a ROM), 144719 = 521 (180),
+43321854 = 1529 (914). `image_url` e `cover2d_url` andam juntos: 0 INFOs com um preenchido e o outro vazio,
+nos três consoles; o filtro do script por `cover2d_url` equivale ao `image_url` que o `get_medias` serve.
+
+### O que isso muda em R1/R2
+
+1. **R1 não alcança 1354 ROMs** (xbox/5: 1176, xbox360/5: 120, xbox360/10: 58): não têm `info_id`, e o script
+   trabalha sobre `INFO`. Para elas é preciso **criar/ligar INFO** antes (tarefa nova, R1b, com o risco de
+   duplicar INFO de título que já existe em outra fonte: ligar à INFO existente pelo nome antes de criar).
+2. **R2 é maior do que o doc dizia.** A varredura PIL cobriu 157 capas (fontes 1/2 e RGH). Não foram varridas:
+   ~1800 capas do HF `luisluis123/xbox360cover` no 360 (709 delas são o XBLA), e as do Xbox Clássico, que vêm
+   quase todas de hfsplay (2748), HF (660) e github raw (412) — XboxUnity só 48. Pela D2 ("todas corretas"),
+   essas entram na varredura.
+3. **Pergunta ao dono (D4):** a D2 diz que as capas devem vir do XboxUnity/Microsoft Store. As ~3800 capas
+   já presentes de HF/hfsplay/github (360, XBLA e Clássico) devem ser **trocadas** pela do XboxUnity quando
+   houver TitleID, ou só **varridas** e mantidas se estiverem certas? Hoje o script só preenche vazio.
+
+### Hipóteses descartadas
+
+- **XBLA como console separado a acrescentar no `CONSOLE_MAP`:** não existe console XBLA no banco
+  (`SELECT ... FROM CONSOLE WHERE LOWER(name) LIKE '%xbox%' OR ... '%xbla%'` devolve só os 5 da tabela).
+- **Divergência `cover2d_url` × `image_url` deixando capa de fora do extrator:** 0 casos.
+
+### Próximo passo
+
+R1 com `--dry-run --limit 30` nos três sistemas, contagem antes (a tabela acima) e depois; R1b e a varredura
+ampliada de R2 dependem da resposta à D4.
