@@ -2,7 +2,7 @@
 
 Prioridade: P2 — 1 conversa confirmada (com chamado #517), 0 reembolsos, última 2026-12-04, vivo na versão publicada (2.12.139: `app/window.ts` sem mudança desde 2026-11-25)
 
-- **Detectado em:** 2026-12-04 (triagem geral do dia, chamado **#517**, `XBOX360_AGENT`)
+- **Detectado em:** 2026-12-04 (triagem geral do dia, chamado **#517**, `XBOX360_AGENT`) Problema: #36 (memória gravada em 2026-12-10).
 - **Origem:** conversa de suporte + telemetria (erro **15619**, log anexo `seq=0`) + leitura de
   `src/electron-app/app/window.ts::createMainWindow` (handlers `minimize` e `close`)
 - **Errors (serviço):** `15619` (`ElectronApp v2.12.134`, Windows 10 19045). O erro reportado é outro (ver
