@@ -7,6 +7,7 @@ const path = require("node:path");
 const usbDevices = require("../../infrastructure/windowsUsbDeviceService.js");
 const fat32Format = require("../../infrastructure/fat32Format.js");
 const telemetry = require("../../infrastructure/telemetry.js");
+const driveRepair = require("../../services/driveRepairService.js");
 const { prepareFixedBadAvatarDevice } = require("../../services/fixedBadAvatarPreparationService.js");
 
 // Bug electron-main-preparo-com-formatar-antes-falha-em-dispositivo-mudou-desde-a-selecao-logo-depois-
@@ -86,4 +87,46 @@ test("falha na propria formatacao (antes de ela terminar) nao sai marcada", winO
   assert.equal(error, cancelled);
   assert.notEqual(error.erasedByFormat, true);
   assert.equal(state.enumerations, 0);
+});
+
+// Chamado #473 (revisao do ecb0e05): sem "Formatar antes", a saude do volume era conferida antes do
+// formato, e um NTFS sujo voltava "Reparar (CHKDSK)" - reparo que nao deixa o HD legivel no Xbox 360.
+test("sem formatar, um NTFS sujo pede formatacao sem olhar a saude do volume", winOnly, async (t) => {
+  const driveRoot = `${fs.mkdtempSync(path.join(os.tmpdir(), "badavatar-ntfs-"))}\\`;
+  t.after(() => fs.rmSync(driveRoot, { recursive: true, force: true }));
+  t.mock.method(telemetry, "reportError", () => {});
+  t.mock.method(usbDevices, "requireSafeWindowsUsbTarget", async () => ({
+    rootPath: driveRoot,
+    fingerprint: "a".repeat(64),
+    volumeGuid: "\\\\?\\Volume{0b1c2d3e-0000-0000-0000-000000000002}\\",
+    fileSystem: "NTFS",
+    sizeBytes: SIZE,
+    partitionSizeBytes: SIZE,
+    diskNumber: 1,
+    safety: { allowed: true, codes: [], reasons: [] },
+  }));
+  const healthChecks = [];
+  t.mock.method(driveRepair, "isVolumeDirty", async () => {
+    healthChecks.push("isVolumeDirty");
+    return true;
+  });
+  t.mock.method(driveRepair, "findBrokenEntries", async () => {
+    healthChecks.push("findBrokenEntries");
+    return [];
+  });
+  t.mock.method(driveRepair, "checkChkdskFatErrors", async () => {
+    healthChecks.push("checkChkdskFatErrors");
+    return null;
+  });
+
+  await assert.rejects(
+    prepareFixedBadAvatarDevice({
+      driveRoot,
+      expectedDeviceFingerprint: "a".repeat(64),
+      formatDrive: false,
+      requirementsAccepted: true,
+    }, () => {}),
+    { message: /^O dispositivo precisa estar em FAT32/ },
+  );
+  assert.deepEqual(healthChecks, []);
 });

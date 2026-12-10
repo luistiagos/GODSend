@@ -690,15 +690,20 @@ export default function BadAvatarUsbPage({
                 );
               })()}
 
-              {selectedDevice && deviceUnhealthy && !isXbox360FileSystem(selectedDevice.fileSystem) && (
-                <div className="mt-3 rounded-lg border border-amber-500/40 bg-amber-950/20 px-3 py-3 text-[12px] text-amber-200 flex items-start gap-2.5">
-                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
-                  <div>
-                    <span className="font-semibold block text-amber-400">{notFat32Notice(selectedDevice.fileSystem).title}</span>
-                    {notFat32Notice(selectedDevice.fileSystem).detail}
+              {/* Bloqueado já tem o motivo abaixo; o preparado para Xenia já tem o aviso dele, que diz o mesmo. */}
+              {selectedDevice?.fileSystem && deviceAllowed && deviceUnhealthy && needsXboxFormat &&
+                selectedDevice.xboxOneSeriesState !== "preparado-xenia" && (() => {
+                const notice = notFat32Notice(selectedDevice.fileSystem, safeFormattingAvailable);
+                return (
+                  <div className="mt-3 rounded-lg border border-amber-500/40 bg-amber-950/20 px-3 py-3 text-[12px] text-amber-200 flex items-start gap-2.5">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+                    <div>
+                      <span className="font-semibold block text-amber-400">{notice.title}</span>
+                      {notice.detail}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {selectedDevice && deviceUnhealthy && isXbox360FileSystem(selectedDevice.fileSystem) && (
                 <div className="mt-3 rounded-lg border border-amber-500/40 bg-amber-950/20 px-3 py-3 text-[12px] text-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">

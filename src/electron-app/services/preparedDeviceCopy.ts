@@ -88,18 +88,22 @@ export const CROSS_CONSOLE_NOTICE = {
 
 /**
  * O Xbox 360 só lê FAT32. Fora dele não há reparo que sirva (o CHKDSK num NTFS deixa um NTFS):
- * o único caminho é formatar. Ver
- * `docs/bugs/open/badavatar-aviso-de-reparo-chkdsk-promete-corrigir-a-tabela-fat32-num-hd-ntfs_2026-12-01T14-33.md`.
+ * o único caminho é formatar. Ver o bug
+ * `badavatar-aviso-de-reparo-chkdsk-promete-corrigir-a-tabela-fat32-num-hd-ntfs_2026-12-01T14-33.md`.
  */
 export function isXbox360FileSystem(fileSystem?: string): boolean {
   return /^FAT32$/i.test((fileSystem || "").trim());
 }
 
-export function notFat32Notice(fileSystem?: string): { title: string; detail: string } {
-  const current = (fileSystem || "").trim();
+/** `canFormat`: a caixa "Formatar antes" está habilitada; sem ela o aviso não manda marcá-la. */
+export function notFat32Notice(fileSystem: string, canFormat: boolean): { title: string; detail: string } {
   return {
     title: "Este pendrive ou HD não está no formato do Xbox 360",
-    detail: `${current ? `Ele está em ${current}, e` : "Ele não está em FAT32, e"} o Xbox 360 só lê FAT32. Reparar não muda o formato: para usar, marque “Formatar antes” (apaga tudo do dispositivo).`,
+    detail: `Ele está em ${fileSystem.trim()}, e o Xbox 360 só lê FAT32. Reparar não muda o formato: ${
+      canFormat
+        ? "para usar, marque “Formatar antes” (apaga tudo do dispositivo)."
+        : "use outro pendrive ou HD que já esteja em FAT32."
+    }`,
   };
 }
 

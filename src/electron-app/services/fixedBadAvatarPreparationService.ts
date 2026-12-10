@@ -340,6 +340,12 @@ export async function requireNoLegacyXbox360Container(
   );
 }
 
+function requireFat32(device: { fileSystem?: string }): void {
+  if (String(device.fileSystem || "").toUpperCase() !== "FAT32") {
+    throw new Error("O dispositivo precisa estar em FAT32. Marque “Formatar antes” e tente novamente.");
+  }
+}
+
 export async function requireCleanFileSystem(
   driveRoot: string,
   deps: {
@@ -714,6 +720,9 @@ async function runFixedPreparation(
 
   if (!request.formatDrive) {
     onProgress({ status: "Conferindo o sistema de arquivos do pendrive…", percent: 3 });
+    // O formato vem antes da saúde: um NTFS/exFAT sujo voltaria "Reparar (CHKDSK)", e reparar não
+    // muda o formato (chamado #473).
+    requireFat32(device);
     await requireNoLegacyXbox360Container(request.driveRoot);
     await requireCleanFileSystem(request.driveRoot);
   }
@@ -764,9 +773,7 @@ async function runFixedPreparation(
 
   const effectiveDeviceFingerprint = device.fingerprint;
 
-  if (String(device.fileSystem || "").toUpperCase() !== "FAT32") {
-    throw new Error("O dispositivo precisa estar em FAT32. Marque “Formatar antes” e tente novamente.");
-  }
+  requireFat32(device);
 
   onProgress({ status: "Conferindo se o Xbox 360 vai ler o dispositivo…", percent: 13 });
   const layoutCheck = await requireXboxReadableLayout(request.driveRoot, device, request.formatDrive);

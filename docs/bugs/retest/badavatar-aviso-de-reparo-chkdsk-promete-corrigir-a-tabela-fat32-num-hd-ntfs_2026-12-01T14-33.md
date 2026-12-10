@@ -104,3 +104,34 @@ Verificação:
   uso", com o aviso de formatar; depois FAT32+`needsRepair` pelo "Atualizar": botão de reparo e "Pronto para uso") →
   5/5 cenários passaram. **Obs.:** nesta máquina o E2E só passa com o `page.goto` acima de 15 s (Vite frio, cache em
   pasta temporária, ~80 s no total); a falha por timeout acontece antes do cenário 1 e não é desta mudança.
+
+## Revisão 1 do `ecb0e05` (2026-12-10, `code-reviewer`)
+
+Achados conferidos no código antes de corrigir:
+
+| # | achado | prova no código | correção |
+|---|---|---|---|
+| R1 | O CHKDSK ainda era oferecido num NTFS pelo caminho de erro. Sem "Formatar antes", `requireCleanFileSystem` (bit de sujo, entradas ilegíveis) roda **antes** da checagem de FAT32. Um NTFS sujo voltava "Reparar (CHKDSK)", e a tela mostrava o aviso âmbar novo ("formatar") junto com o erro vermelho ("reparar") e o botão "Reparar Pendrive (CHKDSK) Agora" | `fixedBadAvatarPreparationService.ts::runFixedPreparation` L715-719 contra L767-769; `badAvatarPrepareError.ts` L183-187; botão em `BadAvatarUsbPage.tsx` (procura "Reparar (CHKDSK)" no erro) | sem formatar, conferir FAT32 primeiro (`requireFat32`, antes de `requireNoLegacyXbox360Container`). O erro passa a ser "ainda precisa ser formatado" (`badAvatarPrepareError.ts` L209-210). Teste: `fixedPreparationErasedByFormat.test.cjs`, NTFS sujo sem formatar → mensagem de FAT32, `isVolumeDirty` nunca chamado |
+| R2 | O aviso manda marcar "Formatar antes" mesmo com a caixa desabilitada (sem `fat32format.exe` ou sem volumeGuid estável) | `safeFormattingAvailable` = `formatAvailable && deviceAllowed && hasStableVolumeIdentity`; o cartão da caixa já explica que está indisponível | `notFat32Notice(fs, canFormat)`: sem formatador, "use outro pendrive ou HD que já esteja em FAT32" |
+| R3 | Dispositivo bloqueado recebia "Não pode ser usado" + "marque Formatar antes" + motivo do bloqueio | o aviso não olhava `deviceAllowed` | só mostrar com `deviceAllowed` |
+| R4 | Rótulo (`needsXboxFormat`, exige fs conhecido) e aviso (`!isXbox360FileSystem`, inclui vazio) com regras diferentes | `BadAvatarUsbPage.tsx` | o aviso usa `needsXboxFormat`; o ramo de fs vazio do `notFat32Notice` sai (não tem mais quem chame) |
+| R5 | HD `preparado-xenia` com saúde ruim mostrava dois avisos âmbar com a mesma instrução | `CROSS_CONSOLE_NOTICE.xeniaDriveInXbox360Flow` já diz "marque Formatar antes" | não mostrar o aviso de formatar quando `xboxOneSeriesState === "preparado-xenia"` |
+| R6 | `preparedDeviceCopy.ts` citava `docs/bugs/open/…`, mas o doc foi movido | — | citar só o nome do arquivo |
+
+Pontos sem achado (o revisor abriu o código): as três fontes de `fileSystem` (`DriveInfo.DriveFormat`, `Get-Volume`,
+`Win32_LogicalDisk`) escrevem `FAT32` e passam por `asString` (trim). Nenhum FAT32 legítimo perde o botão de reparo.
+Sem "Formatar antes", o backend recusa NTFS e nunca formata sozinho. O cenário 5 do E2E falha sem a correção.
+
+Fora do escopo, para registro separado: `BLOCK_REASONS.MULTIPLE_MOUNTED_PARTITIONS` (`BadAvatarUsbPage.tsx` L73) manda
+marcar "Formatar antes", mas esse código bloqueia o dispositivo (`deviceSafetyPolicy.ts` L163-168 → `allowed: false`),
+e com ele a caixa fica desabilitada. Isso já existia antes deste bug.
+
+### Correção da revisão 1
+
+- R1 `fixedBadAvatarPreparationService.ts`: `requireFat32(device)` (a mesma checagem de antes, agora em função) roda no
+  começo do bloco sem formatar e de novo depois da formatação. Teste novo em `fixedPreparationErasedByFormat.test.cjs`:
+  rodado contra o `.js` compilado do `ecb0e05`, **falhou** com a mensagem "O sistema de arquivos do pendrive está
+  danificado… Reparar (CHKDSK)…". Com a correção, passou.
+- R2 a R6 em `BadAvatarUsbPage.tsx` e `preparedDeviceCopy.ts`, como na tabela acima.
+- Verificação: `npm run tsc`, `renderer:typecheck`, `node --test tests/unit/*.test.cjs` → 538/538. E2E
+  `badavatar-prepare-e2e.cjs`: 5/5 cenários, de novo com o `goto` de 180 s numa cópia temporária.

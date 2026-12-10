@@ -79,14 +79,22 @@ test("o alerta amarelo cobre todo estado que nao pode pular, menos o dispositivo
 test("so FAT32 e o formato do Xbox 360; fora dele o aviso manda formatar, nunca reparar", () => {
   assert.equal(isXbox360FileSystem("FAT32"), true);
   assert.equal(isXbox360FileSystem(" fat32 "), true);
-  for (const fs of ["NTFS", "exFAT", "RAW", "", undefined]) {
+  for (const fs of ["NTFS", "exFAT", "RAW", "FAT", "", undefined]) {
     assert.equal(isXbox360FileSystem(fs), false, String(fs));
-    const notice = notFat32Notice(fs);
+  }
+  for (const fs of ["NTFS", "exFAT", "RAW"]) {
+    const notice = notFat32Notice(fs, true);
     const text = `${notice.title} ${notice.detail}`;
+    assert.match(notice.detail, new RegExp(`^Ele está em ${fs}, e o Xbox 360 só lê FAT32`));
     assert.match(text, /Formatar antes/);
-    assert.match(text, /só lê FAT32/);
     assert.doesNotMatch(text, /CHKDSK|preservando/);
   }
-  assert.match(notFat32Notice("NTFS").detail, /^Ele está em NTFS,/);
-  assert.match(notFat32Notice("").detail, /^Ele não está em FAT32,/);
+});
+
+// Revisao do ecb0e05: com a caixa desabilitada (sem formatador, volume sem identidade estavel), o
+// aviso mandava marcar uma opcao que o cliente nao consegue marcar.
+test("sem Formatar antes disponivel, o aviso nao manda marca-lo", () => {
+  const notice = notFat32Notice("NTFS", false);
+  assert.doesNotMatch(notice.detail, /Formatar antes/);
+  assert.match(notice.detail, /use outro pendrive ou HD que já esteja em FAT32/);
 });
