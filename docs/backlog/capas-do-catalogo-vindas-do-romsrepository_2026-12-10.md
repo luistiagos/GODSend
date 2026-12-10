@@ -633,3 +633,32 @@ Scratchpad desta sessão: `C:\Users\luist\AppData\Local\Temp\claude\fde56c90789a
 XboxUnity (`task5_matches.jsonl.miss.json`), as do `.rar` além do teto de 60 membros (149 RGH + 2), os `.iso`
 comprimidos dentro de `.rar` (116 ROMs) e os ~1300 `.zip` deflate (task 2).
 
+### Próxima sessão — o que sobrou sem capa (plano aprovado pelo dono, 2026-12-10)
+
+Estado: 1009 capas gravadas; sem capa 145692 = 1302, 144719 = 486, 43321854 = 853. Só **medir** primeiro (leitura,
+sem banco); escrita só depois, com análise e OK do dono, como na task 5 (`ingest269.py` com guarda `IS NULL`).
+**Nada abaixo foi testado ainda:** a existência dos repositórios/URLs é hipótese a provar.
+
+Tasks, em ordem (parar e anotar entre cada uma):
+
+1. **libretro-thumbnails por nome exato** (alvo: ~1300 INFOs de `.zip` redump + 66 Clássico do `miss.json` + os 116
+   `.iso` comprimidos em `.rar`). Hipótese: os nomes do archive.org redump (`Rugby Challenge (USA, Europe)`) e do HF
+   Clássico (`... (Europe).iso`) são os mesmos nomes do libretro (`Named_Boxarts/<nome>.png`, com `&*/:\`<>?\|"`
+   trocados por `_`). Passos: confirmar que existem os repositórios do Xbox e do Xbox 360 no GitHub
+   `libretro-thumbnails`; listar a árvore (`gh api repos/libretro-thumbnails/<repo>/git/trees/master?recursive=1`,
+   1 chamada); cruzar com o nome da ROM (sem extensão) das INFOs sem capa; contar casamentos exatos por console;
+   ver 20 à mão. Entrada: a query da task 4 sem o filtro `.iso/.rar` (pegar `r.link` e `i.name`).
+2. **Marketplace por TitleID** (alvo: 60 do 360 no `task5_matches.jsonl.miss.json`, scratchpad da task 5). Testar
+   primeiro com um TitleID conhecido (ex.: `4D5308D6` Fable III) o endereço
+   `http://download.xbox.com/content/images/66acd000-77fe-1000-9115-d802<TitleID>/1033/boxartlg.jpg`; se der 200
+   com capa, rodar nos 60 e varrer (`scan.py` + folha de contato).
+3. **`.rar` além do teto de 60 membros** (151: 149 RGH + 2 xbox360, erro no `tid_all.jsonl` da task 4). Só se 1 e 2
+   não cobrirem: rodar `title_id_from_rar` sem teto pelo proxy com teto diário (~15–30 mil pedidos em 1–2 dias,
+   cota 100 mil/dia dividida com clientes) ou login próprio no archive.org (opção 2 da task 3). Decisão do dono.
+4. Fora de alcance por arquivo: ~1300 INFOs sem ROM (só nome; reavaliar depois de 1).
+
+Arquivos de entrada (Temp, podem sumir): `tid_all.jsonl` e `noc_all.json` em
+`C:\Users\luist\AppData\Local\Temp\claude\s\458787797724\scratchpad\`; `task5_matches.jsonl` (+ `.miss.json`) em
+`C:\Users\luist\AppData\Local\Temp\claude\fde56c90789a2972\a381f34f-f497-466c-9a0a-2cb3a822d1c6\scratchpad\`.
+Se sumirem, refazer a query (sem capa agora) basta para 1 e 2.
+
