@@ -197,3 +197,37 @@ nos três consoles; o filtro do script por `cover2d_url` equivale ao `image_url`
 
 R1 com `--dry-run --limit 30` nos três sistemas, contagem antes (a tabela acima) e depois; R1b e a varredura
 ampliada de R2 dependem da resposta à D4.
+
+## R1 — dry-run (2026-12-10)
+
+Comando, um por sistema (no repo do romsrepository):
+`python extract_xbox_unity_covers.py --dry-run --limit 30 --systems <s> --state-file <scratchpad>/state_dry_<s>.json`.
+
+**Cuidado:** `--dry-run` não grava no banco, mas `main()` chama `state.mark_processed` e `state.save()` para cada
+registro. Com o `--state-file` padrão (`state_xbox_unity.json`), um `--resume` depois **pularia** os registros
+do teste sem nunca gravar a capa deles. Rodar o teste sempre com `--state-file` separado.
+
+| sistema | avaliados (os 30 primeiros `info_id` sem capa) | capa achada | via TitleID | via texto |
+|---|---|---|---|---|
+| xbox360 | 30 | 17 (57%) | 17 | 0 |
+| xbox | 30 | 0 | 0 | 0 |
+| xbox360rgh | 30 | 0 | 0 | 0 |
+
+Diagnóstico (testes diretos em `TitleIdDatabase.lookup_title_id` e em `GET http://xboxunity.net/api/Covers/<x>`):
+
+- **A API está no ar** e responde por TitleID e por texto, inclusive para o Xbox Clássico (`4D530064` →
+  Halo 2, oficial). Não é queda de serviço.
+- **RGH: nome termina em ` 7z` sem ponto** (`0 Day Attack on Earth 7z`). `clean_game_name` só tira `.7z`, então a
+  chave vira `0dayattackonearth7z` e não casa com `0dayattackonearth` (`584109B7`), que está na base. Pior:
+  `generate_title_variations` troca o `7` por `VII` (`...VIIz`). São **334 das 1529** INFOs RGH sem capa
+  (`SUM(name REGEXP ' (7z|rar|zip)$')`; 0 nos outros dois consoles).
+- **Título fora da base ou com nome diferente:** `2014 FIFA World Cup Brasil` (na base é `EA SPORTS 2014 FIFA
+  World Cup Brazil`), `50 Cent Blood On The Sand` (não está na base; a busca por texto devolve `[]`),
+  `11eyes CrossOver`, `AFL Premiership`, `All-Star Baseball 2003` (a base só tem o 05).
+- **A amostra é enviesada:** `--limit` pega os menores `info_id` (ordem alfabética: protótipos, só-PAL,
+  só-Japão). O Xbox Clássico com 0/30 não prova que o Clássico não tem capa no XboxUnity (Halo 2 tem).
+
+**Próximo passo:** (1) corrigir `clean_game_name` para tirar ` 7z`/` rar`/` zip` no fim sem ponto (registrar o
+risco pelo AGENTS.md do romsrepository e provar com os 3 nomes RGH acima); (2) dry-run **completo** (3681
+INFOs, só leitura: `SELECT` + GET no XboxUnity, ~1 h) gravando a saída num arquivo, para ter a taxa real e a
+lista dos que não casam, antes de qualquer `--ingest`.
