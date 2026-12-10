@@ -2,7 +2,7 @@
 
 Prioridade: P2 — 1 conversa (com chamado #517), 0 reembolsos, última 2026-12-04, vivo na versão publicada (2.12.139: `fixedBadAvatarPreparationService.ts`, `deviceSafetyPolicy.ts` e `windowsUsbDeviceService.ts` sem mudança desde 2026-11-25)
 
-- **Detectado em:** 2026-12-04 20:09 UTC (triagem geral do dia, chamado **#517**, `XBOX360_AGENT`)
+- **Detectado em:** 2026-12-04 20:09 UTC (triagem geral do dia, chamado **#517**, `XBOX360_AGENT`) Problema: #35 (memória gravada em 2026-12-10).
 - **Origem:** conversa de suporte + telemetria **15619** (`error_logs` seq 0-2) + leitura de
   `src/electron-app/services/fixedBadAvatarPreparationService.ts::prepareFixedBadAvatarDevice`,
   `::waitForFormattedDevice` e `src/electron-app/infrastructure/deviceSafetyPolicy.ts::assertDeviceStillMatches`
