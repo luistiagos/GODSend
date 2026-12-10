@@ -19,6 +19,7 @@ import {
   getLogInfo,
 } from "../infrastructure/serverLog";
 import {
+  getConfiguredStoragePath,
   getConfiguredTransferFolder,
   getDefaultTransferFolder,
   getEffectiveTorrentTempPath,
@@ -249,10 +250,12 @@ function startGodsend(): void {
   // that was unplugged (docs/bugs/retest/electron-main-pasta-de-armazenamento-
   // inexistente-derruba-o-backend-com-spawn-enoent-do-godsend-backend_2026-12-05T04-30.md).
   if (!fs.existsSync(writableRoot)) {
+    const remedy = getConfiguredStoragePath()
+      ? `Se ela fica num HD externo ou pendrive, conecte-o e abra o programa de novo. ` +
+        `Ou vá em Configurações → Pasta de armazenamento local → "Usar padrão".`
+      : `Escolha outra pasta em Configurações → Pasta de armazenamento local → "Procurar…".`;
     addOutputLine(
-      `[ERROR] A pasta de armazenamento não existe e não pôde ser criada:\n  ${writableRoot}\n` +
-      `Se ela fica num HD externo ou pendrive, conecte-o e abra o programa de novo. ` +
-      `Ou vá em Configurações → Pasta de armazenamento local → "Usar padrão".`
+      `[ERROR] A pasta de armazenamento não existe e não pôde ser criada:\n  ${writableRoot}\n${remedy}`
     );
     appendAppEvent("BACKEND", `start failed: storage folder missing ${writableRoot}`);
     appendBackendSessionEnd("missing_storage_folder", null, null);
@@ -264,7 +267,8 @@ function startGodsend(): void {
     return;
   }
 
-  // Message carries no path: the exe and storage paths name the user's profile.
+  // The message field carries no path (it names the user's profile); the app.log
+  // tail that reportError attaches still does, as for every other report.
   const reportSpawnFailure = (code: string) =>
     reportError(
       "electron-main", "backendClient.ts", "startGodsend",

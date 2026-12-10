@@ -30,7 +30,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Pasta de armazenamento que sumiu (HD externo ou pendrive desconectado) não aparece mais como `spawn ...\godsend-backend.exe ENOENT` (2.12.148) (`src/electron-app/services/backendClient.ts`, `src/electron-app/infrastructure/fileSystem.ts`, `src/electron-app/ipc/configHandlers.ts`, `src/electron-app/renderer/components/SettingsPage.tsx`)**
   - Caso (chamado #338): com a "Pasta de armazenamento local" numa unidade ausente, o `spawn` do backend falhava por pasta de trabalho inexistente, e a mensagem citava o executável. O suporte culpou antivírus e espaço em disco.
   - Configurações recusa uma pasta onde não dá para gravar (cria, grava e apaga um arquivo de teste) e mostra o motivo abaixo do campo, sem salvar.
-  - Ao iniciar, se a pasta não existe, o backend não sobe e a tela diz qual pasta faltou e o que fazer (reconectar a unidade ou "Usar padrão").
+  - Ao iniciar, se a pasta não existe, o backend não sobe e a tela diz qual pasta faltou e o que fazer (reconectar a unidade ou "Usar padrão"; se a ausente já é a padrão, escolher outra em "Procurar…"). Trocar a pasta em Configurações liga o backend mesmo quando ele estava parado por causa disso.
   - Falha ao iniciar o backend agora vai para a telemetria (código e se exe/pasta existem, sem caminho na mensagem).
   - Testes: `backendLifecycle.test.cjs`, `fileSystem.test.cjs`.
 - **Envio dos scripts da Aurora pela rede agora diz o motivo da falha, e "Conectado com sucesso" só aparece depois que os scripts chegaram ao console (2.12.147) (`src/electron-app/ipc/xboxFtpHandlers.ts`, `src/electron-app/renderer/components/BrowsePage.tsx`, `src/electron-app/renderer/components/HomePage.tsx`)**

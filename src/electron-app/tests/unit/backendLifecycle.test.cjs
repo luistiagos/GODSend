@@ -13,6 +13,7 @@ const { createBeforeQuitHandler } = require("../../app/quitLifecycle.js");
 function loadBackendClientHarness({
   exeExists = true,
   rootExists = true,
+  storagePath = "",
   configuredPort = 8080,
   spawnImpl = null,
 } = {}) {
@@ -65,6 +66,7 @@ function loadBackendClientHarness({
       getLogInfo: () => ({ logsDirectory: "C:\\fake\\logs" }),
     },
     "./settingsService": {
+      getConfiguredStoragePath: () => storagePath,
       getConfiguredTransferFolder: () => "",
       getDefaultTransferFolder: () => "C:\\fake\\Transfer",
       getEffectiveTorrentTempPath: () => "C:\\fake\\Temp\\torrent-dl",
@@ -91,7 +93,10 @@ function loadBackendClientHarness({
 
 test("pasta de armazenamento ausente: nao chama spawn, diz qual pasta e reporta sem caminho", (t) => {
   t.after(() => readiness.markBackendStopped());
-  const { client, spawnCalls, reports, output } = loadBackendClientHarness({ rootExists: false });
+  const { client, spawnCalls, reports, output } = loadBackendClientHarness({
+    rootExists: false,
+    storagePath: "C:\\fake\\runtime",
+  });
   client.startGodsendSafely();
 
   assert.equal(spawnCalls.length, 0);
@@ -99,10 +104,19 @@ test("pasta de armazenamento ausente: nao chama spawn, diz qual pasta e reporta 
   assert.equal(readiness.isBackendStarting(), false);
   const err = output.find((l) => l.startsWith("[ERROR]"));
   assert.ok(err && err.includes("C:\\fake\\runtime") && err.includes("Usar padrão"), err);
-  assert.ok(!output.some((l) => l.includes("ENOENT")));
   assert.equal(reports.length, 1);
   assert.match(reports[0][3], /storage folder missing \(drive=/);
   assert.ok(!reports[0][3].includes("fake"), "mensagem da telemetria nao leva caminho");
+});
+
+test("pasta padrao ausente: a mensagem manda escolher outra pasta, nao 'Usar padrão'", (t) => {
+  t.after(() => readiness.markBackendStopped());
+  const { client, spawnCalls, output } = loadBackendClientHarness({ rootExists: false });
+  client.startGodsendSafely();
+
+  assert.equal(spawnCalls.length, 0);
+  const err = output.find((l) => l.startsWith("[ERROR]"));
+  assert.ok(err && err.includes("Procurar") && !err.includes("Usar padrão"), err);
 });
 
 test("erro do processo no spawn vai para a telemetria com code e flags, sem caminho", (t) => {

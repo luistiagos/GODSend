@@ -78,3 +78,12 @@ Tasks:
 - Provas: `npm run tsc` e `npm run renderer:typecheck` limpos; `node --test tests/unit/*.test.cjs` → 534/534 (novos: `backendLifecycle.test.cjs` "pasta de armazenamento ausente…" e "erro do processo no spawn…", `fileSystem.test.cjs` "checkWritableDirectory…"). `renderer-dist` regerado.
 - Não feito: abertura real do portátil com `storagePath` num pendrive removido (item 4) — fica para o reteste, junto com a publicação.
 - Fora do escopo, sugerido ao dono: entrada na base do agente de suporte ("`Failed to start process ... godsend-backend.exe ENOENT` = pasta de armazenamento ausente, não antivírus").
+
+## Revisão do 224293f (2026-12-10, `code-reviewer`) e ajustes
+
+1. **Corrigido:** o remédio que a mensagem indica não religava o backend. Com a pasta ausente não há processo, e `config:set-storage-path` só chamava `restartGodsendIfRunning()` (`if (!proc) return;`). Agora faz como `godsend:restart` em `bootstrap.ts`: `getProcess() ? restartGodsendIfRunning() : startGodsendSafely()`. Sem teste unitário, porque não há harness de `configHandlers`. Fica para o reteste: abrir o app com o pendrive ausente, clicar em "Usar padrão" e ver o backend subir.
+2. **Registrado, não corrigido:** o campo `message` da telemetria não leva caminho, mas o fim do `app.log` que `reportError` anexa (`readLogTail`) leva, como em todos os outros reports. O comentário em `startGodsend` foi corrigido para dizer isso. Mascarar `Users\<nome>` em `readLogTail` é assunto separado.
+3. **Corrigido:** quando a pasta ausente é a padrão (`storagePath` vazio), a mensagem manda escolher outra em "Procurar…" em vez de "Usar padrão". Teste: "pasta padrao ausente…".
+4. **Corrigido:** saiu a asserção `!output.some(ENOENT)`, que passava também no código antigo. Quem prova é `spawnCalls.length === 0`.
+
+`node --test tests/unit/*.test.cjs` → 535/535.

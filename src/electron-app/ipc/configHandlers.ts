@@ -48,6 +48,7 @@ import {
 import {
   getProcess,
   restartGodsendIfRunning,
+  startGodsendSafely,
   loginInternetArchive,
 } from "../services/backendClient";
 import { getLogInfo, openLogsFolder, appendAppEvent } from "../infrastructure/serverLog";
@@ -105,7 +106,10 @@ export function register(ipcMain: IpcMain): void {
       "CONFIG",
       `storagePath set to ${f ? path.resolve(f) : "(default)"}; restarting backend`
     );
-    restartGodsendIfRunning();
+    // A missing storage folder leaves no process to restart; this is the remedy
+    // the startup error points to, so it must start the backend too.
+    if (getProcess()) restartGodsendIfRunning();
+    else startGodsendSafely();
     return { ok: true, path: getConfiguredStoragePath() };
   });
 
