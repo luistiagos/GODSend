@@ -460,6 +460,48 @@ Tasks, em ordem (parar e anotar no doc entre cada uma):
    `cover2d_url IS NULL AND image_url IS NULL` (`ingest269.py`). A escrita em produção pede OK do dono (o
    classificador barrou da última vez; o dono rodou o comando).
 
+#### Task 1 — feito (2026-12-10): TitleID lido de `.iso` por Range
+
+Ferramenta: romsrepository `xbox_titleid_by_range.py` (só leitura de rede, sem banco). Porte do `iso2god.go`:
+partição (`detectXGDPartition`, ordem XSF → XGD2 → XGD1 → XGD3, um GET de 28 B por candidato: magic + setor e
+tamanho da raiz), raiz XDVDFS num GET só (`parseDirSector` por setor), `default.xex` (`parseXEX2`, chave
+`0x40006`) ou `default.xbe` (`parseXBE`, certificado). Lê 4 KB do executável; se o execution-info cai além, um
+segundo GET até o offset exato (o XEX das XGD2 tem cabeçalho de ~10–20 KB). `Range` exige 206, senão erro.
+Saída: uma linha JSON por URL (`title_id`, `media_id`, `disc`, `xgd`, `gets`, `bytes` ou `error`).
+
+Teste (`python xbox_titleid_by_range.py <10 urls>`, 39 s no total): **10/10 com TitleID**, todos certos.
+
+| ROM | Fonte | XGD | TitleID | Gabarito | GETs | Bytes |
+|---|---|---|---|---|---|---|
+| Alien - Isolation (US - EU) Disc-1 | archive.org | XGD2 | 5345085E | jsonl opção 2 | 5 | 71 736* |
+| Alien - Isolation (US) Disc-2 | archive.org | XGD2 | 5345085E | jsonl opção 2 | 5 | 16 460 |
+| Batman - Arkham Origins (BR) Disc-1 | archive.org | XGD3 | 57520828 | jsonl opção 2 | 6 | 6 256 |
+| Batman - Arkham Origins (US - EU) Disc-2 | archive.org | XGD3 | 57520828 | jsonl opção 2 | 6 | 6 256 |
+| 007 - Ein Quantum Trost (DE) | archive.org | XGD2 | 415607FF | base: Quantum of Solace | 5 | 23 392 |
+| Call of Duty 4 - Modern Warfare (IT) | archive.org | XGD2 | 415607E6 | base: Modern Warfare | 5 | 73 784* |
+| Assassins Creed 4 - Black Flag (US - EU) Disc-1 | archive.org | XGD3 | 555308C2 | base: AC IV Black Flag | 6 | 6 256 |
+| 007 - Agent Under Fire (Europe) | HF (Clássico) | XGD1 | 4541000D | base: 007 Agent Under Fire | 5 | 6 228 |
+| 007 - Everything or Nothing (Europe) | HF (Clássico) | XGD1 | 45410042 | base: 007 everything or nothing | 5 | 6 228 |
+| BDFL Manager 2003 (Germany) | HF (Clássico) | XGD1 | 434D0004 | **fora da base** | 5 | 6 228 |
+
+\* medido na 1ª rodada com 2ª leitura de 64 KB (71 736 / 73 784 B); depois do ajuste para ler só até o offset,
+os dois XGD2 re-medidos deram 16 460 e 23 392 B. "base" = `src/server/data/iso2god_titles.jsonl` (lista do
+XboxUnity, 4905 títulos).
+
+Achados:
+
+- **Custo por jogo: 5–6 GETs e 6–24 KB.** ~4 s por ISO em série (latência do archive.org/HF, não banda).
+  Para 156 + 111 ISOs: ~20 min em série; com 4–8 em paralelo, poucos minutos.
+- O GET de partição é o maior custo fixo: XGD3 (o último candidato) gasta 4 GETs só para achar a partição. Dá
+  para trocar a ordem (XGD2/XGD3 antes de XGD1 no 360; XGD1 antes no Clássico) se o volume pesar. Não feito.
+- O HF (`resolve/main/...?download=true`) redireciona e honra `Range` (206) depois do redirect.
+- Os discos 1 e 2 do mesmo jogo dão o **mesmo TitleID** (MediaID diferente, `disc` 1/2 e 2/2): uma INFO por
+  disco herda a mesma capa.
+- TitleID lido não garante capa: `434D0004` (BDFL Manager 2003) não está na base local; se o XboxUnity também não
+  tiver capa para ele, a INFO continua sem. Medir na task 5.
+
+Próximo passo: **task 2** (`.zip` do archive.org: diretório central por Range, contar membros `stored`).
+
 Scripts desta sessão (podem sumir com limpeza do Temp):
 `C:\Users\luist\AppData\Local\Temp\claude\s\684216745329\scratchpad\` — `scan.py`, `sheet.py`,
 `ingest269.py`, `prova.py`, `fetch2.py`, `full_matches.jsonl` e `opt2_matches.jsonl` (ids para rollback).
