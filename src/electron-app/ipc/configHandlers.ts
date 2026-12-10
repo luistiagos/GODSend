@@ -51,7 +51,7 @@ import {
   loginInternetArchive,
 } from "../services/backendClient";
 import { getLogInfo, openLogsFolder, appendAppEvent } from "../infrastructure/serverLog";
-import { getWritableRuntimeRoot, getDefaultWritableRuntimeRoot } from "../infrastructure/fileSystem";
+import { getWritableRuntimeRoot, getDefaultWritableRuntimeRoot, checkWritableDirectory } from "../infrastructure/fileSystem";
 import { getMainWindow } from "../app/window";
 import { formatErrorForUser } from "../infrastructure/userFriendlyError";
 
@@ -90,13 +90,23 @@ export function register(ipcMain: IpcMain): void {
 
   ipcMain.handle("config:set-storage-path", (_event, folder) => {
     const f = typeof folder === "string" ? folder.trim() : "";
+    if (f) {
+      const err = checkWritableDirectory(path.resolve(f));
+      if (err) {
+        appendAppEvent("CONFIG", `storagePath ${path.resolve(f)} rejected: ${err.code || ""} ${err.message || err}`);
+        return {
+          ok: false,
+          error: `Não consegui gravar na pasta ${path.resolve(f)}. Se ela fica num HD externo ou pendrive, confira se está conectado; senão, escolha outra pasta.`,
+        };
+      }
+    }
     writeConfig({ storagePath: f });
     appendAppEvent(
       "CONFIG",
       `storagePath set to ${f ? path.resolve(f) : "(default)"}; restarting backend`
     );
     restartGodsendIfRunning();
-    return getConfiguredStoragePath();
+    return { ok: true, path: getConfiguredStoragePath() };
   });
 
   ipcMain.handle("config:choose-storage-path", async () => {

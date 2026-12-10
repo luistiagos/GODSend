@@ -75,6 +75,22 @@ export function ensureDirectory(dirPath: string): void {
   }
 }
 
+/**
+ * Creates `dirPath` and writes/deletes a probe file in it. Returns the OS error
+ * when the folder cannot be used (unplugged drive, read-only volume), or null.
+ */
+export function checkWritableDirectory(dirPath: string): NodeJS.ErrnoException | null {
+  try {
+    fs.mkdirSync(dirPath, { recursive: true });
+    const probe = path.join(dirPath, `.godsend-write-test-${process.pid}`);
+    fs.writeFileSync(probe, "");
+    fs.unlinkSync(probe);
+    return null;
+  } catch (err: any) {
+    return err;
+  }
+}
+
 export function copyFileIfMissing(sourcePath: string, targetPath: string): void {
   try {
     if (!fs.existsSync(sourcePath)) return;

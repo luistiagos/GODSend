@@ -244,6 +244,33 @@ function startGodsend(): void {
     return;
   }
 
+  // spawn() with a missing cwd fails as `spawn <exe> ENOENT`, which points
+  // everyone at the executable. The usual cause is a storage folder on a drive
+  // that was unplugged (docs/bugs/retest/electron-main-pasta-de-armazenamento-
+  // inexistente-derruba-o-backend-com-spawn-enoent-do-godsend-backend_2026-12-05T04-30.md).
+  if (!fs.existsSync(writableRoot)) {
+    addOutputLine(
+      `[ERROR] A pasta de armazenamento não existe e não pôde ser criada:\n  ${writableRoot}\n` +
+      `Se ela fica num HD externo ou pendrive, conecte-o e abra o programa de novo. ` +
+      `Ou vá em Configurações → Pasta de armazenamento local → "Usar padrão".`
+    );
+    appendAppEvent("BACKEND", `start failed: storage folder missing ${writableRoot}`);
+    appendBackendSessionEnd("missing_storage_folder", null, null);
+    markBackendStopped();
+    reportError(
+      "electron-main", "backendClient.ts", "startGodsend",
+      `storage folder missing (drive=${path.parse(writableRoot).root || "?"})`
+    );
+    return;
+  }
+
+  // Message carries no path: the exe and storage paths name the user's profile.
+  const reportSpawnFailure = (code: string) =>
+    reportError(
+      "electron-main", "backendClient.ts", "startGodsend",
+      `backend process error ${code} (exeExists=${fs.existsSync(godsendExePath)} rootExists=${fs.existsSync(writableRoot)})`
+    );
+
   let proc: ChildProcess;
   try {
     proc = spawn(godsendExePath, [], {
@@ -266,6 +293,7 @@ function startGodsend(): void {
     appendAppEvent("BACKEND", `spawn threw ${code}: ${err?.message || err}`);
     appendBackendSessionEnd("spawn_throw", null, null);
     markBackendStopped();
+    reportSpawnFailure(code);
     return;
   }
 
@@ -376,6 +404,7 @@ function startGodsend(): void {
   proc.on("error", (error: Error) => {
     endBackendSession("spawn_error", null, null);
     addOutputLine(`[ERROR] Failed to start process: ${error.message}`);
+    reportSpawnFailure((error as NodeJS.ErrnoException).code || "UNKNOWN");
     finishProcessLifecycle();
   });
 

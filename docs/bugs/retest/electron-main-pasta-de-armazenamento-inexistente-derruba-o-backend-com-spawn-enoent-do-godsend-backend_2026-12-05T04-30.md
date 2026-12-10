@@ -51,3 +51,30 @@ Prioridade: P2 — 1 conversa (com chamado #338), 0 reembolsos, US$ 0,51 em gera
 2. **Conferir antes de subir o backend.** Em `startGodsend`, se `writableRoot` não existir depois de `prepareWritableRuntime`, não chamar o `spawn`. A tela deve dizer qual pasta faltou e oferecer "voltar para a pasta padrão" (por exemplo, a unidade do HD externo que foi desconectado). Teste: `storagePath` numa unidade inexistente → mensagem com a pasta, sem `ENOENT` cru.
 3. **Telemetria.** `reportError` no `proc.on("error")` de `startGodsend` e no `catch` do `spawn`, com o `writableRoot` mascarado e `fs.existsSync` do exe e da pasta. Hoje esse caminho não deixa rastro, e a única prova deste caso é um print.
 4. Quando 1 e 2 forem implementados, rodar `node --test` da suíte de `backendLifecycle` e uma abertura real do portátil com `storagePath` apontando para um pendrive removido.
+
+## Análise da correção (2026-12-10)
+
+Símbolos abertos:
+- `services/backendClient.ts::startGodsend` — `prepareWritableRuntime()` → testa só `existsSync(exe)` → `spawn(cwd: writableRoot)`. `proc.on("error")` escreve `[ERROR] Failed to start process` e chama `finishProcessLifecycle` (que faz `markBackendStopped`), sem `reportError`. O `catch` do `spawn` síncrono também não reporta. `startGodsendSafely` só reporta exceção lançada.
+- `infrastructure/fileSystem.ts::ensureDirectory` — engole a falha do `mkdirSync` (só log local). `prepareWritableRuntime` retorna `writableRoot` mesmo se nada foi criado.
+- `ipc/configHandlers.ts` `config:set-storage-path` — `writeConfig` + `restartGodsendIfRunning`, sem testar a pasta; devolve string.
+- `renderer/components/SettingsPage.tsx::handleStorageBrowse` — ignora o retorno do IPC; `godsendApi` é `any` (`renderer/global.d.ts`), então mudar o formato do retorno não quebra tipo. Padrão `{ ok, error }` + linha de status já existe em `applyAppDataDir`/`appDataStatus`.
+- `infrastructure/telemetry.ts::reportError` — já anexa o fim do `app.log`; dedup por `component|message`.
+- Testes: `tests/unit/backendLifecycle.test.cjs` e `backendReadiness.test.cjs` mockam `fs.existsSync` devolvendo o mesmo valor para tudo, então o novo teste da pasta não quebra os atuais. Não há teste de `configHandlers`.
+
+Decisão: quando a pasta configurada falta, **não** voltar ao padrão sozinho (o resto do app — `config:get-effective-storage-path`, Temp, Transfer — continuaria apontando para a pasta configurada e divergiria do backend). A tela diz qual pasta faltou e manda reconectar o HD/pendrive ou usar "Usar padrão" em Configurações, que já existe.
+
+Hipótese descartada: usar `formatErrorForUser` para a mensagem da pasta — ele remove caminhos (`TECHNICAL_LEAK_PATTERN`), e aqui o caminho é justamente a informação útil.
+
+Tasks:
+- T1 `fileSystem.ts::checkWritableDirectory` (novo): cria a pasta, grava e apaga um arquivo de teste, devolve o erro ou `null`. Teste em `fileSystem.test.cjs`: pasta ok → `null`; caminho sob um arquivo → erro.
+- T2 `config:set-storage-path`: testa com T1 antes de gravar; falha → `{ ok:false, error }` sem gravar `config.json`. `SettingsPage` mostra o erro abaixo do campo.
+- T3 `startGodsend`: se `writableRoot` não existe após `prepareWritableRuntime`, não chama `spawn`; linha `[ERROR]` com a pasta e o que fazer; `reportError` sem caminho (só unidade e flags). Teste em `backendLifecycle.test.cjs`.
+- T4 `reportError` no `proc.on("error")` e no `catch` do `spawn`, com `code` + `existsSync` do exe e da pasta (sem caminho na mensagem).
+
+## Correção (2.12.148, 2026-12-10) — T1–T4 feitas, falta publicar e retestar
+
+- T1 `fileSystem.ts::checkWritableDirectory`; T2 `config:set-storage-path` devolve `{ ok, path }` / `{ ok:false, error }` e não grava `config.json` na falha, `SettingsPage` mostra `storageStatus` abaixo do campo; T3 pré-checagem `fs.existsSync(writableRoot)` em `startGodsend` (mensagem `[ERROR] A pasta de armazenamento não existe...` + `reportError` `storage folder missing (drive=X:\)`); T4 `reportSpawnFailure` → `backend process error <code> (exeExists=… rootExists=…)`.
+- Provas: `npm run tsc` e `npm run renderer:typecheck` limpos; `node --test tests/unit/*.test.cjs` → 534/534 (novos: `backendLifecycle.test.cjs` "pasta de armazenamento ausente…" e "erro do processo no spawn…", `fileSystem.test.cjs` "checkWritableDirectory…"). `renderer-dist` regerado.
+- Não feito: abertura real do portátil com `storagePath` num pendrive removido (item 4) — fica para o reteste, junto com a publicação.
+- Fora do escopo, sugerido ao dono: entrada na base do agente de suporte ("`Failed to start process ... godsend-backend.exe ENOENT` = pasta de armazenamento ausente, não antivírus").

@@ -68,6 +68,7 @@ export default function SettingsPage({
   const [startup, setStartup]                   = useState(false);
   const [storagePath, setStoragePath]           = useState("");
   const [defaultStoragePath, setDefaultStoragePath] = useState("");
+  const [storageStatus, setStorageStatus]       = useState("");
   const [backendTempPath, setBackendTempPath]   = useState("");
   const [torrentTempPath, setTorrentTempPath]   = useState("");
   const [defaultTorrentTempPath, setDefaultTorrentTempPath] = useState("");
@@ -270,7 +271,12 @@ export default function SettingsPage({
   async function handleStorageBrowse() {
     const picked = await window.godsendApi.chooseStoragePath();
     if (!picked) return;
-    await window.godsendApi.setStoragePath(picked);
+    const r: any = await window.godsendApi.setStoragePath(picked);
+    if (!r?.ok) {
+      setStorageStatus(r?.error || "Não consegui usar essa pasta. Escolha outra.");
+      return;
+    }
+    setStorageStatus("");
     setStoragePath((await window.godsendApi.getEffectiveStoragePath()) || "");
     setBackendTempPath((await window.godsendApi.getEffectiveBackendTempPath()) || "");
     setTorrentTempPath((await window.godsendApi.getEffectiveTorrentTempPath()) || "");
@@ -280,6 +286,7 @@ export default function SettingsPage({
 
   async function handleStorageReset() {
     await window.godsendApi.setStoragePath("");
+    setStorageStatus("");
     setStoragePath((await window.godsendApi.getEffectiveStoragePath()) || "");
     setBackendTempPath((await window.godsendApi.getEffectiveBackendTempPath()) || "");
     setTorrentTempPath((await window.godsendApi.getEffectiveTorrentTempPath()) || "");
@@ -888,6 +895,9 @@ export default function SettingsPage({
               <Button onClick={handleStorageBrowse}>Procurar&hellip;</Button>
               <Button onClick={handleStorageReset}>Usar padrão</Button>
             </div>
+            {storageStatus && (
+              <p className="text-[11px] text-destructive mt-1">{storageStatus}</p>
+            )}
             <Hint>
               Raiz de trabalho do backend (<code className="mx-1">GODSEND_HOME</code>). Contém{" "}
               <code className="mx-1">Temp/</code> (área de trabalho do processamento),{" "}

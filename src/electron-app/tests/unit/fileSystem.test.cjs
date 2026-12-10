@@ -6,6 +6,7 @@ const os = require("node:os");
 
 const {
   ensureDirectory,
+  checkWritableDirectory,
   copyFileIfMissing,
   copyDirectoryContentsIfMissing,
 } = require("../../infrastructure/fileSystem.js");
@@ -20,6 +21,22 @@ test("ensureDirectory cria diretórios recursivamente sem falhas", () => {
 
     // Chamada idempotente subsequente não lança erro
     assert.doesNotThrow(() => ensureDirectory(nested));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("checkWritableDirectory aceita pasta gravavel e recusa caminho que nao pode ser criado", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "fs-writable-test-"));
+  try {
+    const ok = path.join(tmp, "nova");
+    assert.equal(checkWritableDirectory(ok), null);
+    assert.deepEqual(fs.readdirSync(ok), [], "arquivo de teste deve ser apagado");
+
+    const file = path.join(tmp, "arquivo.txt");
+    fs.writeFileSync(file, "x");
+    const err = checkWritableDirectory(path.join(file, "sub"));
+    assert.ok(err && err.code, "caminho sob um arquivo deve falhar");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -12,12 +12,15 @@ const { createBeforeQuitHandler } = require("../../app/quitLifecycle.js");
 
 function loadBackendClientHarness({
   exeExists = true,
+  rootExists = true,
   configuredPort = 8080,
   spawnImpl = null,
 } = {}) {
   const spawned = [];
   const spawnCalls = [];
   const appEvents = [];
+  const reports = [];
+  const output = [];
   let port = configuredPort;
 
   const defaultFakeChildFactory = () => {
@@ -44,7 +47,7 @@ function loadBackendClientHarness({
       },
     },
     fs: {
-      existsSync: () => exeExists,
+      existsSync: (p) => (p === "C:\\fake\\runtime" ? rootExists : exeExists),
     },
     "../infrastructure/fileSystem": {
       getGodsendExePath: () => "C:\\fake\\godsend-backend.exe",
@@ -55,7 +58,7 @@ function loadBackendClientHarness({
       appendBackendSessionEnd: () => {},
       appendBackendStdout: () => {},
       appendBackendStderr: () => {},
-      appendAppLine: () => {},
+      appendAppLine: (line) => output.push(line),
       appendAppEvent: (cat, msg) => appEvents.push({ cat, msg }),
       getPrimaryIPv4: () => "127.0.0.1",
       getAppVersion: () => "2.12.130",
@@ -72,7 +75,7 @@ function loadBackendClientHarness({
       buildGodsendEnv: () => ({}),
     },
     "./iaCookie": { normalizeIACookiePair: (k, v) => `${k}=${v}` },
-    "../infrastructure/telemetry": { reportError: () => {} },
+    "../infrastructure/telemetry": { reportError: (...args) => reports.push(args) },
     "../infrastructure/backendReadiness": readiness,
   };
 
@@ -83,8 +86,36 @@ function loadBackendClientHarness({
   const realRequire = loaded.require.bind(loaded);
   loaded.require = (id) => (Object.hasOwn(mocks, id) ? mocks[id] : realRequire(id));
   loaded._compile(fs.readFileSync(filename, "utf8"), filename);
-  return { client: loaded.exports, spawned, spawnCalls, appEvents };
+  return { client: loaded.exports, spawned, spawnCalls, appEvents, reports, output };
 }
+
+test("pasta de armazenamento ausente: nao chama spawn, diz qual pasta e reporta sem caminho", (t) => {
+  t.after(() => readiness.markBackendStopped());
+  const { client, spawnCalls, reports, output } = loadBackendClientHarness({ rootExists: false });
+  client.startGodsendSafely();
+
+  assert.equal(spawnCalls.length, 0);
+  assert.equal(client.getProcess(), null);
+  assert.equal(readiness.isBackendStarting(), false);
+  const err = output.find((l) => l.startsWith("[ERROR]"));
+  assert.ok(err && err.includes("C:\\fake\\runtime") && err.includes("Usar padrão"), err);
+  assert.ok(!output.some((l) => l.includes("ENOENT")));
+  assert.equal(reports.length, 1);
+  assert.match(reports[0][3], /storage folder missing \(drive=/);
+  assert.ok(!reports[0][3].includes("fake"), "mensagem da telemetria nao leva caminho");
+});
+
+test("erro do processo no spawn vai para a telemetria com code e flags, sem caminho", (t) => {
+  t.after(() => readiness.markBackendStopped());
+  const { client, spawned, reports } = loadBackendClientHarness();
+  client.startGodsendSafely();
+  const e = new Error("spawn C:\\fake\\godsend-backend.exe ENOENT");
+  e.code = "ENOENT";
+  spawned[0].emit("error", e);
+
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0][3], "backend process error ENOENT (exeExists=true rootExists=true)");
+});
 
 test("before-quit aguarda stopAndWait antes de re-disparar app.quit quando backend esta rodando", async () => {
   let quitting = false;
