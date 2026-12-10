@@ -896,7 +896,7 @@ export default function SettingsPage({
               <Button onClick={handleStorageReset}>Usar padrão</Button>
             </div>
             {storageStatus && (
-              <p className="text-[11px] text-destructive mt-1">{storageStatus}</p>
+              <p className="text-[11px] text-red-400 mt-1">{storageStatus}</p>
             )}
             <Hint>
               Raiz de trabalho do backend (<code className="mx-1">GODSEND_HOME</code>). Contém{" "}

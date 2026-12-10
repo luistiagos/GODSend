@@ -87,3 +87,15 @@ Tasks:
 4. **Corrigido:** saiu a asserção `!output.some(ENOENT)`, que passava também no código antigo. Quem prova é `spawnCalls.length === 0`.
 
 `node --test tests/unit/*.test.cjs` → 535/535.
+
+## Teste E2E (2026-12-10) — Electron real + backend Go real
+
+`node src/electron-app/tests/electron/storage-folder-missing-e2e.cjs [pastaDosPrints]` (rodar com `env -u ELECTRON_RUN_AS_NODE`). Dados isolados por `PORTABLE_EXECUTABLE_DIR` numa pasta temporária, `errorReporting:false`, diálogo de pasta substituído por stub no processo main.
+
+1. Abre com `storagePath` numa letra de unidade inexistente (`Q:\godsend-e2e\runtime`): o backend não é iniciado (`spawned pid=` ausente do log), o console mostra `[ERROR] A pasta de armazenamento não existe...` com a pasta e "Usar padrão", sem `ENOENT`/`Failed to start process`. **PASS**
+2. Configurações → "Procurar…" → `Q:\outra-pasta`: aparece "Não consegui gravar na pasta Q:\outra-pasta..." abaixo do campo e o `config.json` não muda. **PASS**
+3. Configurações → "Procurar…" → pasta válida: o backend parado é iniciado (`GODSEND_LISTEN_PORT=` no log), `browseGetGames` local responde `ok` e `Temp/` é criado na pasta nova. **PASS**. Prova o ajuste 1 da revisão.
+
+Achado no E2E e corrigido: a mensagem de recusa saía branca porque `text-destructive` não está mapeado no `tailwind.config.js`. Troquei por `text-red-400`, como o resto do app. `LibraryPage.tsx` usa `text-destructive` 10 vezes e tem o mesmo defeito; fica fora deste bug.
+
+Não coberto: "Usar padrão", porque fora do build empacotado a pasta padrão é a raiz do repo. O handler é o mesmo do passo 3. Também não coberto: um pendrive real removido. A letra inexistente reproduz o mesmo `mkdir` com ENOENT.

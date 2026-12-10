@@ -32,7 +32,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - Configurações recusa uma pasta onde não dá para gravar (cria, grava e apaga um arquivo de teste) e mostra o motivo abaixo do campo, sem salvar.
   - Ao iniciar, se a pasta não existe, o backend não sobe e a tela diz qual pasta faltou e o que fazer (reconectar a unidade ou "Usar padrão"; se a ausente já é a padrão, escolher outra em "Procurar…"). Trocar a pasta em Configurações liga o backend mesmo quando ele estava parado por causa disso.
   - Falha ao iniciar o backend agora vai para a telemetria (código e se exe/pasta existem, sem caminho na mensagem).
-  - Testes: `backendLifecycle.test.cjs`, `fileSystem.test.cjs`.
+  - Testes: `backendLifecycle.test.cjs`, `fileSystem.test.cjs` e E2E `tests/electron/storage-folder-missing-e2e.cjs` (Electron + backend reais).
 - **Envio dos scripts da Aurora pela rede agora diz o motivo da falha, e "Conectado com sucesso" só aparece depois que os scripts chegaram ao console (2.12.147) (`src/electron-app/ipc/xboxFtpHandlers.ts`, `src/electron-app/renderer/components/BrowsePage.tsx`, `src/electron-app/renderer/components/HomePage.tsx`)**
   - Caso: a tela dizia "Conectado ao IP X, mas falhou ao enviar os scripts do Aurora" sem motivo, e o suporte mandou ligar um FTP que já estava ligado. No caminho bom, o sucesso saía assim que o backend aceitava o job, antes do envio.
   - `xbox:ftp-scripts` espera o job de `/ftp/upload-scripts` em `GET /ftp/jobs` terminar (`Ready` ou `Error`, prazo de 60 s) e devolve o motivo traduzido; toda falha vai para a telemetria (sem o IP na mensagem).
