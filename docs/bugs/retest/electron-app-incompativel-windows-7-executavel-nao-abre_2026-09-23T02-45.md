@@ -172,3 +172,11 @@ A causa raiz foi provada por inspeção direta das dependências de runtime e do
 - **Prova:** em `2026-10-31T02:05:20Z` (`[161699]`), o agente entregou o link publicado `https://versions.digitalstoregames.com/xboxcompanion.exe`; em `2026-10-31T02:18:44Z` (`[161707]`), o cliente enviou print do notebook LG rodando **Windows 7** com a caixa exata da correção (`5d3825c`):
   > *"O Xbox 360 Companion precisa do Windows 10 ou do Windows 11. Este computador está com uma versão mais antiga do Windows (versão 6.1, build 7601), na qual o programa não funciona. Use um computador com Windows 10 ou 11."*
 - **Resultado:** a checagem de versão do portátil publicado executou em Windows 7 real (`versão 6.1, build 7601`) e exibiu a mensagem em português em vez de falhar silenciosamente; cliente seguiu pelo caminho alternativo de celular Android + OTG (`[161712]`). (Pendente apenas confirmar `xboxcompanion32.exe` caso aplicável, conforme item *"Falta para `closed/`"*.)
+
+## Confirmação de campo — chamado #537 (2026-12-06), Windows 8
+
+- **Sessão:** `30073897922770@lid` (chamado `#537` do painel, triagem de 2026-12-10). Problema: #26. Console Xbox 360 RGH com Aurora; o cliente só tem este PC e um iPhone.
+- **Prova:** `[223419]` (2026-12-06 14:46 UTC) o agente entrega `https://versions.digitalstoregames.com/xboxcompanion.exe`; `[223705]` SmartScreen, "Executar assim mesmo"; `[223718]` (16:17 UTC) print com a caixa da correção (`5d3825c`):
+  > *"O Xbox 360 Companion precisa do Windows 10 ou do Windows 11. Este computador está com uma versão mais antiga do Windows (versão 6.2, build 9200), na qual o programa não funciona. Use um computador com Windows 10 ou 11."*
+- **Não é falso positivo:** 6.2.9200 também é o que um Windows 10 devolve a programa sem o GUID do Windows 10 no manifesto, mas o portátil publicado declara o GUID (`{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}`, medido na seção Planejamento) e a T2 mostrou o Windows 11 passando. Aqui é Windows 8 real.
+- **Resultado:** segundo Windows anterior ao 10 (depois do Windows 7 do #302) que recebeu o aviso em português em vez do "nem abre" mudo. Sem caminho alternativo para este cliente (sem Android, sem outro PC): chamado aberto com o suporte.
