@@ -393,3 +393,32 @@ Rollback: `UPDATE INFO SET cover2d_url=NULL, image_url=NULL WHERE info_id IN (<2
 
 **Soma das opções 1 e 2:** 525 capas gravadas; INFOs sem capa 3681 → 3156. O resto (~3150) é a opção 3 (base
 de TitleIDs: nomes regionais, títulos fora da base).
+
+### Opção 3 — nomes regionais (início, 2026-12-10)
+
+Pedido do dono: para os nomes regionais (`Psycho Break (Japan)` = The Evil Within, `Pate II, Der (Germany)` =
+The Godfather II, `Shin Sangoku Musou` = Dynasty Warriors...; ~420 INFOs sem capa com país no nome), aplicar
+**(1) base com nomes alternativos** e depois **(2) herdar o TitleID de outra INFO do mesmo jogo**.
+
+Achados:
+
+- `src/server/data/iso2god_titles.jsonl` **é a lista de títulos do próprio XboxUnity** (`TitleID`, `Name`,
+  `TitleType`, `Covers`): só o nome em inglês. As outras duas bases (`gist_title_ids.json`,
+  `xboxdb_browse_pairs.json`) também. Nenhuma fonte local tem nome regional.
+- **Redump** (fonte dos nomes `(Japan)`/`(Germany)` do banco): `redump.org` recusou a conexão
+  (`ECONNREFUSED 62.141.35.244:443`) na busca e em `/downloads/`. Não deu para ver se a página do disco tem
+  TitleID ou título alternativo.
+- O caminho (2) depende do (1): para herdar, é preciso saber que `Psycho Break` e `The Evil Within` são o mesmo jogo.
+- **Alternativa sem nome (TitleID exato lido do arquivo):** as INFOs sem capa têm 2435 ROMs (1851 INFOs); quase
+  todas no archive.org: 1317 `.zip` e 173 `.rar` (xbox360), 464 `.rar` (RGH), 156 `.iso` (xbox360), 126 `.zip`
+  (Clássico); HF: 111 `.iso` (Clássico) e 83 `.7z/.rar` (RGH). O archive.org aceita Range
+  (`HEAD` de `007 - Ein Quantum Trost (DE).iso`: `Accept-Ranges: bytes`, 7,8 GB). Num `.iso` dá para ler o
+  `default.xex` (XDVDFS) e tirar o TitleID com poucos GETs de Range. Nos `.zip`/`.rar`, só se o membro estiver
+  sem compressão (a conferir). Não testado.
+- Nota: a INFO 387542 `Psycho Break (Japan) (En,Ja)` é do PS3 (console 91841); o banco tem INFO com o mesmo nome
+  em consoles diferentes (a do 360 é a 426398).
+
+**Decisão pendente do dono:** seguir em (1) com outra fonte de nomes regionais (tentar o Redump mais tarde, ou
+um DAT do Redump espelhado), ou trocar por TitleID lido do arquivo (mais exato, vale para todo nome, não só os
+regionais).
+
