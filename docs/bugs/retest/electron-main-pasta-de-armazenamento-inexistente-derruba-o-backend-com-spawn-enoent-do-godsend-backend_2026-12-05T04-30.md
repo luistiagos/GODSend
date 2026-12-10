@@ -77,7 +77,7 @@ Tasks:
 - T1 `fileSystem.ts::checkWritableDirectory`; T2 `config:set-storage-path` devolve `{ ok, path }` / `{ ok:false, error }` e não grava `config.json` na falha, `SettingsPage` mostra `storageStatus` abaixo do campo; T3 pré-checagem `fs.existsSync(writableRoot)` em `startGodsend` (mensagem `[ERROR] A pasta de armazenamento não existe...` + `reportError` `storage folder missing (drive=X:\)`); T4 `reportSpawnFailure` → `backend process error <code> (exeExists=… rootExists=…)`.
 - Provas: `npm run tsc` e `npm run renderer:typecheck` limpos; `node --test tests/unit/*.test.cjs` → 534/534 (novos: `backendLifecycle.test.cjs` "pasta de armazenamento ausente…" e "erro do processo no spawn…", `fileSystem.test.cjs` "checkWritableDirectory…"). `renderer-dist` regerado.
 - Não feito: abertura real do portátil com `storagePath` num pendrive removido (item 4) — fica para o reteste, junto com a publicação.
-- Fora do escopo, sugerido ao dono: entrada na base do agente de suporte ("`Failed to start process ... godsend-backend.exe ENOENT` = pasta de armazenamento ausente, não antivírus").
+- Guia do agente de suporte (o "antivírus / espaço no C:" do #338): virou bug no digitalstoregamesproject, `docs/modules/chatbot-whatsapp/areas/prompt-kb/bugs/2026-12-10-agente-xbox360-culpa-antivirus-e-espaco-no-c-quando-o-companion-abre-mas-o-backend-nao-sobe.md` (commit `134fd7d9`), sob a moratória de prompts.
 
 ## Revisão do 224293f (2026-12-10, `code-reviewer`) e ajustes
 
