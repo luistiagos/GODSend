@@ -567,6 +567,29 @@ dariam **~60 mil pedidos**. Opções para o dono:
 
 Falta medir: `.7z` do HF (76 RGH, provável sólido/LZMA → fora) e `.rar` restantes para estimar a média real.
 
+**Decisão do dono (2026-12-10): opção 3** — teto de 60 membros por `.rar` do archive.org (`title_id_from_rar`:
+60 quando passa pelo proxy, 3000 fora dele, que são os 6 do HF).
+
+#### Task 4 — feito (2026-12-10): TitleID de todos os `.iso` e `.rar`
+
+`runall.py` (scratchpad desta sessão, `C:\Users\luist\AppData\Local\Temp\claude\s\458787797724\scratchpad\`),
+8 em paralelo, retomável; entrada `noc_all.json` (a query da task 4: 2435 ROMs / 1851 INFOs), saída
+**`tid_all.jsonl`** (uma linha por ROM: `info_id`, `link`, `title_id` ou `error`, `gets`, `proxy`).
+
+- 910 ROMs (`.iso` + `.rar`) em **1948 s** (32 min); **8914 GETs pelo proxy** (12 593 no total), bem abaixo da cota.
+- **Com TitleID:** `.iso` 156 xbox360 + 111 Clássico (todos); `.rar` 310 RGH + 55 xbox360.
+  → **632 INFOs, 0 com TitleIDs divergentes** entre ROMs da mesma INFO.
+- **22 com `00000000`:** ISOs de disco de demonstração do Clássico (`Official Xbox Magazine`, `Xbox Game Demos`):
+  XBE sem TitleID. Ficam de fora → **610 INFOs** com TitleID útil.
+- **Sem TitleID:** 151 `.rar` sem `default.xex` nos primeiros 60 membros (149 RGH + 2 xbox360; teto da opção 3),
+  116 `.iso` comprimidos dentro do `.rar` (xbox360), 11 RGH com `default.xex` comprimido.
+- **Presença na base local** (`iso2god_titles.jsonl`): RGH 265/310, xbox360 194/211, Clássico só 22/89 (a base é
+  quase toda 360). Fora da base não quer dizer sem capa no XboxUnity: medir na task 5.
+- Amostra de 12 à mão: todas certas, inclusive nomes regionais que a opção 3 por nome não pegava
+  (`Digimon World X (Japan)` → `42410002` Digimon World 4; `Far Cry [RF]` → `555307DC` FC Instincts Predator).
+
+Próximo passo: **task 5** (capa por TitleID no XboxUnity, varredura, gravação com guarda — pede OK do dono).
+
 Scripts desta sessão (podem sumir com limpeza do Temp):
 `C:\Users\luist\AppData\Local\Temp\claude\s\684216745329\scratchpad\` — `scan.py`, `sheet.py`,
 `ingest269.py`, `prova.py`, `fetch2.py`, `full_matches.jsonl` e `opt2_matches.jsonl` (ids para rollback).
