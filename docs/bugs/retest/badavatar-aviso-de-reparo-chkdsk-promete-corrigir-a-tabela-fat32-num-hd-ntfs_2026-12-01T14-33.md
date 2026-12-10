@@ -3,7 +3,7 @@
 ## Status
 
 - **Status:** Em reteste (movido de `open/` para `retest/` em 2026-12-10).
-- **Corrigido em:** 2.12.149.
+- **Corrigido em:** 2.12.149 (`ecb0e05`).
 - **Falta para `closed/`:** publicar a 2.12.149 e ver, num HD NTFS/exFAT com aviso de saúde do Windows, a tela sem
   o botão "Reparar (CHKDSK)", com o aviso de formatar e o rótulo "Precisa formatar para o Xbox 360".
 
@@ -88,7 +88,7 @@ Tasks:
 | T1 | `isXbox360FileSystem(fs)` (só `FAT32`) e `NOT_FAT32_NOTICE(fs)`; aviso de CHKDSK só em FAT32, fora dele aviso de formatar | `preparedDeviceCopy.ts`, `BadAvatarUsbPage.tsx` L681-700 | unit `preparedDeviceCopy.test.cjs`; E2E cenário 5 (NTFS+`needsRepair` sem botão Reparar, com o texto; FAT32+`needsRepair` com o botão) |
 | T2 | rótulo "Precisa formatar para o Xbox 360" (âmbar) quando o sistema de arquivos é conhecido e não é FAT32 | `BadAvatarUsbPage.tsx` L647-649 | E2E cenário 5 |
 
-## Correção aplicada (2.12.149)
+## Correção aplicada (2.12.149, `ecb0e05`)
 
 - `services/preparedDeviceCopy.ts`: `isXbox360FileSystem(fs)` (só `FAT32`, sem diferenciar maiúsculas) e
   `notFat32Notice(fs)` (título + texto: formato atual, "o Xbox 360 só lê FAT32", "Formatar antes").
