@@ -502,6 +502,32 @@ Achados:
 
 Próximo passo: **task 2** (`.zip` do archive.org: diretório central por Range, contar membros `stored`).
 
+#### Task 2 — feito (2026-12-10): `.zip` do archive.org ficam de fora
+
+- **Login:** os itens redump do archive.org (`microsoft_xbox360_*`, `microsoft_xbox_*`, `XBOX_360_*`) respondem
+  **401** sem login (`curl -I -L`: 302 → `dnNNN.ca.archive.org` → 401). Pelo proxy do projeto
+  (`archive-proxy.emuladores-emuladores2.workers.dev/?url=`, que faz o login e repassa `Range`) dá 206.
+  `xbox_titleid_by_range.py` passou a mandar todo link do archive.org pelo proxy (`fetch_url`).
+- **Diretório central:** `zip_members(url)` lê os últimos 64 KB com um GET de sufixo (`Range: bytes=-65558`, que
+  já traz o tamanho total no `Content-Range`), acha o EOCD/ZIP64 e lista os membros. Rodado nos **1443 `.zip`**
+  das INFOs sem capa (8 em paralelo, 460 s, `zip_members.jsonl` no scratchpad): **0 erros, 1 GET cada**.
+- **Compressão: 0 `stored`.** 1435 `.zip` têm um `.iso` só, todos **deflate** (1311 xbox360 + 124 Clássico,
+  taxa ~70–90%); 8 são `.bin/.cue` de discos de sistema (HD DVD Player, Wireless Speed Wheel, Original Xbox
+  Game Support...), sem jogo.
+- **Membro servido pelo archive.org** (`.../arquivo.zip/membro.iso`, testado em `Rugby Challenge (USA,
+  Europe)`): **ignora o Range**, responde 200 e despeja o `.iso` descomprimido desde o byte 0 (181 s sem
+  terminar, nos dois testes: `bytes=0-99` e no offset da partição XGD2).
+- **Descompressão em fluxo** desde o início do membro (`zipstream.py`, scratchpad) até o `default.xex/xbe`:
+  `JSRF - Jet Set Radio Future (USA)` (Clássico, XGD1): TitleID `5345000A` certo, mas o `default.xbe` fica a
+  **3,7 GB** do início → **2,5 GB baixados, 248 s**. Num xbox360 (`Dragon Age - Origins - Awakening`) passou de
+  10 min e de 1 GB sem chegar ao executável (parado). Deflate não permite pular: precisa ler tudo até o offset.
+  Para 1435 jogos seriam **terabytes**: inviável.
+
+**Conclusão:** os 1435 `.zip` (≈1300 INFOs) não têm TitleID por Range. Ficam para o caminho por nome
+(opção 3 (1)/(2), parada) ou outro espelho em `.iso` do mesmo jogo, se existir.
+
+Próximo passo: **task 3** (`.rar` do archive.org e HF: 173 xbox360 + 464 RGH + 6 HF; `.7z` HF: 76).
+
 Scripts desta sessão (podem sumir com limpeza do Temp):
 `C:\Users\luist\AppData\Local\Temp\claude\s\684216745329\scratchpad\` — `scan.py`, `sheet.py`,
 `ingest269.py`, `prova.py`, `fetch2.py`, `full_matches.jsonl` e `opt2_matches.jsonl` (ids para rollback).
