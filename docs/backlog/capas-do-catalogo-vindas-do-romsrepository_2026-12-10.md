@@ -1,6 +1,7 @@
 # Capas do catálogo vindas do romsrepository
 
-- **Estado:** análise feita (2026-12-10). Nada implementado. Faltam as decisões D1–D3 do dono.
+- **Estado:** análise feita e decisões D1–D3 tomadas (2026-12-10, ver "Respostas do dono"). Nada
+  implementado. Próximo passo: R1/R2 numa sessão no repo `D:\projects\romsrepository`.
 - **Origem:** pedido do dono depois do bug
   [`electron-app-catalogo-mostra-capa-de-ps4-em-jogos-de-xbox-360`](../bugs/open/electron-app-catalogo-mostra-capa-de-ps4-em-jogos-de-xbox-360_2026-12-07T17-45.md)
   (corrigido em 44d3da4): "o certo seria as capas virem de romsrepository e estarem corretas".
@@ -94,3 +95,35 @@ usuários (`official: false`).
   (b) fica sem capa. Recomendação: (a), até R1 terminar.
 - **D2.** XBLA e digital (quase ausentes do banco): entram no romsrepository ou ficam com o resolvedor atual?
 - **D3.** Ordem: R1+R2 antes de A1–A3 (recomendado: o app passa a ler um banco já limpo), ou em paralelo.
+
+## Respostas do dono (2026-12-10)
+
+- **D1 → (a).** Título sem capa no romsrepository cai no XboxUnity/Microsoft Store; a Wikipedia sai da cascata
+  (entra junto com A2).
+- **D2.** Por enquanto o app segue com a busca atual para XBLA e digital. Mas o objetivo do romsrepository é
+  ter **100% das capas, todas corretas**: toda capa do XboxUnity/Microsoft Store de **Xbox 360, XBLA e Xbox
+  Clássico** deve ir para o banco.
+- **D3.** Primeiro o romsrepository; **o app só passa a ler dele quando o banco estiver completo e correto**.
+  Até lá, A1–A3 não começam.
+
+## Critério para liberar o app (fim de R1/R2)
+
+Medido com os mesmos comandos de "Medições":
+
+1. Para cada sistema Xbox (360 de todas as fontes, RGH, XBLA, Clássico): todo item com `image_url`, exceto os
+   sem capa em nenhuma fonte, listados um a um com o motivo (ex.: homebrew sem TitleID).
+2. Varredura das capas: nenhuma deitada, de vídeo, de outro console, de outro jogo ou com link quebrado.
+3. Tabela "com capa lá" das listas do app perto de 100% para os títulos que existem no banco.
+
+## Próxima sessão (no romsrepository)
+
+Abrir em `D:\projects\romsrepository` e ler: o `AGENTS.md` de lá e esta seção do doc. Tarefas:
+
+- **R0.** Ver quais consoles do banco cobrem XBLA e Xbox Clássico (`MNEMONICO`/`CONSOLE`) e se o
+  `extract_xbox_unity_covers.py` já os cobre (hoje: 145692, 144719, 43321854; XBLA não aparece).
+- **R1.** Completar pelo XboxUnity (TitleID da base do GODSend) e, na falta dele, pela Microsoft Store
+  (`catalog.xboxlive.com/.../CoverArt/<TitleID>`), com `--dry-run` antes e contagem antes/depois.
+- **R2.** Limpar as capas erradas listadas em "As capas do romsrepository não estão todas corretas" e varrer
+  também as do XboxUnity que forem `official: false`.
+- Scripts da medição deste doc (`ps4scan.py`, `match.py`) estavam no scratchpad desta sessão e não foram
+  guardados: refazer a partir da descrição em "Medições".
