@@ -96,6 +96,6 @@ Tasks:
 2. Configurações → "Procurar…" → `Q:\outra-pasta`: aparece "Não consegui gravar na pasta Q:\outra-pasta..." abaixo do campo e o `config.json` não muda. **PASS**
 3. Configurações → "Procurar…" → pasta válida: o backend parado é iniciado (`GODSEND_LISTEN_PORT=` no log), `browseGetGames` local responde `ok` e `Temp/` é criado na pasta nova. **PASS**. Prova o ajuste 1 da revisão.
 
-Achado no E2E e corrigido: a mensagem de recusa saía branca porque `text-destructive` não está mapeado no `tailwind.config.js`. Troquei por `text-red-400`, como o resto do app. `LibraryPage.tsx` usa `text-destructive` 10 vezes e tem o mesmo defeito; fica fora deste bug.
+Achado no E2E e corrigido: a mensagem de recusa saía branca porque `text-destructive` não está mapeado no `tailwind.config.js`. Troquei por `text-red-400`, como o resto do app. O mesmo defeito em `LibraryPage`/`BrowsePage` virou [[renderer-cor-destructive-nao-existe-no-tailwind-erros-e-avisos-saem-sem-vermelho_2026-12-10T15-07]]. Nos prints também apareceu "Versão Instalada v2.12.39", que virou [[renderer-configuracoes-mostra-versao-instalada-fixa-v2-12-39_2026-12-10T15-07]].
 
 Não coberto: "Usar padrão", porque fora do build empacotado a pasta padrão é a raiz do repo. O handler é o mesmo do passo 3. Também não coberto: um pendrive real removido. A letra inexistente reproduz o mesmo `mkdir` com ENOENT.
