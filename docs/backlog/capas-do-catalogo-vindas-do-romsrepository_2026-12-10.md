@@ -231,3 +231,79 @@ Diagnóstico (testes diretos em `TitleIdDatabase.lookup_title_id` e em `GET http
 risco pelo AGENTS.md do romsrepository e provar com os 3 nomes RGH acima); (2) dry-run **completo** (3681
 INFOs, só leitura: `SELECT` + GET no XboxUnity, ~1 h) gravando a saída num arquivo, para ter a taxa real e a
 lista dos que não casam, antes de qualquer `--ingest`.
+
+### Correção do sufixo — análise de risco (AGENTS.md do romsrepository)
+
+- **Mudança:** em `extract_xbox_unity_covers.py::clean_game_name`, tirar também ` 7z`/` rar`/` zip` **sem ponto**
+  no fim do nome.
+- **Quem usa:** só o próprio script (`grep -rl clean_game_name` no repo). Alimenta `canonical_key` (chaves da base
+  de TitleID e da consulta), `generate_title_variations`, `search_by_text` e `is_valid_unity_match`.
+- **Banco:** nenhuma escrita. A mudança só afeta o casamento; a gravação continua atrás de `--ingest`.
+- **Risco de falso casamento:** um título que termine de verdade com a palavra `Zip`/`Rar`/`7z` perderia essa
+  palavra. Nenhum nome das bases de TitleID termina assim (conferir no teste). Os nomes dos outros consoles
+  não têm o sufixo (0 casos).
+- **Prova:** `0 Day Attack on Earth 7z` → `584109B7`; `3D Ultra MiniGolf Adventures 7z` e `Age of Booty 7z` casam;
+  os 17 casamentos do xbox360 no dry-run continuam iguais.
+- **Rollback:** reverter o commit (só código, sem dado).
+- **Feito:** romsrepository `c4731a0`. Nenhum título das três bases de TitleID termina em ` 7z`/` rar`/` zip`
+  (0). Dry-run dos mesmos 30: RGH **0 → 11** (`0 Day Attack on Earth 7z` → `584109B7`, `Alan Wake 7z` →
+  `4D530805`, `Alien Breed 3 Descent 7z` → `58410AA3`...); xbox360 idêntico (17, `diff` dos `MATCH` vazio).
+
+### Teste completo (em andamento)
+
+Modo offline (sem `--dry-run` e sem `--ingest`: não grava no banco, grava os casamentos num `.jsonl`):
+`python extract_xbox_unity_covers.py --systems xbox360,xbox,xbox360rgh --out <scratchpad>/full_matches.jsonl
+--state-file <scratchpad>/state_full.json`. O `.jsonl` é a lista a revisar antes de um `--ingest`.
+
+Resultado (2026-12-10, ~1 h, exit 0): **269 de 3681 (7,3%)**, 260 TitleIDs distintos.
+
+| console | sem capa | achadas | official true / false |
+|---|---|---|---|
+| xbox360rgh | 1529 | 246 (243 TitleID + 3 texto) | 212 / 34 |
+| xbox360 | 1631 | 23 | 18 / 5 |
+| xbox | 521 | 0 | – |
+
+- **Não é a API.** A ordem é por `info_id` (Clássico, RGH, xbox360). Os casamentos do xbox360 aparecem a partir do
+  registro 1430 (`007 - Blood Stone`, `Ace Combat 6`), e o XboxUnity respondeu 200 com capa no fim do teste.
+- **É o casamento de nomes.** Amostra de 14 não-casados do xbox360, testados um a um: nenhum acha TitleID na base,
+  e a busca por texto do XboxUnity também devolve vazio. O casamento é por **chave exata** depois de
+  `clean_game_name`, então ficam de fora:
+  - ordem diferente: `Elder Scrolls V, The - Skyrim (Japan)` (a variação ", The" corta o subtítulo antes);
+  - palavra diferente: `Kameo Element of Power` × `Kameo: Elements of Power`; `Biohazard` × `Resident Evil`;
+  - tags de cena entre colchetes ou no fim: `[PAL]`, `[RF]`, `[NTSCU][ENG][MEX]`, `- Disc-2`, `(EU - AS)`;
+  - fora da base: revistas (`Official Xbox Magazine Issue 100`), títulos só do Japão.
+- Hipótese descartada: **rate limit/queda do XboxUnity no meio do teste**. Os casamentos não somem num ponto do
+  tempo: somem nos trechos de nome em formato redump/cena, e a mesma consulta respondeu depois.
+
+### Quanto um casamento aproximado recuperaria
+
+Script `t5.py` (scratchpad): para cada um dos 3412 não-casados, tira `[...]` e `- Disc N`, aplica `canonical_key` e
+pega a chave mais parecida da base (`difflib.get_close_matches`, 5198 chaves); números de sequência diferentes
+derrubam a nota para 0,5 (o mesmo veto de `is_valid_unity_match`).
+
+| console | ≥ 0,95 | 0,90–0,95 | 0,85–0,90 | < 0,85 |
+|---|---|---|---|---|
+| xbox360 | 62 | 50 | 51 | 1445 |
+| xbox360rgh | 51 | 79 | 59 | 1094 |
+| xbox | 3 | 5 | 8 | 505 |
+
+- No máximo **~370** dos 3412 (≥ 0,85), e com **casamento errado já na faixa ≥ 0,95**: `Mahjong Dream C Club` →
+  `Mahjong Dream Club`; na faixa de 0,85: `Agarest Senki - Re-appearance` → `Agarest Senki - Rapier Lance`.
+  Aproximado só serve como lista para revisão humana, nunca direto para `--ingest`.
+- Acertos baratos que aparecem nos exemplos: nomes da base com entidade HTML (`Command &amp; Conquer`,
+  `Dark Messiah of Might &amp; Magic`) — falta `html.unescape` ao carregar a base; sufixos de cena sem
+  parênteses no RGH (`GOTY`, `KOR`, `TWN`, `BR`).
+- **O grosso (~3000, nota < 0,85) não é problema de normalização:** é nome regional (`007 - Ein Quantum Trost`,
+  `Kvant Miloserdiya`, `Nagusame no Houshuu`, `Biohazard`), título que a base não tem (Japão, protótipos do
+  Clássico, revistas) ou nome que diverge demais (`2014 FIFA World Cup Brasil` × `EA SPORTS 2014 FIFA World Cup
+  Brazil`). A base de TitleIDs (5198 títulos) é o gargalo da R1.
+
+### Opções para a R1 (decisão do dono, D5)
+
+1. **Gravar já as 269** do `full_matches.jsonl` (casamento exato por TitleID), depois de varrer as 39
+   `official: false`. Ganho pequeno, risco baixo.
+2. **Correções baratas** no casamento (`html.unescape` na base, `[...]`, `- Disc N`, sufixos `GOTY`/`KOR`/`TWN`/`BR`)
+   e rodar de novo. Estimativa: parte das ~250 da faixa ≥ 0,90.
+3. **Fonte de TitleID melhor** (o grosso): investigar se há lista completa de títulos do XboxUnity ou do
+   Xbox (com nomes regionais/alternativos), ou herdar o TitleID de outra INFO do mesmo jogo que já tem capa. É
+   tarefa de investigação própria.
