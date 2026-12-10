@@ -418,7 +418,49 @@ Achados:
 - Nota: a INFO 387542 `Psycho Break (Japan) (En,Ja)` é do PS3 (console 91841); o banco tem INFO com o mesmo nome
   em consoles diferentes (a do 360 é a 426398).
 
-**Decisão pendente do dono:** seguir em (1) com outra fonte de nomes regionais (tentar o Redump mais tarde, ou
-um DAT do Redump espelhado), ou trocar por TitleID lido do arquivo (mais exato, vale para todo nome, não só os
-regionais).
+**Decisão do dono (2026-12-10): TitleID lido do arquivo** (vale para todas as ~3150 INFOs sem capa, não só as
+regionais). Caminhos (1) e (2) de nome ficam parados.
+
+### Próxima sessão — TitleID lido do arquivo por Range
+
+Estado: 525 capas gravadas (opções 1 e 2); sem capa: 145692 = 1520, 144719 = 516, 43321854 = 1120.
+Script de casamento: romsrepository `e176140`. Regras de escrita: `D:\projects\romsrepository\AGENTS.md`
+(análise de risco antes, contagem/amostra/rollback, conferência depois). Token do banco: `.env` do
+romsrepository (`EXECUTE_QUERY_TOKEN`, `GET /api/executeQuery?query=...&token=...`).
+
+Referência de formato já no repo (Go, só para consulta; a ferramenta nova pode ser Python no scratchpad ou no
+romsrepository):
+
+- `src/server/utils/iso2god.go::detectXGDPartition` — acha o offset da partição de jogo (`xgdPartitions`:
+  XGD2 `0x0fd90000`, XGD1 `0x18300000`, XGD3 `0x02080000`; magic `MICROSOFT*XBOX*MEDIA`).
+- `readXDVDFSVolDesc` / `readXDVDFSDirTable` / `parseDirSector` — raiz e entradas de diretório (achar
+  `default.xex` na raiz).
+- `parseXEX2` → `TitleExecInfo.TitleID` (só XEX2 = Xbox 360). **O Xbox Clássico usa `default.xbe`**: TitleID
+  no certificado do XBE, não coberto por esse código.
+
+Tasks, em ordem (parar e anotar no doc entre cada uma):
+
+1. **Prova em `.iso` direto** (xbox360: 156 ROMs no archive.org; Clássico: 111 `.iso` no HF): função que lê por
+   `Range` partição → raiz → `default.xex` (cabeçalho, ~primeiros 64 KB) → TitleID. Testar em 5 ISOs de TitleID
+   conhecido (ex.: um dos já casados) e em `007 - Ein Quantum Trost (DE).iso`
+   (`archive.org/download/CentralArquivista-XBOX360-part1/`). Medir GETs e bytes por jogo.
+2. **`.zip` do archive.org** (1317 xbox360 + 126 Clássico): ler o diretório central (fim do arquivo por Range) e
+   ver o método de compressão do membro `.iso`. Contar quantos são `stored` (0). Se stored: offset do membro +
+   mesma leitura da task 1. Se `deflate`: ver se o archive.org serve o membro em
+   `.../arquivo.zip/membro.iso` com Range (testar 1). Senão, ficam de fora.
+3. **`.rar`** (173 xbox360 + 464 RGH no archive.org, 6 HF): o RGH vem como pasta extraída (`default.xex`
+   solto, sem ISO); ler cabeçalhos RAR4/RAR5 por Range, achar o membro `default.xex` e ver se é stored. Mesma
+   análise para os 76 `.7z` do HF (7z costuma ser sólido/comprimido: provável que fiquem de fora).
+4. Rodar sobre todas as ROMs das INFOs sem capa (`SELECT i.info_id, i.console_id, r.link FROM INFO i JOIN ROM r
+   ON r.info_id=i.info_id WHERE i.console_id IN (145692,144719,43321854) AND i.cover2d_url IS NULL`: 2435
+   ROMs / 1851 INFOs; as outras ~1300 INFOs sem capa não têm ROM) → `info_id, TitleID` num jsonl;
+   conferir que INFOs com várias ROMs dão o mesmo TitleID.
+5. Capa: `XboxUnityClient.fetch_covers_by_title_id` (do script), varredura como nas opções 1/2 (`scan.py`:
+   200 + proporção; folha de contato das `official: false`) e gravação com a guarda
+   `cover2d_url IS NULL AND image_url IS NULL` (`ingest269.py`). A escrita em produção pede OK do dono (o
+   classificador barrou da última vez; o dono rodou o comando).
+
+Scripts desta sessão (podem sumir com limpeza do Temp):
+`C:\Users\luist\AppData\Local\Temp\claude\s\684216745329\scratchpad\` — `scan.py`, `sheet.py`,
+`ingest269.py`, `prova.py`, `fetch2.py`, `full_matches.jsonl` e `opt2_matches.jsonl` (ids para rollback).
 
