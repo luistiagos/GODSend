@@ -51,7 +51,11 @@ novo.
   a PROPRIA arvore (`getBundledRoot`): `.godsend.lock`, `pending_queue/`, `pending_ftp/`, `cache/`, `Temp/`, `Ready/`
   ficam na lane. `.godsend.lock` e `pending_queue/` sao rastreados por engano: estao em `gerados`, o helper os
   descarta e eles nunca vao para commit.
-- **Nao ha deploy**: nada e instalado num lugar comum. O teste roda o app a partir da lane (secao Teste).
+- **Nao ha deploy DE TESTE** (o `deploy` do `projeto.json`, que instala num lugar comum para o E2E): o teste roda o
+  app a partir da lane (secao Teste). O `build-and-upload.ps1` e outra coisa: e a **publicacao ao cliente** (build do
+  portatil + HuggingFace + R2 `xboxcompanion.exe` + `version.json`, que dispara o auto-update de todos). Nunca o
+  ponha como `deploy`: a Aceitacao roda `deploy --at-base`, que publicaria a versao SEM as correcoes. No motor ele
+  seria a `publicacao` (hoje `null`: a execucao termina em `testado/` e o dono publica).
 - Build (compile-check, o helper roda): `npm run build:server` (gera `dist/godsend*.exe`) + `tsc` +
   `renderer:typecheck` do Electron. A sessao nunca roda `npm run build:server`, `go build` nem `tsc` direto. Sem
   flags de build. Um build por vez (lock `xbox-build`); leva menos de 1 min.
