@@ -100,3 +100,19 @@ Veredito: **mesmo defeito, cliente em versão anterior à correção** → evid�
 
 - **"81 de 81" com 3 jogos:** o caminho manual `\Xbox360\System\Usb0\` (raiz do HD, profundidade 2), somado a profundidades altas, faria o scanner indexar itens que não são jogos (ex.: `Aurora\default.xex` na raiz do HD, conteúdo de `Content\...`) e/ou duplicar os jogos de `\games`. Falta o print do carrossel ou o `content.db` para confirmar.
 - **Lacuna da correção v7 (verificada no código, efeito no console não verificado):** `ensureScanPath` só cria/ajusta os dois caminhos de `READY_TO_PLAY_PATHS`; um caminho extra adicionado à mão (como o `\Xbox360\System\Usb0\` deste cliente) **continua no `scanpaths`** depois do repreparo. Se a hipótese acima se confirmar, o v7 sozinho não limpa o HD deste cliente.
+
+## Evidência adicional — triagem de 2026-12-06 (chamado `#542`, sessão `185821911105739@lid`)
+
+Veredito: **mesmo defeito, pendrive preparado por versão anterior à correção** → evidência anexada aqui; o doc fica em `retest/`.
+
+- **Versão:** o link do Companion foi entregue em 2026-11-14 20:22 UTC (`[181754]`), antes do `b13cadd` (2026-11-22, `ready-to-play-v7`). O print `[224423]` mostra `\games` profundidade **6** e `\Content\0000000000000000` profundidade **5**: um pendrive com o hook v7 regravaria 3/2 no boot (`ensureScanPath`), então o hook que roda nele é o v6 ou anterior. Publicado hoje: `2.12.143` (`releaseDate 2026-12-05`).
+- **`[191181]` (20/11):** *"qdo abre o menu do aurora aparece várias capas iguais e não funciona os Jogos"*.
+- **`[223489]`/`[223498]` (06/12):** jogos gravados pelo Companion (XEX e GOD) visíveis em `Jogos Instalados`, mas não aparecem na Aurora.
+- **`[223829]` (06/12):** *"exclui 03 jogos pelaa plataforma e mesmo assim ainda aparece eles"*. Compatível com o `content.db` sem atualizar porque a varredura não termina.
+- **`[224423]` (06/12 20:23):** `Gerenciar Caminhos` com **três** caminhos: `\Xbox360\System\Usb0\games` (6), `\Xbox360\System\Usb0\Content\0000000000000000` (5) e **`\Xbox360\System\Usb0\games\EMULAD~1` (3)**. Este é um caminho extra, **dentro** de `\games`, que o hook não cria (`READY_TO_PLAY_PATHS` só tem os dois primeiros).
+- **`[224427]` (06/12 20:24):** *"A fila do escaneamento está atualmente ocupada. Por favor, tente novamente após a conclusão do escaneamento."* O chamado foi aberto nesse momento.
+
+### Hipóteses — nenhuma verificada
+
+- **"Várias capas iguais":** `\games\EMULAD~1` é varrido duas vezes (pelo próprio caminho e por `\games` com profundidade 6). Com isso, os emuladores homebrew de mesmo TitleID entrariam duplicados no carrossel. Para confirmar falta o print do carrossel ou o `content.db`.
+- **Lacuna do v7, confirmada de novo:** repreparar com a versão atual corrige 6/5 → 3/2 e o `ScanAutoStart`, mas não remove o caminho extra `EMULAD~1`.
