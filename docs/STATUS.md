@@ -3,9 +3,9 @@
 
 Gerado em 2026-12-11. O estado de cada demanda é a pasta dela (`docs/<tipo>/<estado>/<id>/`). A **idade** conta os dias desde o primeiro commit do doc da demanda, seguindo as mudanças de pasta, ou desde a data com que o id começa ou termina, se for mais antiga. As tasks de cada demanda estão no `README.md` dela.
 
-119 demandas: 19 em aberto, 1 em implementado, 2 em testado, 70 em no-ar, 27 em concluido. 6 tasks: 6 em implementado.
+119 demandas: 18 em aberto, 1 em implementado, 2 em testado, 71 em no-ar, 27 em concluido. 6 tasks: 6 em implementado.
 
-## aberto (19)
+## aberto (18)
 
 _registrada; inclui as demandas com tasks em execução._
 
@@ -25,7 +25,6 @@ _registrada; inclui as demandas com tasks em execução._
 | 17d | bug | [badavatar-primeiro-boot-aurora-abre-e-console-volta-ao-painel-normal_2026-11-23T21-50](bugs/aberto/badavatar-primeiro-boot-aurora-abre-e-console-volta-ao-painel-normal_2026-11-23T21-50/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
 | 17d | bug | [pipeline-jogo-nao-encontrado-em-nenhuma-fonte-mostra-mensagem-de-internet_2026-11-24T21-07](bugs/aberto/pipeline-jogo-nao-encontrado-em-nenhuma-fonte-mostra-mensagem-de-internet_2026-11-24T21-07/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
 | 7d | bug | [electron-renderer-fila-mostra-erro-de-usb-para-release-incompleta-porque_2026-12-01T14-33](bugs/aberto/electron-renderer-fila-mostra-erro-de-usb-para-release-incompleta-porque_2026-12-01T14-33/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
-| 2d | bug | [electron-app-catalogo-mostra-capa-de-ps4-em-jogos-de-xbox-360_2026-12-07T17-45](bugs/aberto/electron-app-catalogo-mostra-capa-de-ps4-em-jogos-de-xbox-360_2026-12-07T17-45/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
 | 1d | bug | [badavatar-bloqueio-por-mais-de-uma-particao-manda-marcar-formatar-antes_2026-12-10T13-37](bugs/aberto/badavatar-bloqueio-por-mais-de-uma-particao-manda-marcar-formatar-antes_2026-12-10T13-37/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
 | 1d | bug | [badavatar-jogos-xex-pedem-senha-do-xbox-live-ao-abrir-pela-aurora-e-god_2026-12-10T13-50](bugs/aberto/badavatar-jogos-xex-pedem-senha-do-xbox-live-ao-abrir-pela-aurora-e-god_2026-12-10T13-50/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
 | 1d | bug | [testes-e2e-electron-estouram-o-goto-de-15s-com-o-vite-sem-cache_2026-12-10T13-37](bugs/aberto/testes-e2e-electron-estouram-o-goto-de-15s-com-o-vite-sem-cache_2026-12-10T13-37/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
@@ -48,7 +47,7 @@ _a Aceitação passou; falta publicar._
 | 1d | bug | [renderer-configuracoes-mostra-versao-instalada-fixa-v2-12-39_2026-12-10T15-07](bugs/testado/renderer-configuracoes-mostra-versao-instalada-fixa-v2-12-39_2026-12-10T15-07/README.md) | 3/3 |
 | 1d | bug | [renderer-cor-destructive-nao-existe-no-tailwind-erros-e-avisos-saem-sem_2026-12-10T15-07](bugs/testado/renderer-cor-destructive-nao-existe-no-tailwind-erros-e-avisos-saem-sem_2026-12-10T15-07/README.md) | 3/3 |
 
-## no-ar (70)
+## no-ar (71)
 
 _a versão publicada contém a solução; espera o fechamento (a medida do caso ou o dono)._
 
@@ -123,6 +122,7 @@ _a versão publicada contém a solução; espera o fechamento (a medida do caso 
 | 6d | bug | [electron-main-pasta-de-armazenamento-inexistente-derruba-o-backend-com_2026-12-05T04-30](bugs/no-ar/electron-main-pasta-de-armazenamento-inexistente-derruba-o-backend-com_2026-12-05T04-30/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "Migrar + init") |
 | 6d | bug | [electron-renderer-envio-pela-rede-diz-falhou-ao-enviar-os-scripts-do_2026-12-05T04-30](bugs/no-ar/electron-renderer-envio-pela-rede-diz-falhou-ao-enviar-os-scripts-do_2026-12-05T04-30/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "Migrar + init") |
 | 3d | bug | [backend-pipeline-http-401-do-archive-org-manda-o-cliente-criar-conta-e_2026-12-08T12-30](bugs/no-ar/backend-pipeline-http-401-do-archive-org-manda-o-cliente-criar-conta-e_2026-12-08T12-30/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "Migrar + init") |
+| 2d | bug | [electron-app-catalogo-mostra-capa-de-ps4-em-jogos-de-xbox-360_2026-12-07T17-45](bugs/no-ar/electron-app-catalogo-mostra-capa-de-ps4-em-jogos-de-xbox-360_2026-12-07T17-45/README.md) | 0 tasks: nenhuma evidência no git sustenta a pasta `no-ar/` (o `validar` reprova) |
 | 1d | bug | [badavatar-aviso-de-reparo-chkdsk-promete-corrigir-a-tabela-fat32-num-hd_2026-12-01T14-33](bugs/no-ar/badavatar-aviso-de-reparo-chkdsk-promete-corrigir-a-tabela-fat32-num-hd_2026-12-01T14-33/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "Migrar + init") |
 
 ## concluido (27)
