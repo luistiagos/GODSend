@@ -961,6 +961,11 @@ mesma do `archive-proxy`). Scratchpad desta sessão (acima): `ids31.txt` (c151 m
   `IS NULL`). **Esperado:** 21 linhas; 43321854 = **135**. Rollback: `UPDATE INFO SET cover2d_url=NULL, image_url=NULL
   WHERE info_id IN (<lote31_ids.txt>)`.
 
+**Feito (dado, 2026-12-11, OK do dono, com as 2 aproximações):** `ingest269.py lote31.jsonl` → **21 linhas**.
+Conferência: 21 linhas, **0 divergentes** do jsonl. Sem capa depois: 145692 = 992, 144719 = 355, 43321854 = **135**
+(o esperado); totais iguais. **Soma geral:** 2168 capas gravadas + 32 corrigidas. Pendentes deste grupo: os 7 da 3ª
+passada (leva própria, OK à parte), FF XI (default comprimido), Sengoku Hime 2 e Steins;Gate Senkei (placeholder).
+
 **Outras opções (decisão do dono, não começar sem pedir):** os 31 `.rar` sem candidato (login no archive.org); as ~328
 sem ROM restantes (demos/revistas); as 14 do placeholder do Marketplace; as 19 imagens fora de proporção das irmãs no HF
 (fotos de disco de revista — também candidatas à R2).
