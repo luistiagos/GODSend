@@ -128,7 +128,7 @@ function fetchJson<T>(url: string, timeoutMs = 15000): Promise<T> {
       url,
       {
         headers: {
-          "User-Agent": `Xbox360Companion/${app.getVersion() || "2.12.39"}`,
+          "User-Agent": `Xbox360Companion/${app.getVersion()}`,
           "Cache-Control": "no-cache",
           Pragma: "no-cache",
         },
@@ -171,7 +171,7 @@ function fetchJson<T>(url: string, timeoutMs = 15000): Promise<T> {
  * Checks for updates against remote version.json.
  */
 export async function checkForUpdates(force = false): Promise<UpdateCheckResult> {
-  const currentVersion = app.getVersion() || "2.12.39";
+  const currentVersion = app.getVersion();
 
   if (!force) {
     if (!getConfiguredAutoCheckUpdates()) {
@@ -334,7 +334,7 @@ export async function downloadUpdate(
         currentUrl,
         {
           headers: {
-            "User-Agent": `Xbox360Companion/${app.getVersion() || "2.12.39"}`,
+            "User-Agent": `Xbox360Companion/${app.getVersion()}`,
           },
         },
         (res) => {
