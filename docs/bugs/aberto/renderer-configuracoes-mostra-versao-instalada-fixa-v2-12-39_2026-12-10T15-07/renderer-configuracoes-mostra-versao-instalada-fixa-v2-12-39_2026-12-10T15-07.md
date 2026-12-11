@@ -1,6 +1,6 @@
 ---
 fecha_por: prova
-tasks: [TASK-0003, TASK-0004]
+tasks: [TASK-0003, TASK-0004, TASK-0005]
 ---
 # Bug: Configurações mostra "Versão Instalada v2.12.39" em qualquer versão: o número está escrito fixo no código desde agosto
 
