@@ -27,8 +27,9 @@ QUANDO o `build-and-upload.ps1` termina uma publicação com sucesso, ele DEVE, 
 1. pôr a tag anotada `publicado/<VERSION>` no commit publicado e enviá-la ao remoto (`origin`). Tag que já existe no
    mesmo commit: segue. Tag que existe noutro commit: aviso, e o passo 3 não roda (nunca se move tag publicada);
 2. (não se aplica: sem pipeline aqui, não há gerador);
-3. rodar `python <REPO_DSG>/.claude/skills/problemas-corrigidos/scripts/problemas_corrigidos.py --executar --gatilho
-   xbox360-companion`. Saída 0 = rodou; outra = aviso.
+3. rodar `python "$HOME\.claude\skills\problemas-corrigidos\scripts\problemas_corrigidos.py" --executar --gatilho
+   xbox360-companion`. Saída 0 = rodou; outra = aviso. Arquivo ausente: aviso "verificação não instalada nesta
+   máquina: rode o `scripts/bootstrap-maquina.ps1` do retrobatnew", e a publicação segue.
 
 A falha de (1) no push ou de (3) só gera aviso e nunca muda o código de saída da publicação, que já saiu. Publicação
 que falhou não põe tag. `-DryRun` não põe tag nem roda a verificação.
@@ -48,14 +49,18 @@ que falhou não põe tag. `-DryRun` não põe tag nem roda a verificação.
    anúncio (PASSO 3 e 4 SKIPPED), e o contrato não roda: subir só ao HuggingFace não é publicar. Publicar só `-Arch
    ia32` é publicação: o x64 anunciado não muda, mas a versão do 32 bits sim; a tag é a mesma `publicado/<VERSION>`.
 
-## Perguntas para a sessão de implementação
+## Decisões do dono (2026-12-10)
 
-- **Árvore suja:** se `git status --porcelain` mostra mudança em arquivo rastreado no momento da tag, o `HEAD` não é o
-  que foi compilado. Proposta: pôr a tag no `HEAD` mesmo assim, com aviso listando os arquivos (a tag pode atrasar um
-  fix, nunca adiantar), ou não pôr tag e só avisar. O dono decide; a primeira é a que não perde versão.
-- **`REPO_DSG` neste repositório:** o mapa da máquina vive no `scripts/env_local.py` do retrobatnew (chave
-  `REPO_DSG`); aqui não há nenhuma referência. Opções: chave no `build.properties` (já lido pelo script para
-  `HF_TOKEN`/`R2_*`), ou chamar o `env_local.py` do retrobatnew. Sem caminho, o passo 3 só avisa.
+- **A tag vai no `HEAD`.** O script não commita nada. Árvore suja (`git status --porcelain` com arquivo rastreado
+  mudado) não impede a tag: ela sai no `HEAD`, e o aviso lista os arquivos. Código sem commit entra no `.exe` e não
+  na tag, o que só atrasa a versão de um fix na verificação (a tag seguinte o contém), nunca a adianta.
+- **A verificação se acha por caminho fixo, sem configuração por máquina** (nem `.env`, nem `build.properties`, nem
+  variável de ambiente): `$HOME\.claude\skills\problemas-corrigidos`, uma junction para o DSG que o
+  `scripts/bootstrap-maquina.ps1` do retrobatnew cria (demanda de lá:
+  `docs/manutencao/aberto/bootstrap-liga-a-verificacao-de-problemas-do-dsg-no-perfil_2026-12-10/`, `242b4742`). Este
+  script só confere se o arquivo existe.
+
+## Perguntas para a sessão de implementação
 - **`-SkipBuild` (republicar o mesmo portable):** a versão é a do `package.json` atual; se a tag já existe no `HEAD`,
   segue; se existe noutro commit, aviso e pula o passo 3.
 - **Ordem de `-Arch all`:** x64 e ia32 saem no mesmo PASSO 4; uma tag só, depois dos dois.
