@@ -734,3 +734,12 @@ Mesmo scratchpad da task 1. Arquivos: `cand2.jsonl`, `cov2/` (imagens, `scan.jso
 - **Esperado depois:** 63 linhas afetadas; sem capa 145692 = **1288**, 144719 = **469**, 43321854 = **821**.
 - **Rollback:** `UPDATE INFO SET cover2d_url=NULL, image_url=NULL WHERE info_id IN (<63 ids de lote_t2_ids.txt>)`.
 
+**Feito (dado, 2026-12-10, OK do dono):** `ingest269.py lote_t2.jsonl D:/projects/romsrepository/.env` → 4 lotes,
+**63 linhas afetadas**. Conferência: `SELECT info_id, cover2d_url, image_url FROM INFO WHERE info_id IN (<63>)` →
+63 linhas, **0 divergentes** do jsonl. Sem capa depois: 145692 = **1288**, 144719 = **469**, 43321854 = **821**
+(exatamente o esperado); total por console igual (7293 / 2031 / 3718).
+
+**Soma das opções 1, 2, task 5 e task 2:** 1072 capas gravadas. O que sobra com caminho conhecido: os 151 `.rar`
+além do teto de 60 membros (task 3 da lista, decisão do dono: proxy com teto diário ou login próprio no
+archive.org) e as 14 do placeholder (sem fonte; as 5 `FFED2000` precisariam do TitleID do disco 1).
+
