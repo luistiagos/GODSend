@@ -927,6 +927,12 @@ Só leitura. Scratchpad: `C:\Users\luist\AppData\Local\Temp\claude\fde56c90789a2
 - **Hipótese descartada:** "a capa `official` com maior rating do XboxUnity é a certa" — no FIFA 19 é a do mod; por
   isso a folha de contato continua obrigatória mesmo com TitleID exato.
 
+**Feito (dado, 2026-12-11, OK do dono, Gunslinger incluído):** `fixA.py loteA1.jsonl` → 8 UPDATEs, **32 linhas**;
+`ingest269.py loteA2.jsonl` → **19 linhas**. Conferência: `SELECT info_id, cover2d_url, image_url FROM INFO WHERE
+info_id IN (<51>)` → 51 linhas, **0 divergentes** dos jsonl. Sem capa depois: 145692 = **992**, 144719 = **355**,
+43321854 = **156** (exatamente o esperado); totais iguais (7293 / 2031 / 3718). **Soma geral:** 2147 capas gravadas
++ 32 corrigidas.
+
 **Outras opções (decisão do dono, não começar sem pedir):** os 31 `.rar` sem candidato (login no archive.org); as ~328
 sem ROM restantes (demos/revistas); as 14 do placeholder do Marketplace; as 19 imagens fora de proporção das irmãs no HF
 (fotos de disco de revista — também candidatas à R2).
