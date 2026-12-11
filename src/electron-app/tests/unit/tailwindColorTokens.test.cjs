@@ -18,6 +18,10 @@ const SELECTORS = [
   ["destructive", ".border-destructive\\/40"],
   ["destructive", ".accent-destructive"],
   ["destructive", ".hover\\:text-destructive:hover"],
+  ["popover", ".bg-popover"],
+  ["card", ".bg-card"],
+  ["card", ".bg-card\\/60"],
+  ["card", ".hover\\:bg-card\\/90:hover"],
 ];
 
 let cssPromise;

@@ -28,6 +28,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 - **Versão reportada pelo atualizador sem fallback fixo "2.12.39" (`src/electron-app/services/autoUpdateService.ts`)**: `User-Agent` e `currentVersion` usam só `app.getVersion()`.
+- **Menus suspensos (Biblioteca "Ordenar por"/filtro, Gerenciador FTP) e cartões/modal da tela do USB voltam a ter fundo opaco (`src/electron-app/tailwind.config.js::theme.extend.colors.card/popover`)**
+  - `bg-popover` e `bg-card` eram usados em `LibraryPage.tsx`, `FTPManagerPage.tsx` e `UsbGamesPage.tsx` sem cor mapeada: o fundo saía transparente e o texto se misturava com a grade. Agora usam `--surface`. Teste `tests/unit/tailwindColorTokens.test.cjs`. Bug: `docs/bugs/aberto/renderer-cor-destructive-nao-existe-no-tailwind-erros-e-avisos-saem-sem_2026-12-10T15-07`.
 - **Mensagens de erro da Biblioteca, o aviso "Lançamento incompleto" e o selo "Incompleto" voltam a sair em vermelho (`src/electron-app/tailwind.config.js::theme.extend.colors.destructive`)**
   - A cor `destructive` era usada em `BrowsePage.tsx`/`LibraryPage.tsx`, mas não estava mapeada no Tailwind: nenhuma classe `*-destructive` era gerada. Teste `tests/unit/tailwindColorTokens.test.cjs`. Bug: `docs/bugs/aberto/renderer-cor-destructive-nao-existe-no-tailwind-erros-e-avisos-saem-sem_2026-12-10T15-07`.
 - **Tela de preparo não oferece mais o CHKDSK "para corrigir a tabela FAT32" num HD em NTFS/exFAT, e não diz "Pronto para uso" ao lado de um formato que o Xbox 360 não lê (2.12.149) (`src/electron-app/renderer/components/BadAvatarUsbPage.tsx`, `src/electron-app/services/preparedDeviceCopy.ts`)**

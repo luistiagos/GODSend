@@ -31,6 +31,8 @@ module.exports = {
           foreground: "hsl(var(--destructive-foreground))",
         },
         surface: "hsl(var(--surface))",
+        card: "hsl(var(--surface))",
+        popover: "hsl(var(--surface))",
       },
       borderRadius: {
         lg: "var(--radius)",
