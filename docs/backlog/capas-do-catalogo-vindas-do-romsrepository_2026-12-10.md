@@ -662,3 +662,38 @@ Arquivos de entrada (Temp, podem sumir): `tid_all.jsonl` e `noc_all.json` em
 `C:\Users\luist\AppData\Local\Temp\claude\fde56c90789a2972\a381f34f-f497-466c-9a0a-2cb3a822d1c6\scratchpad\`.
 Se sumirem, refazer a query (sem capa agora) basta para 1 e 2.
 
+#### Task 1 — feito (2026-12-10): libretro-thumbnails não serve (0 casamentos exatos)
+
+Só leitura. Scratchpad: `C:\Users\luist\AppData\Local\Temp\claude\fde56c90789a2972\c44827bd-802e-4b5e-b4ed-9fcd9628239d\scratchpad\`
+(`match1.py`, `noc_now.json`, `tree_xbox.json`, `tree_x360.json`, `m1.jsonl`).
+
+- **Repositórios:** existem `libretro-thumbnails/Microsoft_-_Xbox` e `Microsoft_-_Xbox_360` (branch `master`; na
+  organização não há outro com `xbox`). Árvores com `gh api .../git/trees/master?recursive=1`, `truncated: false`:
+  - Xbox: **1324** `Named_Boxarts` (+ 952 snaps, 450 títulos).
+  - Xbox 360: **12** `Named_Boxarts` no total (Bayonetta, Catherine, Portal 2, FF XIII...). **O libretro
+    praticamente não tem Xbox 360**, então o alvo principal da task (~1300 `.zip` redump do 360 e os 116 `.iso`
+    dentro de `.rar`) não tem de onde vir.
+- **Entrada:** `SELECT i.info_id, i.console_id, i.name, r.link FROM INFO i LEFT JOIN ROM r ON r.info_id=i.info_id
+  WHERE i.console_id IN (145692,144719,43321854) AND i.cover2d_url IS NULL AND i.image_url IS NULL` → 3137 linhas /
+  **2641 INFOs** (= 1302 + 486 + 853, bate com o estado depois da task 5). Com ROM: 360 937, Clássico 149, RGH 281;
+  sem ROM: 365 / 337 / 572.
+- **Casamento** (`match1.py`): nome da ROM (basename do link, sem extensão) e `i.name`, com `&*/:\`<>?\|"` → `_`,
+  contra o repositório do console (RGH e 360 → repositório 360). **Exato: 0. Sem diferenciar maiúsculas: 0**, nos três
+  consoles, com e sem ROM. No repositório do outro console: 1 (diagnóstico, não aplicável).
+- **Por que o Clássico dá 0** (486 INFOs × 1324 capas): o que sobrou sem capa é o que o libretro não tem. Amostra de
+  15: discos de demo (`Official Xbox Magazine Game Disc 43`, `Xbox Demo Disk Version 3.0`), variantes regionais
+  (`DreamWorks Shark Tale - Hajar som Hajar (Sweden)`, `Disneys Himmel und Huhn (Germany)`), protótipos. Título
+  base (antes do 1º parêntese) presente no libretro: **2 de 486**, os dois com nome truncado no HF
+  (`Ed, Edd n Eddy - The Mis-Edventures (U`, `F1 Career Challenge (Europe) (En,Fr,De`).
+- **Casamento aproximado** (`difflib` ≥ 0,85, só para medir): 22 pares no Clássico; ~13 certos (`Xbox Exhibition
+  Volume 2–6` → `Exhibition - Volume N`, `JSRF` → `Jet Set Radio Future`, `Capcom Classics Collection Vol. 2`,
+  `Nickelodeon SpongeBob ...`, `Morrowind`, `Fatal Frame II` truncados) e ~6 errados (`Crash` → `Whiplash`,
+  `FIFA Football 2005` → `Club Football 2005`, `R-Racing` → `World Racing`, `DTM Race Driver 3` → `TOCA Race Driver
+  2`, `AFL Premiership` → `AFL Premiership 2005`). Rendimento máximo ~13 capas, só com lista à mão.
+- **Hipótese descartada:** "os nomes redump do archive.org são os mesmos do libretro" — pode até ser, mas o
+  libretro não tem as capas do 360 (12 no total) e as do Clássico que tem já foram cobertas pelas fontes anteriores.
+  A task 4 da lista (~1300 INFOs sem ROM, "reavaliar depois de 1") também não ganha nada daqui.
+
+Próximo passo: **task 2** (Marketplace por TitleID, 60 do 360 no `miss.json`). As ~13 do Clássico por
+aproximação ficam como opção barata à mão, se o dono quiser (decisão do dono).
+
