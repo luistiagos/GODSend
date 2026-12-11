@@ -35,3 +35,11 @@ Depois desta task, essas classes saem com o fundo de superfície do tema.
 
 - Analise (2026-12-11): `src/electron-app/tailwind.config.js::theme.extend.colors` tem `surface` mas nao `card`/`popover`; `renderer/index.css:23` define `--surface: 240 5% 16%` ("card surfaces"). 6 usos de `bg-popover|bg-card` em `renderer/**/*.tsx`. Teste `tests/unit/tailwindColorTokens.test.cjs::SELECTORS` aceita novas linhas. `renderer-dist` atual: `index-Dnr65IV3.js`, `index-ojl-06RH.css` (claim necessario se o hash mudar).
 - Proximo: acrescentar `card`/`popover` = `hsl(var(--surface))`, 4 seletores no teste, `npx vite build`, CHANGELOG, validacao, `entregar`.
+
+## Validacao
+
+- `node --test src/electron-app/tests/unit/tailwindColorTokens.test.cjs` -> 10 pass / 0 fail. Com o `tailwind.config.js` do HEAD anterior (sem `card`/`popover`): 4 fail (`.bg-popover`, `.bg-card`, `.bg-card\/60`, `.hover\:bg-card\/90:hover`), 6 de `destructive` verdes.
+- `node --test src/electron-app/tests/unit/*.test.cjs` -> 548 pass / 0 fail.
+- `npx vite build` (em `src/electron-app`) -> `renderer-dist/assets/index-D0O6kZ2u.css` + `index-DTQGbtLd.js` (JS so renomeado, conteudo igual); `grep -c bg-popover index-D0O6kZ2u.css` = 1. Nomes antigos e novos via `claim` (rc 0).
+- `pipeline.py build --bug TASK-0002` -> rc 0.
+- Estado: implementacao e validacao concluidas; proximo passo `entregar --bug TASK-0002`.
