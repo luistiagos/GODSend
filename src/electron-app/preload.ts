@@ -223,6 +223,7 @@ contextBridge.exposeInMainWorld("godsendApi", {
   takeUpdateApplyFailure: () => ipcRenderer.invoke("update:take-apply-failure"),
   showDownloadedUpdate:   () => ipcRenderer.invoke("update:show-downloaded-file"),
   dismissUpdateVersion:   (version: string) => ipcRenderer.invoke("update:dismiss-version", { version }),
+  getAppVersion:          () => ipcRenderer.invoke("update:get-current-version"),
   getAutoCheckUpdates:    () => ipcRenderer.invoke("update:get-auto-check"),
   setAutoCheckUpdates:    (enabled: boolean) => ipcRenderer.invoke("update:set-auto-check", { enabled }),
   onUpdateDownloadProgress: (callback: (progress: any) => void) => {

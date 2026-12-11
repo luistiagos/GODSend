@@ -114,6 +114,7 @@ export default function SettingsPage({
   const [updateCheckLoading, setUpdateCheckLoading]   = useState(false);
   const [updateStatusMsg, setUpdateStatusMsg]         = useState("");
   const [updateAvailableInfo, setUpdateAvailableInfo] = useState<any>(null);
+  const [appVersion, setAppVersion]                   = useState("");
 
   // Status messages
   const [iaSessionStatus, setIaSessionStatus]           = useState("Não conectado.");
@@ -199,6 +200,11 @@ export default function SettingsPage({
       setAutoCheckUpdates(checkRes.enabled !== false);
     }
     load();
+    // [[renderer-configuracoes-mostra-versao-instalada-fixa-v2-12-39_2026-12-10T15-07]]
+    // Fora do load(): aquela cadeia de await não tem try, um get* que lance pularia a versão.
+    window.godsendApi.getAppVersion()
+      .then((r: any) => setAppVersion(r?.version || ""))
+      .catch(() => {});
 
     const cleanupProgress  = window.godsendApi.onFtpProgress((msg: string) => setFtpScriptsStatus(msg));
     const cleanupDebugLog  = window.godsendApi.onFtpDebugLog((line: string) =>
@@ -249,7 +255,8 @@ export default function SettingsPage({
           onOpenUpdateModal(res);
         }
       } else {
-        setUpdateStatusMsg(`Você já está na versão mais recente (v${res.currentVersion || "2.12.39"}).`);
+        const v = res.currentVersion || appVersion;
+        setUpdateStatusMsg(`Você já está na versão mais recente${v ? ` (v${v})` : ""}.`);
       }
     } catch (err: any) {
       setUpdateStatusMsg(formatErrorForUser(err, { area: "update" }));
@@ -788,7 +795,7 @@ export default function SettingsPage({
                   <div>
                     <span className="text-[11px] text-muted-foreground block">Versão Instalada</span>
                     <span className="text-[13px] font-mono font-semibold text-foreground">
-                      v2.12.39
+                      {appVersion ? `v${appVersion}` : "—"}
                     </span>
                   </div>
                 </div>

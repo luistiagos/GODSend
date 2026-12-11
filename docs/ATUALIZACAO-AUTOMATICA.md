@@ -52,10 +52,10 @@ A arquitetura foi desenhada com base no padrão estabelecido no projeto de refer
 | Arquivo | Papel no Sistema |
 |---|---|
 | `src/electron-app/services/autoUpdateService.ts` | Serviço principal do Main process: consulta manifesto, download com progresso, validação SHA-256, troca do `.exe` (`buildReplaceScript`) e conferência no boot (`checkPendingUpdateResult`). |
-| `src/electron-app/ipc/updateHandlers.ts` | Registra os manipuladores IPC (`update:check`, `update:download`, `update:apply`, `update:take-apply-failure`, `update:show-downloaded-file`, etc.). |
+| `src/electron-app/ipc/updateHandlers.ts` | Registra os manipuladores IPC (`update:check`, `update:download`, `update:apply`, `update:take-apply-failure`, `update:show-downloaded-file`, `update:get-current-version` — versão instalada via `app.getVersion()` para as Configurações, etc.). |
 | `src/electron-app/preload.ts` | Expõe a ponte segura tipada `window.godsendApi` com suporte a listeners de progresso. |
 | `src/electron-app/renderer/components/AppUpdateModal.tsx` | Interface do diálogo modal com novidades, barra de download e ação de reinicialização. |
-| `src/electron-app/renderer/components/SettingsPage.tsx` | Seção nas Configurações com exibição da versão instalada, status e checagem manual. |
+| `src/electron-app/renderer/components/SettingsPage.tsx` | Seção nas Configurações com exibição da versão instalada (lida de `getAppVersion()`, nunca fixa no código), status e checagem manual. |
 | `src/electron-app/renderer/App.tsx` | Gatilho automático de inicialização e montagem global do modal de atualização. |
 | `src/electron-app/services/settingsService.ts` | Persistência de preferências (`autoCheckUpdates`, `lastUpdateCheck`, `skippedUpdateVersion`). |
 | `src/electron-app/tests/unit/autoUpdate.test.cjs` | Testes de semver, hash e throttle; escolha do alvo; marcador de atualização pendente; e o script de troca rodando de verdade no PowerShell (espera o processo que roda do alvo; grava `copy-failed`; grava `started` antes de esperar); o disparo por `cmd.exe` + `start` concluindo a troca com o processo que o lançou já encerrado. |

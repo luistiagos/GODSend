@@ -2,7 +2,7 @@
  * IPC handlers for the in-app update system.
  */
 
-import { IpcMain, shell } from "electron";
+import { IpcMain, app, shell } from "electron";
 import fs from "node:fs";
 import {
   checkForUpdates,
@@ -114,6 +114,12 @@ export function register(ipcMain: IpcMain): void {
       appendAppEvent("UPDATE", `update:dismiss-version error: ${err.message || err}`);
       return { ok: false, error: formatErrorForUser(err, { area: "update" }) };
     }
+  });
+
+  // [[renderer-configuracoes-mostra-versao-instalada-fixa-v2-12-39_2026-12-10T15-07]]
+  // Versão instalada para a tela de Configurações: a mesma fonte que o atualizador compara.
+  ipcMain.handle("update:get-current-version", async () => {
+    return { ok: true, version: app.getVersion() };
   });
 
   ipcMain.handle("update:get-auto-check", async () => {
