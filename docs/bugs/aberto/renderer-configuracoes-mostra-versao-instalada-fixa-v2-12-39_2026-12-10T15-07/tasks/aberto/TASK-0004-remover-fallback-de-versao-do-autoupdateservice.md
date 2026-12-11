@@ -33,3 +33,14 @@ na mesma entrada do bug (sem bump de versão).
 - Os dois itens acima; `node --test src/electron-app/tests/unit/*.test.cjs` sem fail novo; build do helper verde.
 - Na Aceitação: "Verificar atualizações" nas Configurações continua respondendo (mensagem com a versão real ou erro
   de rede em português), sem regressão no modal de atualização.
+
+## Estado
+
+- Feito: `autoUpdateService.ts` `fetchJson`/`checkForUpdates`/download usam só `app.getVersion()`; CHANGELOG `[Unreleased]` → Fixed.
+- Próximo: `entregar --bug TASK-0004` (build + testes do projeto).
+
+## Validacao
+
+- `grep -c "2\.12\.39" src/electron-app/services/autoUpdateService.ts` → `0`.
+- `node --test src/electron-app/tests/unit/autoUpdate.test.cjs` na lane sem build → falha `Cannot find module '../../services/autoUpdateService.js'` (o teste carrega o JS compilado; a lane não tem `tsc` rodado). Idem a bateria `*.test.cjs`: 12 pass / 110 fail, todos por módulo compilado ausente, não pelo fix.
+- `pipeline.py build --bug TASK-0004` → `ERRO: bug desconhecido no ledger: TASK-0004` (no modo lote o build é o do `entregar`). Build + testes do projeto ficam provados pelo `entregar`.
