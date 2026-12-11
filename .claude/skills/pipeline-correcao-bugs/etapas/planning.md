@@ -44,7 +44,7 @@ outra: isso nao muda o seu roteiro.
    ## Planejamento (pipeline <execucao>, <data>)
 
    **Veredito:** corrigir | sem-codigo | outro-projeto | bloqueado — <uma frase>
-   **Complexidade:** baixa | media | alta — <criterio do docs/bugs/open/README.md>
+   **Complexidade:** baixa | media | alta — <criterio do docs/bugs/aberto/README.md>
    **Severidade:** critico | alto | medio | baixo — <por que>
    **Arquivos a alterar (reserva da onda):**
    - `<caminho relativo ao repo>` — o que muda

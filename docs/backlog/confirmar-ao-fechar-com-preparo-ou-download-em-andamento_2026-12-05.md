@@ -2,7 +2,7 @@
 
 - **Estado:** backlog, **não investigado**. Decisão do dono (2026-12-05): *"coloque isso para backlog e feche este bug"*.
 - **Origem:** tarefa T2 do bug
-  [`electron-main-minimizar-ou-fechar-esconde-a-janela-na-bandeja-sem-aviso-e-o-leigo-acha-que-o-app-fechou_2026-12-04T20-00.md`](../bugs/closed/electron-main-minimizar-ou-fechar-esconde-a-janela-na-bandeja-sem-aviso-e-o-leigo-acha-que-o-app-fechou_2026-12-04T20-00.md)
+  [`electron-main-minimizar-ou-fechar-esconde-a-janela-na-bandeja-sem-aviso-e-o-leigo-acha-que-o-app-fechou_2026-12-04T20-00.md`](../bugs/concluido/electron-main-minimizar-ou-fechar-esconde-a-janela-na-bandeja-sem-aviso-e_2026-12-04T20-00/electron-main-minimizar-ou-fechar-esconde-a-janela-na-bandeja-sem-aviso-e_2026-12-04T20-00.md)
   (chamado #517), que foi fechado com a T1 publicada na 2.12.143.
 
 ## Como é hoje (2.12.143)

@@ -141,7 +141,7 @@ Configurações → "Verificar atualizações"
               └─ reabre o alvo (a versão nova, ou a antiga que então avisa)
 ```
 
-**Por que WMI `Win32_Process.Create` + handshaking de `started` + fallbacks.** Até a 2.12.110 o PowerShell era criado com `spawn(..., { detached: true })` (`DETACHED_PROCESS`), que em algumas máquinas saía com código 0 sem iniciar o engine. Na 2.12.118 `cmd.exe` destacado + `start "" /min` ainda podia ser morto por um **Job Object com `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`** herdado de navegadores/descompactadores ao fechar o Electron, além de `app.quit()` sair antes de confirmar que o script começou a rodar. `Win32_Process.Create` cria o processo pelo serviço WMI (`WmiPrvSE.exe`), fora de qualquer Job Object da árvore do app e sem `DETACHED_PROCESS`; se WMI ou PowerShell falharem (ex.: AV/GPO bloqueando scripts `.ps1`), o disparo tenta `cmd.exe /d /s /c start` e depois um batch `.cmd` puro sem PowerShell, e só chama `app.quit()` após confirmar `update-result.txt` (`docs/bugs/retest/electron-main-updater-script-substituicao-interrompido-sem-resultado_2026-09-30T22-58.md`).
+**Por que WMI `Win32_Process.Create` + handshaking de `started` + fallbacks.** Até a 2.12.110 o PowerShell era criado com `spawn(..., { detached: true })` (`DETACHED_PROCESS`), que em algumas máquinas saía com código 0 sem iniciar o engine. Na 2.12.118 `cmd.exe` destacado + `start "" /min` ainda podia ser morto por um **Job Object com `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`** herdado de navegadores/descompactadores ao fechar o Electron, além de `app.quit()` sair antes de confirmar que o script começou a rodar. `Win32_Process.Create` cria o processo pelo serviço WMI (`WmiPrvSE.exe`), fora de qualquer Job Object da árvore do app e sem `DETACHED_PROCESS`; se WMI ou PowerShell falharem (ex.: AV/GPO bloqueando scripts `.ps1`), o disparo tenta `cmd.exe /d /s /c start` e depois um batch `.cmd` puro sem PowerShell, e só chama `app.quit()` após confirmar `update-result.txt` (`docs/bugs/no-ar/electron-main-updater-script-substituicao-interrompido-sem-resultado_2026-09-30T22-58/electron-main-updater-script-substituicao-interrompido-sem-resultado_2026-09-30T22-58.md`).
 
 **Por que esperar processos, e não um tempo fixo.** No build portable o arquivo que o usuário
 abre é o launcher NSIS (`src/electron-app/build/portable.nsi`, desde a 2.12.107; antes, o template
@@ -149,7 +149,7 @@ abre é o launcher NSIS (`src/electron-app/build/portable.nsi`, desde a 2.12.107
 inicia o Electron, espera ele sair e **só depois** apaga a pasta extraída (~1,3 GB, 770 arquivos). O `.exe` a sobrescrever continua em uso até essa limpeza
 terminar. A versão anterior esperava 1,5 s + 20 × 500 ms e relançava o alvo mesmo sem ter
 copiado — em 11 de 11 aplicações observadas na telemetria o app voltou na versão antiga, sem aviso
-(`docs/bugs/closed/electron-main-atualizacao-in-app-reabre-a-versao-antiga-sem-aviso_2026-09-24T15-18.md`).
+(`docs/bugs/concluido/electron-main-atualizacao-in-app-reabre-a-versao-antiga-sem-aviso_2026-09-24T15-18/electron-main-atualizacao-in-app-reabre-a-versao-antiga-sem-aviso_2026-09-24T15-18.md`).
 
 ### 4.4 Conferência no Boot Seguinte
 ```

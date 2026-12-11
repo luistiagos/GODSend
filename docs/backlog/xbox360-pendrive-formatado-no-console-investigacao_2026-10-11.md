@@ -8,11 +8,11 @@
 - **Pedido do dono (2026-10-11):** *"sobre a 1 e 2, como eu não tenho um console, preciso que você
   investigue como funciona, pode passar para outra sessão investigar e alterar a documentação"*.
 - **Alimenta:** as "Perguntas ao dono" 1 e 2 da spec
-  [`docs/specs/xbox-companion-android-v1-preparo_2026-10-11.md`](../specs/xbox-companion-android-v1-preparo_2026-10-11.md)
+  [`docs/features/aberto/xbox-companion-android-v1-preparo_2026-10-11/xbox-companion-android-v1-preparo_2026-10-11.md`](../features/aberto/xbox-companion-android-v1-preparo_2026-10-11/xbox-companion-android-v1-preparo_2026-10-11.md)
   (critérios C12 e C13, decisão 5, textos da T9), o risco **R1** de
   [`app-android-preparador-pendrive-badavatar_2026-10-11.md`](app-android-preparador-pendrive-badavatar_2026-10-11.md)
   e a hipótese da "Unidade de Memória" (Tarefa 5) do bug
-  [`badavatar-perfil-do-exploit-nao-aparece-na-tela-de-perfis_2026-09-23T15-20.md`](../bugs/open/badavatar-perfil-do-exploit-nao-aparece-na-tela-de-perfis_2026-09-23T15-20.md).
+  [`badavatar-perfil-do-exploit-nao-aparece-na-tela-de-perfis_2026-09-23T15-20.md`](../bugs/aberto/badavatar-perfil-do-exploit-nao-aparece-na-tela-de-perfis_2026-09-23T15-20/badavatar-perfil-do-exploit-nao-aparece-na-tela-de-perfis_2026-09-23T15-20.md).
 - **Ninguém aqui tem console.** A investigação é por documentação, código de ferramentas abertas,
   vídeos e **conversas de clientes que têm console**: os clientes da loja são o laboratório.
 
@@ -471,4 +471,4 @@ o perfil da raiz — o sintoma exato do bug.
 ## Frase de abertura da próxima sessão
 
 Esta investigação terminou. A próxima frente é a implementação da spec (frase no fim de
-`docs/specs/xbox-companion-android-v1-preparo_2026-10-11.md`).
+`docs/features/aberto/xbox-companion-android-v1-preparo_2026-10-11/xbox-companion-android-v1-preparo_2026-10-11.md`).

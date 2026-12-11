@@ -1,6 +1,6 @@
 ---
 description: Governa a triagem, classificação de severidade, documentação e ciclo de vida de bugs do Xbox 360 Companion.
-scope: docs/bugs/open/*, docs/bugs/closed/*, CHANGELOG.md, AGENTS.md
+scope: docs/bugs/<estado>/<id>/*, CHANGELOG.md, AGENTS.md
 source_of_truth: docs/agents/skills/docs-source-of-truth.md
 ---
 
@@ -19,21 +19,26 @@ Todos os registros de defeitos do projeto residem sob `docs/bugs/`:
 
 ```
 docs/bugs/
-├── open/     # Bugs ativos, sob investigação ou aguardando validação/dump de hardware
-└── closed/   # Bugs resolvidos, testados e com registro no CHANGELOG.md
+├── aberto/<id>/<id>.md   # Bugs ativos, sob investigação ou aguardando validação/dump de hardware
+├── implementado/ testado/ no-ar/   # corrigidos, cada estado com menos prova faltando
+├── concluido/            # Bugs resolvidos, publicados e confirmados
+└── bloqueado/ descartado/
 ```
+
+Layout do pipeline global (desde 2026-12-11): o estado é a pasta, uma pasta por bug, e o `<id>` (nome da pasta e
+do arquivo) nunca muda. Ciclo e quem move: `docs/bugs/aberto/README.md`.
 
 ### Padrão de Nomenclatura
 1. **Defeitos oriundos de telemetria ou falhas pontuais de subsistema:**
-   `docs/bugs/open/<componente>-<sintoma-sucinto>_YYYY-MM-DDTHH-mm.md`
+   `docs/bugs/aberto/<id>/<id>.md`, `<id>` = `<componente>-<sintoma-sucinto>_YYYY-MM-DDTHH-mm` (até ~90 caracteres)
    - Exemplo: `backend-pipeline-disco-de-conteudo-sem-default-xex-recusado_2026-09-15T11-40.md`
    - Exemplo: `electron-main-multiplas-instancias-sem-single-instance-lock_2026-09-15T14-44.md`
 2. **Incidentes complexos de hardware ou integração física:**
-   `docs/bugs/open/YYYY-MM-DD-<slug-descritivo>.md`
+   `docs/bugs/aberto/<id>/<id>.md`, `<id>` = `YYYY-MM-DD-<slug-descritivo>`
    - Exemplo: `2026-09-05-fatal-crash-intercepted-pendrive-preparado.md`
 
 > [!IMPORTANT]
-> **Nunca apague** um arquivo de bug. Ao resolver um bug, mova-o usando `git mv docs/bugs/open/<arquivo>.md docs/bugs/closed/<arquivo>.md`.
+> **Nunca apague** um arquivo de bug. Ao mudar de estado, mova a pasta inteira com `git mv docs/bugs/<estado>/<id> docs/bugs/<novo-estado>/<id>`.
 
 ---
 
@@ -52,7 +57,7 @@ Ao triar um bug, classifique-o segundo a matriz:
 
 ## 3. Estrutura Obrigatória do Documento de Bug
 
-Todo bug registrado em `docs/bugs/open/` ou arquivado em `docs/bugs/closed/` **deve** conter a seguinte estrutura padronizada:
+Todo bug em `docs/bugs/<estado>/<id>/<id>.md`, em qualquer estado, **deve** conter a seguinte estrutura padronizada:
 
 ```markdown
 # Bug: <Descrição concisa e objetiva do sintoma>
@@ -82,7 +87,7 @@ Todo bug registrado em `docs/bugs/open/` ou arquivado em `docs/bugs/closed/` **d
 <Testes unitários, de integração ou smoke adicionados para garantir que o defeito não reapareça.>
 
 ## Critérios para fechar
-<Checklist rigoroso que deve ser satisfeito para mover o arquivo de open/ para closed/>
+<Checklist rigoroso que deve ser satisfeito para mover a pasta para concluido/>
 - [ ] Reprodução confirmada e compreendida
 - [ ] Causa raiz isolada e corrigida
 - [ ] Teste unitário automatizado cobrindo o caso limite
@@ -96,8 +101,8 @@ Todo bug registrado em `docs/bugs/open/` ou arquivado em `docs/bugs/closed/` **d
 Quando um novo relato, crash ou telemetria for recebido, o agente deve seguir rigorosamente os passos abaixo:
 
 ### Passo 1: Inventário e Deduplicação
-1. Liste os bugs abertos em `docs/bugs/open/`.
-2. Verifique se o sintoma não é manifestação de um bug já fechado em `docs/bugs/closed/` (reincidência) ou de um bug atualmente aberto.
+1. Liste os bugs abertos em `docs/bugs/aberto/`.
+2. Verifique se o sintoma não é manifestação de um bug já corrigido (`docs/bugs/<implementado|testado|no-ar|concluido>/`, reincidência) ou de um bug atualmente aberto.
 3. Se for reincidência, reabra o bug ou crie um novo referenciando o fechamento anterior e explicando por que a correção anterior não cobriu o novo caso limite.
 
 ### Passo 2: Isolamento da Camada e Reprodução
@@ -108,7 +113,7 @@ Quando um novo relato, crash ou telemetria for recebido, o agente deve seguir ri
    - **Android Mobile (`src/android-app/`)**: Foreground Service, WakeLock, SELinux, JNI.
 2. Crie uma reprodução mínima automatizada (teste unitário em Go ou Node.js).
 
-### Passo 3: Criação do Registro em `docs/bugs/open/`
+### Passo 3: Criação do Registro em `docs/bugs/aberto/<id>/`
 - Crie o arquivo com o template da Seção 3.
 - Preencha todos os campos do cabeçalho, sintoma, candidatos a causa raiz e próximos passos.
 
@@ -124,12 +129,12 @@ Quando um novo relato, crash ou telemetria for recebido, o agente deve seguir ri
 1. Execute todas as suites de testes:
    - Go: `go test -count=1 ./...` em `src/server`
    - Electron: `npm run test:safety` em `src/electron-app`
-2. Mova o arquivo de bug:
+2. Mova a pasta do bug para o estado que a prova sustenta (`implementado`, `testado`, `no-ar`, `concluido`):
    ```bash
-   git mv docs/bugs/open/<arquivo>.md docs/bugs/closed/<arquivo>.md
+   git mv docs/bugs/aberto/<id> docs/bugs/<estado>/<id>
    ```
 3. Registre a correção no `CHANGELOG.md` sob `## [Unreleased] -> ### Fixed`:
-   - Destaque o bug fechado com link para `docs/bugs/closed/<arquivo>.md`.
+   - Destaque o bug fechado com link para `docs/bugs/<estado>/<id>/<id>.md`.
    - Explique o motivo (**por que** era um problema) e os detalhes de implementação.
 4. Se o comportamento afetar a arquitetura ou criar novas invariantes, atualize `AGENTS.md` e invoque a skill `doc-sync.md`.
 
@@ -140,7 +145,7 @@ Quando um novo relato, crash ou telemetria for recebido, o agente deve seguir ri
 - ❌ **Fechar bug sem teste automatizado**: Se o bug aconteceu uma vez, voltará a acontecer sem teste travando o comportamento.
 - ❌ **Confundir sintoma com causa**: Tratar a mensagem da telemetria (ex: `lastErr`) sem analisar a cadeia completa de erros anexos.
 - ❌ **Classificar disco cheio como falha de dispositivo ou corrupção**: Disco local cheio (`ENOSPC`) nunca pode apagar downloads já retidos nem ser relatado como defeito do pendrive.
-- ❌ **Apagar registros de bug**: O histórico em `docs/bugs/closed/` é a base de conhecimento viva do projeto para evitar regressões futuras.
+- ❌ **Apagar registros de bug**: O histórico em `docs/bugs/<estado>/` é a base de conhecimento viva do projeto para evitar regressões futuras.
 
 ---
 

@@ -20,7 +20,7 @@ precisa saber. Fatos medidos que sustentam este manual: DESIGN 22.11.C.
 
 ## Leituras obrigatorias (planning Passo 1, dev Passo 1)
 
-- `docs/bugs/open/README.md` (ciclo de pastas, criterio de complexidade) e `docs/bugs/retest/README.md` (a secao
+- `docs/bugs/aberto/README.md` (ciclo de pastas, criterio de complexidade) e `docs/bugs/no-ar/README.md` (a secao
   `## Status`).
 - `AGENTS.md` (raiz): arquitetura e as INVARIANTES de cada modulo (formatacao MBR/FAT32, nome de pasta XEX,
   multidisco, `LogStatus`, launcher do portatil...). Leia o trecho do modulo que o fix toca; muitas regras dizem

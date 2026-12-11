@@ -4,7 +4,7 @@
   implementado. R0 feita (ver "R0 — resultado"): XBLA está dentro do console 145692 e o extrator já o cobre;
   1354 ROMs sem INFO ficam fora do R1; pergunta D4 aberta. Próximo passo: R1 em `--dry-run`.
 - **Origem:** pedido do dono depois do bug
-  [`electron-app-catalogo-mostra-capa-de-ps4-em-jogos-de-xbox-360`](../bugs/open/electron-app-catalogo-mostra-capa-de-ps4-em-jogos-de-xbox-360_2026-12-07T17-45.md)
+  [`electron-app-catalogo-mostra-capa-de-ps4-em-jogos-de-xbox-360`](../bugs/aberto/electron-app-catalogo-mostra-capa-de-ps4-em-jogos-de-xbox-360_2026-12-07T17-45/electron-app-catalogo-mostra-capa-de-ps4-em-jogos-de-xbox-360_2026-12-07T17-45.md)
   (corrigido em 44d3da4): "o certo seria as capas virem de romsrepository e estarem corretas".
 - **Projetos envolvidos:** este (o app lê as capas) e `D:\projects\romsrepository` (o banco tem as capas e
   precisa ser completado e limpo; regras de escrita em `D:\projects\romsrepository\AGENTS.md`).

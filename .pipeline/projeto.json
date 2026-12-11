@@ -1,0 +1,102 @@
+{
+  "_leia": {
+    "o que e": "adaptador do projeto para o motor pipeline-global, lido a cada comando (--projeto <repo>). Criado pelo `init`, que nunca o sobrescreve: edite e versione.",
+    "base": "fluxo principal (<remoto>/<branch>): as lanes partem dele e o motor integra nele",
+    "build": "obrigatorio antes do `iniciar`: `cmd` e o compile-check numa lane ({wt} = a lane, {root} = a raiz); tem de citar {wt} (o comando roda com a pasta na raiz; o preflight reprova sem ele)",
+    "testes": "testes rodados depois do build na lane rebaseada, antes de integrar cada task `implementacao` (`cmd`, `timeout_h`, como o build; null: so o build)",
+    "entradas_ignoradas": "o que o git ignora e o build precisa: copiado da arvore principal para a lane",
+    "publicacao": "o comando que publica a versao (null: o projeto nao publica pelo motor)",
+    "android": "aparelho, emulador e pacote do app de teste (null: nao e projeto Android)",
+    "telemetria": "de onde o motor le as medidas (`fecha_por: evento`) e os erros (`casador`) do projeto: `prefixo` do componente e `versao_re` (grupo 1 = a versao no user_agent); null: nada fecha nem reabre pela telemetria",
+    "tipos": "tipos de demanda, em docs/<tipo>/<estado>/<id>/",
+    "rodizio_contas": "rodizio das contas da maquina no limite de uso (ligado por padrao; vale com 2 ou mais contas em `accounts`). false: a sessao que bate o limite espera o reset",
+    "e2e": "o teste E2E do projeto. `lote` (ligado por padrao): cada task integra sem o slot E2E depois da validacao dela, e o E2E roda uma vez por demanda no fim, nas Aceitacoes em lote; vale a partir da proxima execucao (`iniciar`). false: cada task passa pelo teste E2E antes de integrar",
+    "pipe_dir": "CURTO de proposito: o repo rastreia caminhos de ate 203 caracteres (src/android-app/app/build) e o padrao (.bugfix-pipeline-<repo>) estoura os 259 do Windows nas lanes. Pasta nova, separada da `.bugfix-xbox360` do motor antigo."
+  },
+  "nome": "Downloader-XBOX360-XEX-HDD-Games",
+  "pipe_dir": "../.pg-xbox360",
+  "remoto": "origin",
+  "base": "origin/main",
+  "commit_docs": "docs(bugs)",
+  "build": {
+    "cmd": [
+      "powershell",
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-Command",
+      "Set-Location -LiteralPath '{wt}'; npm run build:server; if ($LASTEXITCODE) { exit $LASTEXITCODE }; npm --prefix src/electron-app run tsc; if ($LASTEXITCODE) { exit $LASTEXITCODE }; npm --prefix src/electron-app run renderer:typecheck; exit $LASTEXITCODE"
+    ],
+    "lock": "xbox-build",
+    "timeout_h": 1
+  },
+  "testes": null,
+  "gerados": [
+    "^\\.godsend\\.lock$",
+    "^pending_queue/",
+    "^pending_ftp/",
+    "^src/android-app/(\\.gradle|app/build|build)/"
+  ],
+  "entradas_ignoradas": [
+    "src/electron-app/node_modules",
+    "dist/tools",
+    "src/electron-app/assets/badavatar-1.3"
+  ],
+  "reserva_livre": [
+    "CHANGELOG.md"
+  ],
+  "preflight": [
+    {
+      "cmd": [
+        "go",
+        "version"
+      ],
+      "msg": "go no PATH (build do servidor)"
+    },
+    {
+      "cmd": [
+        "where",
+        "npm"
+      ],
+      "msg": "npm no PATH (build e testes do Electron)"
+    },
+    {
+      "existe": "src/electron-app/node_modules/.bin/tsc.cmd",
+      "msg": "node_modules do Electron na arvore principal (copiado para cada lane)",
+      "fix": "npm install na raiz do repo (o postinstall instala o src/electron-app)"
+    },
+    {
+      "existe": "dist/tools/fat32format.exe",
+      "msg": "dist/tools na arvore principal (aria2c/fat32format; copiado para cada lane, build sem rede)",
+      "fix": "npm run build:server na arvore principal (scripts/download-*.js baixa as ferramentas)"
+    },
+    {
+      "existe": "src/electron-app/assets/badavatar-1.3",
+      "msg": "pacote BadAvatar na arvore principal (copiado para cada lane; o E2E de preparo grava ele)",
+      "fix": "npm --prefix src/electron-app run payload:update (reimporta o pacote; .gitignore)"
+    }
+  ],
+  "proibido_na_sessao": "`npm run build:server`, `go build` nem `tsc` fora do helper (o `npm start`/Playwright da lane na etapa de teste e permitido: manual, secao Teste (E2E))",
+  "publicacao": null,
+  "android": null,
+  "telemetria": {
+    "prefixo": null,
+    "versao_re": null
+  },
+  "tipos": [
+    "bugs",
+    "features",
+    "manutencao"
+  ],
+  "rodizio_contas": true,
+  "e2e": {
+    "processos": [
+      "godsend-windows-x64",
+      "godsend-windows-ia32",
+      "godsend",
+      "godsend-backend"
+    ],
+    "desktop": true,
+    "lote": true
+  }
+}

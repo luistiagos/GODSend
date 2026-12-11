@@ -124,7 +124,7 @@ teste que falhou. Nao pertinente vira bug doc novo e nao reprova este bug:
 ## Passo 8 — Aprovado: integrar no fluxo principal
 
 1. `git mv docs/bugs/open/<doc> docs/bugs/retest/` e escreva no topo a secao `## Status` pedida em
-   `docs/bugs/retest/README.md`: o que foi corrigido, commits, evidencia de cada T, o que falta para
+   `docs/bugs/no-ar/README.md`: o que foi corrigido, commits, evidencia de cada T, o que falta para
    `done/`. Confirme o fix NOS ARQUIVOS (`git diff <base>..HEAD`) antes de mover.
    **Com task** (o prompt cita "Doc da task" ou "Task deste bug"): no cabecalho da task, o campo de
    estado vai para o valor de concluida e a data de conclusao e preenchida (nomes e valores no

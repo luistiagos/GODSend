@@ -1215,16 +1215,16 @@ PS2Companion; commit so dos arquivos da skill.
   Sem `deploy` no `projeto.json`: o teste roda da lane (`npm start` dela), como o `teste.md` preve.
 - Ciclo de pastas: o PS2Companion usa `docs/bugs/open` -> `docs/bugs/close`; motor (`final_report` C4, ciclo
   `("open","retest","done")`) e `teste.md` (Passo 8: `git mv ... docs/bugs/retest/` + `## Status` pedido no
-  `docs/bugs/retest/README.md`) usam `retest/`. O planning cita o criterio de complexidade de
-  `docs/bugs/open/README.md`. Nenhum dos dois READMEs existe la. Decisao: criar `docs/bugs/retest/README.md` e
-  `docs/bugs/open/README.md` no PS2Companion; `close/` faz o papel de `done/` (manual diz). Doc movido para
+  `docs/bugs/no-ar/README.md`) usam `retest/`. O planning cita o criterio de complexidade de
+  `docs/bugs/aberto/README.md`. Nenhum dos dois READMEs existe la. Decisao: criar `docs/bugs/no-ar/README.md` e
+  `docs/bugs/aberto/README.md` no PS2Companion; `close/` faz o papel de `done/` (manual diz). Doc movido para
   `close/` DURANTE uma execucao nao e reconhecido pelo C4 (fica `mecanico`): raro, aceito.
 - Midia real: o cliente usa pendrive/HD + console. **Decisao do dono (2026-10-09):** o unico disco que o pipeline
   pode preparar/formatar/gravar e o USB `USB DISK 2.0`, serial `247700023090` (14,5 GB; hoje `E:` FAT32 `BADAVATAR`,
   lido com `Get-Disk`). Console nao se automatiza: o que so o PS2 prova fica como "falta para close".
 - Outras decisoes do dono no mesmo dia: push do `master` autorizado; os 2 docs de 07/10 commitados como estavam (`767cac3`).
-- **Fazer:** no PS2Companion, `.claude/skills/pipeline-correcao-bugs/{projeto.json,projeto.md}`, `docs/bugs/open/README.md`,
-  `docs/bugs/retest/README.md`; `sync_copias.py --commit` (depois de commitar o resto, a copia num commit proprio);
+- **Fazer:** no PS2Companion, `.claude/skills/pipeline-correcao-bugs/{projeto.json,projeto.md}`, `docs/bugs/aberto/README.md`,
+  `docs/bugs/no-ar/README.md`; `sync_copias.py --commit` (depois de commitar o resto, a copia num commit proprio);
   `preflight --skip-spawn`. **Prova:** preflight VERDE la e `sync_copias.py --check` -> igual a fonte.
 
 **A3 FEITA, menos o trust (2026-10-09).** PS2Companion `master` publicado (`adc3684..d5ad456`; `origin/master...master` =
@@ -1284,7 +1284,7 @@ Lidos inteiros no motor: `configure`, `cmd_init`, `start_plannings`, `validate_p
 `compute_wave`, `next_wave`, `finish_bug`, `defer_bug`, `stage_prompt`, `publish_head`, `normalize_doc_open`,
 `publish_docs_only`, `cmd_enqueue_test`, `cmd_publish`, `cmd_test_done`, `cmd_blocked`, `cmd_final_docs`, `sync_main`,
 `final_report`; `SKILL.md`, as 4 etapas, `projeto.json`; os dois testes. No ARMSX2: `docs/task/README.md`, TASK-0227,
-`scripts/check_traceability.py` inteiro, `scripts/hooks/pre-push`, `docs/bugs/open/README.md` e `retest/README.md`.
+`scripts/check_traceability.py` inteiro, `scripts/hooks/pre-push`, `docs/bugs/aberto/README.md` e `retest/README.md`.
 
 Fatos (comando -> resultado):
 - **O `init` nao descobre item nenhum:** le o JSON `--bugs` que o maestro monta (`SKILL.md`, iniciar 3-4). A pergunta
@@ -1572,8 +1572,8 @@ secao); cada uma escreve so na sua subsecao (22.11.C / 22.11.D, abaixo desta).
 2. Re-medir no repo: `git branch -vv`, `git status --short`, `git rev-parse --abbrev-ref @{u}`, `git ls-files .claude`,
    `ls docs/bugs/open docs/bugs/retest`. Gravar na subsecao ANTES de editar (regra analitica -> operacional).
 3. Destino `<repo>\.claude\skills\pipeline-correcao-bugs\` (os dois versionam `.claude/`, como o PS2Companion; conferir
-   `git check-ignore -v` nesse caminho). As etapas leem `docs/bugs/open/README.md` (template) e
-   `docs/bugs/retest/README.md` (secao `## Status`): se faltarem, criar como a A3 fez no PS2Companion.
+   `git check-ignore -v` nesse caminho). As etapas leem `docs/bugs/aberto/README.md` (template) e
+   `docs/bugs/no-ar/README.md` (secao `## Status`): se faltarem, criar como a A3 fez no PS2Companion.
 4. `projeto.json` + `projeto.md`. Build medido NUMA WORKTREE do repo: o que faltar por ser ignorado pelo git vira
    `entradas_ignoradas`. `rodizio_contas: false` (22.7 item 1).
    - Downloader: base `origin/main`; `npm run build:server` (go build); `npm run test:safety` em `src/electron-app`; E2E
@@ -1674,8 +1674,8 @@ Aberta em `C:\projects\retrobatnew` (nao no Downloader, como a frase de abertura
 2. Disco de teste: **nenhum por enquanto**. Teste que precisa de disco real -> "falta para close".
 3. Push: **de tudo** (inclui os 22 commits da outra sessao).
 
-**Fazer:** no Downloader, `.claude/skills/pipeline-correcao-bugs/{projeto.json,projeto.md}`, `docs/bugs/open/README.md`,
-`docs/bugs/retest/README.md` (com `## Status`; `closed/` faz o papel de `done/`); na fonte, `DESTINOS` += Downloader;
+**Fazer:** no Downloader, `.claude/skills/pipeline-correcao-bugs/{projeto.json,projeto.md}`, `docs/bugs/aberto/README.md`,
+`docs/bugs/no-ar/README.md` (com `## Status`; `closed/` faz o papel de `done/`); na fonte, `DESTINOS` += Downloader;
 `sync_copias.py --check` (falta) e `--commit`; `preflight --skip-spawn`. Remover a worktree de medida e `C:\projects\.bugfix-xbox360`.
 
 **Decisao do dono a mais (no meio da operacional):** eu tinha dito "conflito raro" no CHANGELOG; nao e (toda lane insere
