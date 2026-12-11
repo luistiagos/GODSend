@@ -847,3 +847,13 @@ Scratchpad: `C:\Users\luist\AppData\Local\Temp\claude\fde56c90789a2972\a047b739-
 - **Hipótese descartada:** chave exata contra o XboxUnity (3 de 1264) e "o top 5 traz o jogo certo" — falha em números
   (FIFA 13 → top 5 com FIFA 12/14/15/18, sem `FIFA Soccer 13`): por isso a penalidade de número e a busca por termo.
 - **Sobra sem capa depois:** ~328 INFOs sem ROM (demos/revistas sem fonte, 200 títulos sem candidato, 13 tirados da leva).
+
+**Feito (dado, 2026-12-11, OK do dono):** `ingest269.py lote_t4f.jsonl D:/projects/romsrepository/.env` → 47 lotes,
+**936 linhas afetadas**. Conferência: `SELECT info_id, cover2d_url, image_url FROM INFO WHERE info_id IN (<936>)` (em
+lotes de 150) → 936 linhas, **0 divergentes** do jsonl. Sem capa depois: 145692 = **992**, 144719 = **355**,
+43321854 = **175** (exatamente o esperado); total por console igual (7293 / 2031 / 3718).
+
+**Soma geral:** 2128 capas gravadas (opções 1 e 2, tasks 5 e 2, nome revisado nos `.rar`, nome revisado sem ROM).
+Próximos caminhos, decisão do dono: corrigir as 11 INFOs irmãs do RGH com capa errada (lista acima; entra na R2); os
+31 `.rar` sem candidato (opção 2, login no archive.org); as ~328 sem ROM que sobraram (demos/revistas, 200 títulos sem
+candidato na base); as 14 do placeholder do Marketplace.
