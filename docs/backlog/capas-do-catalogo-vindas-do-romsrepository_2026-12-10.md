@@ -788,3 +788,11 @@ O dono perguntou por heurística de nome (com tradução do japonês) em vez de 
   145692 = **1286**, 144719 = **469**, 43321854 = **703**.
 - **Rollback:** `UPDATE INFO SET cover2d_url=NULL, image_url=NULL WHERE info_id IN (<120 ids de lote_t3_ids.txt>)`.
 
+**Feito (dado, 2026-12-11, OK do dono):** `ingest269.py lote_t3.jsonl D:/projects/romsrepository/.env` → 6 lotes,
+**120 linhas afetadas**. Conferência: 120 linhas, **0 divergentes** do jsonl. Sem capa depois: 145692 = **1286**,
+144719 = **469**, 43321854 = **703** (exatamente o esperado); total por console igual (7293 / 2031 / 3718).
+
+**Soma geral:** 1192 capas gravadas (opções 1 e 2, tasks 5 e 2, nome revisado). Próximos caminhos, decisão do dono:
+os 31 sem candidato (opção 2, login no archive.org, para ler o TitleID do `.rar`); o mesmo método de nome revisado
+nas ~1300 INFOs sem ROM (item 4 da lista); as 14 do placeholder do Marketplace (sem fonte conhecida).
+
