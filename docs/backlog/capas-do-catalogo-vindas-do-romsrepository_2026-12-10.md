@@ -743,3 +743,48 @@ Mesmo scratchpad da task 1. Arquivos: `cand2.jsonl`, `cov2/` (imagens, `scan.jso
 além do teto de 60 membros (task 3 da lista, decisão do dono: proxy com teto diário ou login próprio no
 archive.org) e as 14 do placeholder (sem fonte; as 5 `FFED2000` precisariam do TitleID do disco 1).
 
+#### Task 3 trocada por nome + revisão caso a caso (decisão do dono, 2026-12-11)
+
+O dono perguntou por heurística de nome (com tradução do japonês) em vez de ler os 151 `.rar` até o fim.
+
+- **Os 151 são nomes de cena em inglês** (`Blackwater.EUR.X360-ZTM.rar`, `Bigs.2.USA.X360-ZTM.rar`); japonês só ~10–15,
+  já em romaji. Tradução literal não serve (nome japonês ≠ título ocidental: `Biohazard` = Resident Evil).
+- **Medição — chave exata:** nome limpo (pontos → espaço, sem região/grupo/`X360`, sem ` 1`), alfanumérico minúsculo,
+  contra `iso2god_titles.jsonl` (lista do XboxUnity, 4905 linhas, `html.unescape`): **1 de 151** (`Call of Duty :
+  Ghosts`). Motivo: o XboxUnity grava nome abreviado/diferente (`Blackwater Kinect`, `Blacksite`, `BlazBlue` +
+  `BLAZBLUE CS` + `BLAZBLUE CONTINUUM SHIFT EXTEND`). Casamento automático aproximado já errou com nota alta (seção
+  "Quanto um casamento aproximado recuperaria").
+- **Método decidido:** para cada um dos 151, os 5 títulos mais parecidos da base; escolha caso a caso (conhecimento
+  do jogo; japonês pelo título conhecido) ou nenhum; capa pelo TitleID escolhido (`XboxUnityClient`); folha de
+  contato de todas; escrita com `ingest269.py` (guarda `IS NULL`) e OK do dono. Sem pedidos ao archive.org. O que
+  ficar sem candidato volta para a opção 2 (login).
+
+**Análise antes da escrita (2026-12-11).** Scratchpad da task 1. Arquivos: `cands151.py` → `c151.json`/`c151.txt`
+(top 5 por item: `difflib` e sobreposição de palavras, base filtrada em `TitleType` 360/XBLA); `picks151.py`
+(escolhas, `*` = aproximação) → `picks151.jsonl`; `fetch5.py picks151.jsonl <.env> t3_matches.jsonl`; **`lote_t3.jsonl`**
+(a leva), `lote_t3_ids.txt`, `cov4/` (imagens + `sheet_0..5.jpg`), `cov4m/` (Marketplace).
+
+- **Escolhidos 120 de 151.** Sem candidato na base (31): Black College Football, Bolt, Brave (Pixar), Chaos;Head
+  Love Chu Chu, Code 18, Cars 2, Dream C Club / Zero, FF XI, LOTR BFME 2, Memories Off 6 (×2), Moe Moe WW2, Persona 4
+  Arena Ultimax, Nurarihyon no Mago, Pro Yakyuu Spirits 3, Price Is Right Decades, Sengoku Hime 2, Robotics;Notes,
+  Steins;Gate Hiyoku / Senkei, Tiger Woods 12, Tetris TGM Ace, Tengai Makyo Ziria, Super/Ultra Street Fighter IV,
+  WWTBAM 2012, World Snooker 2009 / 2011, Zegapain XOR / NOT. Ficam para a opção 2 (login).
+- Casos não óbvios escolhidos pelo título conhecido: `Call of Juarez Bound in Blood` → `Call of Juarez 2`;
+  `Transformers Revenge of the Fallen` → `Transformers 2`; `Dr Kawashima's Body & Brain` → `Body and Brain
+  Connection`; `FIFA Street 4` → `EA SPORTS FIFA Street`; `Ken's Rage 1` → `Fist of the North Star`; `GRAW2 Legacy
+  Edition` → `555307F0` (o TitleID lido na task 3); `11 Eyes CrossOver` → `465607D4` (task 2).
+- **Aproximações (9, marcadas `*`):** Crash Time 1 (capa alemã `Alarm für Cobra 11`), Dragon Age Origins Awakening →
+  capa do Origins, Oblivion GOTY → Oblivion, Farming Simulator 13 → `Farming Simulator`, Family Feud 2012 (capa
+  diz 2012 Edition: certa), Hole in the Wall Deluxe → a do Kinect/Ubisoft, Tour de France 2011 → `Tour de France`
+  (`464507D8`), Witcher 2 GOTY → Witcher 2 EE.
+- **XboxUnity:** 117 com capa, 3 sem → **Marketplace** (TitleID em minúsculas): 11eyes, Memories Off Yubikiri ×2
+  (capa chinesa `秋之回憶`, certa); nenhum placeholder (md5).
+- **Varredura:** 120 × 200, proporção de capa, 0 `info_id` repetido. **Folha de contato das 120:** todas do jogo
+  certo, menos **Gundam Operation Troy** (`boxartfront/22559` toda **preta**) → trocada pelo Marketplace
+  (`424107d6`, capa certa). Tour de France 2011/2012/2014: arte parecida, arquivos diferentes (md5), um por TitleID.
+- **Leva:** 120 INFOs (RGH 118, xbox360 2), 116 XboxUnity + 4 Marketplace. Estado antes: 120/120 com `cover2d_url`
+  e `image_url` NULL; sem capa 145692 = **1288**, 144719 = **469**, 43321854 = **821**.
+- **Escrita:** `ingest269.py lote_t3.jsonl D:/projects/romsrepository/.env`. **Esperado:** 120 linhas; sem capa
+  145692 = **1286**, 144719 = **469**, 43321854 = **703**.
+- **Rollback:** `UPDATE INFO SET cover2d_url=NULL, image_url=NULL WHERE info_id IN (<120 ids de lote_t3_ids.txt>)`.
+
