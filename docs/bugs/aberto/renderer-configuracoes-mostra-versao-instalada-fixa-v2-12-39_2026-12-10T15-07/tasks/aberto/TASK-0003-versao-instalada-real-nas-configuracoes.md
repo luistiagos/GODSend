@@ -50,3 +50,28 @@ mocks de `../services/autoUpdateService`, `../services/settingsService`, `../app
   `renderer-dist/assets/` contém `getAppVersion` e não contém `v2.12.39`.
 - Build do helper verde (`tsc` + `renderer:typecheck`).
 - E2E fica para a Aceitação (roteiro na demanda).
+
+## Correção (pipeline 20261211-1319, rodada 1)
+
+- `ipc/updateHandlers.ts::register` — canal `update:get-current-version` → `{ ok: true, version: app.getVersion() }`; `app` entrou no import de `electron`.
+- `preload.ts` (bloco "Auto Update API") — `getAppVersion: () => ipcRenderer.invoke("update:get-current-version")`.
+- `renderer/components/SettingsPage.tsx` — estado `appVersion`; carregado num trecho próprio do `useEffect` de montagem, logo depois de `load()` (fora da cadeia de `await` sem `try`), com `.catch(() => {})`; o span de "Versão Instalada" mostra `v<appVersion>` ou `—`; `handleCheckUpdates` usa `res.currentVersion || appVersion` e omite o número se vier vazio (como `HomePage.tsx:405`).
+- doc-sync: `AGENTS.md` (lista "Canais:" do `autoUpdateService.ts`) e `docs/ATUALIZACAO-AUTOMATICA.md` (tabela de componentes).
+- `renderer-dist`: `npx vite build` em `src/electron-app` → `index-DTQGbtLd.js` trocado por `index-CCDh6z9S.js` (o CSS `index-D0O6kZ2u.css` não mudou). A reserva do planning previa outros hashes (`index-CWEObMCA.js`, `index-DstcGREg.css`); os reais foram reservados com `claim` (rc 0).
+- `CHANGELOG.md` `[Unreleased]` → `### Fixed`, sem bump.
+- Ajuste ao plano: nenhum.
+
+## Validação
+
+- `python <helper> build --bug TASK-0003` → rc 0 (`build:server` + `tsc` + `renderer:typecheck`).
+- `node --test src/electron-app/tests/unit/updateHandlers.test.cjs` → 2 pass / 0 fail.
+  - Vermelho 1: `v2.12.39` de volta no JSX (sed, depois restaurado) → `✖ SettingsPage.tsx nao escreve numero de versao fixo`, 1 pass / 1 fail.
+  - Vermelho 2: canal renomeado no `ipc/updateHandlers.js` compilado (depois restaurado) → `✖ update:get-current-version devolve a versao de app.getVersion()`, 1 pass / 1 fail.
+- `node --test src/electron-app/tests/unit/*.test.cjs` → 550 tests, 550 pass, 0 fail (base 548 + 2 novos).
+- `grep -c "update:get-current-version" src/electron-app/preload.ts` → 1; `grep -c getAppVersion renderer-dist/assets/index-CCDh6z9S.js` → 1; `grep -c "2\.12\.39"` no mesmo arquivo → 0.
+- E2E fica para a Aceitação (roteiro na demanda).
+
+## Estado
+
+- Feito: código, teste, doc-sync, `renderer-dist`, CHANGELOG, validação individual verde.
+- Falta: `entregar --bug TASK-0003`.
