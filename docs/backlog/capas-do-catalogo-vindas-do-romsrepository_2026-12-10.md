@@ -933,6 +933,34 @@ info_id IN (<51>)` → 51 linhas, **0 divergentes** dos jsonl. Sem capa depois: 
 43321854 = **156** (exatamente o esperado); totais iguais (7293 / 2031 / 3718). **Soma geral:** 2147 capas gravadas
 + 32 corrigidas.
 
+#### Os 31 `.rar` sem candidato — login próprio no archive.org (decisão do dono, 2026-12-11)
+
+O dono autorizou a opção 2 da task 3: login com a conta padrão (tabela `CREDENTIALS`, `domain='archive.org'`; a
+mesma do `archive-proxy`). Scratchpad desta sessão (acima): `ids31.txt` (c151 menos `lote_t3_ids.txt` = 31, todos RGH
+43321854, todos `NULL`/`NULL`, links `mx360gc*-x360-ztm`), `r31.json`, **`run31.py`**, `probe.py`.
+
+- `run31.py`: lê usuário/senha do banco em tempo de execução (não grava nem imprime), faz o mesmo POST do worker
+  (`archive.org/account/login`, cookies semente, exige `logged-in-sig`), troca `x.fetch_url` por identidade (direto,
+  sem proxy, sem a cota de 100 mil/dia) e chama `title_id_from_rar(..., max_members=3000)`, 8 em paralelo.
+- **Prova:** com o login, `Range: bytes=0-99` → 302 → `dnNNN.ca.archive.org` → **206**, ~0,5 s por GET (sem login: 401).
+- O 1º `.rar` sozinho passou de 300 s (muitos membros antes do `default.xex`, um GET cada).
+- **1ª passada** (8 em paralelo, teto 3000): 10 com TitleID, 1 `default comprimido` (`FF XI Ultimate Collection`,
+  394727, fica de fora), 3 no teto de 3000, 17 com erro de DNS da rede local (`getaddrinfo failed`, não do archive).
+  **2ª** (4 em paralelo, teto 20 000): +13 com TitleID (`.rar` de até 2410 membros, 1150 GETs, 1000 s). 7 caíram em
+  **401/403** no meio (sessão vencida / limitação do archive.org depois de horas de GETs); um login novo voltou a dar 206.
+  **3ª** (os 7, 2 em paralelo, novo login e nova tentativa em 401/403): em andamento.
+- **TitleID → capa:** 23 INFOs, 22 TitleIDs (SSF4 e USF4 = `434307FC`). XboxUnity: 12 TitleIDs (13 INFOs); sem capa no
+  XboxUnity: 10 → **Marketplace** (`1033/boxartlg.jpg`, 219×300). Base local confere os 5 que conhece (Bolt, Brave,
+  BFME II, Dream C Club, Pro Yakyuu Spirits 3).
+- **Folha de contato** (`covA/sheet31.jpg`, 23): **2 placeholder "XBOX LIVE"** do Marketplace (Sengoku Hime 2
+  `535907D2`, Steins;Gate Senkei `465607F3`; md5 `e497fc91`/7 KB) → fora. **Aproximações (2):** Price Is Right Decades
+  → capa da 2010 Edition (mesmo TitleID `55530880`); Ultra SF4 → capa do Super SF4 AE (mesmo TitleID, o USF4 é
+  atualização dele). O resto, do jogo certo.
+- **Leva:** **`lote31.jsonl`** (`lote31_ids.txt`): **21 INFOs RGH**, 13 XboxUnity + 8 Marketplace, 2 aproximações.
+  Estado antes: 21/21 `NULL`/`NULL`; sem capa 43321854 = **156**. Escrita: `ingest269.py lote31.jsonl <.env>` (guarda
+  `IS NULL`). **Esperado:** 21 linhas; 43321854 = **135**. Rollback: `UPDATE INFO SET cover2d_url=NULL, image_url=NULL
+  WHERE info_id IN (<lote31_ids.txt>)`.
+
 **Outras opções (decisão do dono, não começar sem pedir):** os 31 `.rar` sem candidato (login no archive.org); as ~328
 sem ROM restantes (demos/revistas); as 14 do placeholder do Marketplace; as 19 imagens fora de proporção das irmãs no HF
 (fotos de disco de revista — também candidatas à R2).
