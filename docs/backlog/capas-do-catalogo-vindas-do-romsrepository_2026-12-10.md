@@ -893,6 +893,40 @@ em que ela está **certa**, então a correção é por `info_id`, nunca por URL.
    CS, Sherlock C&P, South Park ×2, Spider-Man ×6, TDFRL — ids nos grupos 48, 98, 209, 313, 561, 576–580, 615 de
    `g.json`) recebem a capa corrigida com a guarda `IS NULL` de sempre.
 
+#### Task A — análise antes da escrita (2026-12-11)
+
+Só leitura. Scratchpad: `C:\Users\luist\AppData\Local\Temp\claude\fde56c90789a2972\c0c2bd22-d499-4fcb-825e-9a388d15e634\scratchpad\`
+(`withcov.json` refeito: 11520 INFOs com capa; `fetchA.py` → `tidA.json`; `sheetA.py` → `covA/sheet.jpg`; **`loteA1.jsonl`**,
+**`loteA2.jsonl`**, `fixA.py`, `ingest269.py`, `rgh_now.json`).
+
+- **Todas as INFOs que usam cada URL errada** (por regex `boxartfront/<n>$` em `withcov.json`; em todas `cover2d_url =
+  image_url`). Correções à tabela acima: Banjo N&B são **13** (423951–423954, 449163–449165, 449520–449522,
+  449877–449879); a de **FIFA 19 (394718) é do RGH (43321854)**, não do 145692; `394233 Banjo Kazooie 7z` (RGH) fica
+  com a 719 (é o Banjo-Kazooie XBLA). **Achado novo:** `394387 Call of Juarez - Gunslinger 7z` (RGH) também usa a 139
+  (capa do CoJ 1) — incluído na leva marcado `extra`; o dono pode tirar.
+- **TitleID e capa** (`find.py` + `XboxUnityClient`, a capa que ele escolhe, salvo FIFA 19):
+  N&B `4D5307ED` → 3881; CoJ BiB `5553081C` (CoJ 2) → 4988; Gunslinger `584112B0` → 19074; LEGO SW TCS `4C4107D7` →
+  285; Sherlock C&P `464507DF` → 9017 (o `464507D3` é o vs. Jack the Ripper = a 2521 errada); Stick of Truth `555308C5`
+  → 6424; Edge of Time `415608B2` → 28845; Friend or Foe `415607FA` → 3577; Shattered Dimensions `41560881` → 327;
+  Web of Shadows `41560815` → 329; Test Drive Ferrari `455607DB` → 3785. **FIFA 19** (`454109F9`): a capa "official"
+  que o cliente escolhe é justamente a 23009 (mod NiKOLAN) → escolhida a **23031** (oficial, Legacy Edition PEGI; a
+  23057 é igual, a 23055/23056 são arte genérica azul).
+- **Folha de contato** (`covA/sheet.jpg`, 24 imagens, todas 200 e 440×600): as 8 erradas confirmadas erradas e as 12
+  novas do jogo certo.
+- **Leva A1 — troca (32 INFOs):** 145692 = 30, RGH = 2 (FIFA 19, Gunslinger). Script `fixA.py loteA1.jsonl <.env>`: um
+  UPDATE por URL antiga, `CASE info_id`, **guarda `cover2d_url = '<antiga>' AND image_url = '<antiga>'`**. Não muda a
+  contagem de sem capa. **Esperado:** 32 linhas. **Rollback:** `fixA.py loteA1.jsonl <.env> --rollback` (troca as
+  colunas, guarda pela URL nova). Ids: 423951–423954, 449163–449165, 449520–449522, 449877–449879, 424279, 424280,
+  394718, 425608, 425609, 426648, 426751–426755, 426865, 426763–426768, 394387.
+- **Leva A2 — RGH que ficou fora (19 INFOs, sem ROM, hoje `NULL`/`NULL`, conferido):** 450101/450102 → 3881; 450261 →
+  4988; 450540–450544 → 23031; 450862 → 285; 451391 → 9017; 451437/451438 → 6424; 451445 → 28845; 451446/451447 →
+  3577; 451448 → 327; 451449/451450 → 329; 451515 → 3785. Escrita: `ingest269.py loteA2.jsonl <.env>` (guarda `IS
+  NULL`). **Estado antes** (query de contagem): sem capa 145692 = 992, 144719 = 355, 43321854 = **175**. **Esperado:**
+  19 linhas; 43321854 = **156**, os outros iguais. **Rollback:** `UPDATE INFO SET cover2d_url=NULL, image_url=NULL WHERE
+  info_id IN (<19 ids>)`.
+- **Hipótese descartada:** "a capa `official` com maior rating do XboxUnity é a certa" — no FIFA 19 é a do mod; por
+  isso a folha de contato continua obrigatória mesmo com TitleID exato.
+
 **Outras opções (decisão do dono, não começar sem pedir):** os 31 `.rar` sem candidato (login no archive.org); as ~328
 sem ROM restantes (demos/revistas); as 14 do placeholder do Marketplace; as 19 imagens fora de proporção das irmãs no HF
 (fotos de disco de revista — também candidatas à R2).
