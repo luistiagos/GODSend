@@ -796,3 +796,54 @@ O dono perguntou por heurística de nome (com tradução do japonês) em vez de 
 os 31 sem candidato (opção 2, login no archive.org, para ler o TitleID do `.rar`); o mesmo método de nome revisado
 nas ~1300 INFOs sem ROM (item 4 da lista); as 14 do placeholder do Marketplace (sem fonte conhecida).
 
+
+#### Nome revisado nas INFOs sem ROM: análise antes da escrita (2026-12-11)
+
+Pedido do dono: o mesmo método da seção anterior, aplicado às INFOs sem capa e sem ROM. Só leitura até aqui.
+Scratchpad: `C:\Users\luist\AppData\Local\Temp\claude\fde56c90789a2972\a047b739-39d9-4674-9f1b-88af10f1ce00\scratchpad\`
+(`q.py`, `norom.json`, `withcov.json`, `cands.py` → `c.json`/`c.txt`, `group.py` → `g.json`/`g.txt`/`ns360.txt`,
+`find.py`, `picks.py` → `picks.jsonl` + `sib.jsonl`, `fetch5.py` → `t4_matches.jsonl`, `scan4.py` → `cov5/`
+(`scan.json`, `sheet_0..14.jpg`), **`lote_t4f.jsonl`** (a leva), `lote_t4f_ids.txt`, `ingest269.py`).
+
+- **Entrada:** `SELECT i.info_id, i.console_id, i.name FROM INFO i WHERE i.console_id IN (145692,144719,43321854) AND
+  i.cover2d_url IS NULL AND i.image_url IS NULL AND NOT EXISTS (SELECT 1 FROM ROM r WHERE r.info_id=i.info_id)` →
+  **1264** (360 365, Clássico 327, RGH 572). São nomes redump/cena (`FIFA 13 (Russia) (Pl,Ru,Cs)`, `Fable 2 GOTY [RF][SPA]`).
+- **Chave exata contra o XboxUnity: 3 de 1264** (nome sem `(...)`/`[...]`/`Disc N`, alfanumérico minúsculo). O XboxUnity
+  grava nome abreviado (`FIFA Soccer 13`, `Toy Story 3`, `Cars: Mater-National`). Clássico contra `TitleType Xbox1`
+  (693 títulos), 360/RGH contra `360`+`XBLA`.
+- **Achado — INFO irmã:** 701 das 1264 têm outra INFO com o **mesmo nome limpo** (outra região, disco ou edição) que
+  já tem capa no banco. Agrupando por nome limpo: **783 títulos**, 389 com irmã (capa da irmã = candidato; a mais usada,
+  XboxUnity no empate; só hosts XboxUnity, HF `luisluis123`, Marketplace, libretro; 4 irmãs com `image_url = ''`
+  descartadas; 2 do `db.hfsplay.fr` ficaram de fora) e 397 sem irmã (top 5 da base, com o mesmo score do `cands151.py`
+  e penalidade quando os números do nome diferem, mais busca por termo com `find.py`).
+- **Escolha caso a caso (sem irmã):** 197 de 397 títulos (297 INFOs; Clássico 37). Japonês/chinês/coreano/russo pelo
+  título conhecido: `Shin Sangoku Musou 3` → Dynasty Warriors 4, `Zhen Sanguo Wushuang 5 Empires` → DW5 Empires,
+  `Crash Bandicoot 4 Sakuretsu Majin Power` → Crash Twinsanity, `Red Seeds Profile` → Deadly Premonition, `Psycho Break`
+  → The Evil Within, `007 Kvant Miloserdiya` → Quantum of Solace, `Novyj Chelovek-Pauk` → The Amazing Spider-Man,
+  `Project Zero` → Fatal Frame, `Tenchu 3 Kaiki no Shou` → Tenchu Return from Darkness. Sem candidato: os ~110 discos de
+  demo/revista/Experience Disc/Tenpo-you, `Konami Classics`, `Combat Wings`, `Persona 4 Arena Ultimax`, `FF XI Wings of
+  the Goddess`, `Dance Evolution`, `PowerGig`, `Legends of WrestleMania`, `Moe Moe 2-ji Taisen 2`, Borderlands/Ubisoft
+  Triple Pack e outros 70 (lista em `ns360.txt` menos `picks.py`). Aproximações (`*`): GOTY/edição → jogo base, região
+  (`DTM Race Driver` → TOCA/V8 Supercars Race Driver), `Oblivion` (4 edições) → Oblivion.
+- **XboxUnity:** 297 de 297 com capa por TitleID (0 sem capa, sem Marketplace).
+- **Varredura:** 532 URLs distintas, 532 × 200, 0 `info_id` repetido. **19 URLs fora da proporção** de capa (fotos de
+  disco/caixa de revista quadradas, `dtm-race-driver-live` deitada, `mx-superfly` frente+lombada, `hard-drive-transfer-disc`),
+  todas de irmãs no HF → fora da leva (35 INFOs).
+- **Folhas de contato (581 títulos, 15 folhas):** erradas e tiradas da leva:
+  - escolhas minhas: `FF XI Seekers of Adoulin` (`535107D5` dá a capa do **FF XIII**) e `Red Dead Redemption GOTY`
+    (`5454082B` dá **Undead Nightmare**);
+  - irmãs com **capa errada já no banco** (11 títulos): Banjo-Kazooie Nuts & Bolts (capa do Banjo-Kazooie XBLA), Call of
+    Juarez Bound in Blood (capa do 1º), FIFA 19 (capa de mod "NiKOLAN"), LEGO Star Wars Complete Saga (capa do Xbox
+    clássico), Sherlock Holmes Crimes & Punishments (capa do vs. Jack the Ripper), South Park Stick of Truth (capa do
+    Let's Go Tower Defense), Test Drive Ferrari (capa do Test Drive do Xbox), 4 Spider-Man (`boxartfront/27196` **preta**).
+    São erro antigo das INFOs irmãs do RGH: **achado fora do escopo**, para a R2 (corrigir as irmãs).
+  - Restante: todas do jogo certo (as GOTY/edição marcadas como aproximação).
+- **Leva:** **936 INFOs** (RGH 528, xbox360 294, Clássico 114; 642 por irmã + 294 escolhidas; 62 aproximações); hosts:
+  XboxUnity 805, HF `luisluis123` 117, Marketplace 13, libretro 1. **Estado antes:** 936/936 com `cover2d_url` e
+  `image_url` NULL; sem capa 145692 = **1286**, 144719 = **469**, 43321854 = **703** (total 7293 / 2031 / 3718).
+- **Escrita:** `ingest269.py lote_t4f.jsonl D:/projects/romsrepository/.env` (lotes de 20, guarda `IS NULL`).
+  **Esperado:** 936 linhas; sem capa 145692 = **992**, 144719 = **355**, 43321854 = **175**.
+- **Rollback:** `UPDATE INFO SET cover2d_url=NULL, image_url=NULL WHERE info_id IN (<936 ids de lote_t4f_ids.txt>)` (em lotes).
+- **Hipótese descartada:** chave exata contra o XboxUnity (3 de 1264) e "o top 5 traz o jogo certo" — falha em números
+  (FIFA 13 → top 5 com FIFA 12/14/15/18, sem `FIFA Soccer 13`): por isso a penalidade de número e a busca por termo.
+- **Sobra sem capa depois:** ~328 INFOs sem ROM (demos/revistas sem fonte, 200 títulos sem candidato, 13 tirados da leva).
