@@ -1,3 +1,6 @@
+---
+movido_por: Luis Tiago - 2026-12-11 - "no-ar: 44d3da4 publicado na 2.12.149 (movimento no commit e91f892; carimbo gravado pela finalizacao 20261211-1319)"
+---
 # Bug: o catálogo mostra capa com arte de PS4 em jogos de Xbox 360
 
 ## Status (2026-12-11): no ar
