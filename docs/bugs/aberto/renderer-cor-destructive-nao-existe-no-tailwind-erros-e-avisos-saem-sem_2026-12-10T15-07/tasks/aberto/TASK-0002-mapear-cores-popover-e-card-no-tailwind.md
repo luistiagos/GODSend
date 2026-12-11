@@ -30,3 +30,8 @@ Depois desta task, essas classes saem com o fundo de superfície do tema.
 
 - **Offline:** os itens acima + `node --test src/electron-app/tests/unit/*.test.cjs` sem `fail` novo + `build` do helper verde.
 - **E2E (na Aceitação, roteiro do doc):** Biblioteca -> "Ordenar por": o menu tem `getComputedStyle(menu).backgroundColor` opaco (`hsl(240 5% 16%)` ≈ `rgb(39, 39, 43)`); na base, `rgba(0, 0, 0, 0)` e o texto do menu sobre a grade.
+
+## Estado
+
+- Analise (2026-12-11): `src/electron-app/tailwind.config.js::theme.extend.colors` tem `surface` mas nao `card`/`popover`; `renderer/index.css:23` define `--surface: 240 5% 16%` ("card surfaces"). 6 usos de `bg-popover|bg-card` em `renderer/**/*.tsx`. Teste `tests/unit/tailwindColorTokens.test.cjs::SELECTORS` aceita novas linhas. `renderer-dist` atual: `index-Dnr65IV3.js`, `index-ojl-06RH.css` (claim necessario se o hash mudar).
+- Proximo: acrescentar `card`/`popover` = `hsl(var(--surface))`, 4 seletores no teste, `npx vite build`, CHANGELOG, validacao, `entregar`.
