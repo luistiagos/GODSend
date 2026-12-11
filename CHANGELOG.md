@@ -28,6 +28,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 - **Versão reportada pelo atualizador sem fallback fixo "2.12.39" (`src/electron-app/services/autoUpdateService.ts`)**: `User-Agent` e `currentVersion` usam só `app.getVersion()`.
+- **Mensagens de erro da Biblioteca, o aviso "Lançamento incompleto" e o selo "Incompleto" voltam a sair em vermelho (`src/electron-app/tailwind.config.js::theme.extend.colors.destructive`)**
+  - A cor `destructive` era usada em `BrowsePage.tsx`/`LibraryPage.tsx`, mas não estava mapeada no Tailwind: nenhuma classe `*-destructive` era gerada. Teste `tests/unit/tailwindColorTokens.test.cjs`. Bug: `docs/bugs/aberto/renderer-cor-destructive-nao-existe-no-tailwind-erros-e-avisos-saem-sem_2026-12-10T15-07`.
 - **Tela de preparo não oferece mais o CHKDSK "para corrigir a tabela FAT32" num HD em NTFS/exFAT, e não diz "Pronto para uso" ao lado de um formato que o Xbox 360 não lê (2.12.149) (`src/electron-app/renderer/components/BadAvatarUsbPage.tsx`, `src/electron-app/services/preparedDeviceCopy.ts`)**
   - Caso (chamado #473): HD em NTFS marcado pelo Windows como "precisa de reparo" mostrava ao mesmo tempo "Pronto para uso", o aviso de CHKDSK e "Formatar antes", e o cliente não sabia qual escolher.
   - O aviso de reparo (CHKDSK) só aparece em FAT32. Fora dele, o aviso diz o formato atual, que o Xbox 360 só lê FAT32 e que o caminho é "Formatar antes". Se a caixa estiver desabilitada, o aviso manda usar outro pendrive ou HD em FAT32. O aviso não aparece em dispositivo bloqueado nem no HD preparado para Xbox One / Series, que já têm aviso próprio. O rótulo ao lado de NTFS/exFAT passa a ser "Precisa formatar para o Xbox 360".
