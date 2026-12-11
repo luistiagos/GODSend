@@ -697,3 +697,40 @@ Só leitura. Scratchpad: `C:\Users\luist\AppData\Local\Temp\claude\fde56c90789a2
 Próximo passo: **task 2** (Marketplace por TitleID, 60 do 360 no `miss.json`). As ~13 do Clássico por
 aproximação ficam como opção barata à mão, se o dono quiser (decisão do dono).
 
+**Decisão do dono (2026-12-10):** as do Clássico por aproximação entram na mesma leva de escrita da task 2.
+
+#### Task 2 — Marketplace por TitleID + Clássico do libretro: análise antes da escrita (2026-12-10)
+
+Mesmo scratchpad da task 1. Arquivos: `cand2.jsonl`, `cov2/` (imagens, `scan.json`, `sheet_0..2.jpg`),
+`task2_matches.jsonl` (46), `cand3.jsonl` + `cov3/` (17 do Clássico), **`lote_t2.jsonl`** (63, a leva) e
+`lote_t2_ids.txt`.
+
+- **Endereço:** `http://download.xbox.com/content/images/66acd000-77fe-1000-9115-d802<titleid>/1033/boxartlg.jpg`
+  funciona **só com o TitleID em minúsculas** (`4D5308D6` → 404 com 10 bytes; `4d5308d6` → 200, 71 KB, capa do
+  Fable III, 219×300). `boxartsm.jpg` com maiúsculas também 404 (a variante em minúsculas não foi testada). Resolução
+  sempre **219×300** (menor que as do XboxUnity).
+- **60 do 360/RGH do `miss.json`** (`scan.py`): 60 × 200, todas 219×300. Mas o 200 não prova nada: **14 são o
+  placeholder "XBOX LIVE"** (fundo branco com ondas verdes; dois arquivos de bytes diferentes, grupos de 10 e 4 por
+  md5). Entre elas, as 5 com `FFED2000`, que é o TitleID genérico do DVD de instalação/DVD2 (Saints Row 3 ×2,
+  Bioshock Infinite / Dragon Age / GRAW 2 `[DVD2]`), e não o do jogo. As outras 9: Convenience Store 200X,
+  Momotarou 16, N3 II ASiA/KOR, Nobunaga Tendou, Scene It CAN/ITA, Sharin no Kuni, Soldier of Fortune AUS, Winning
+  Post 2010.
+  - Outros idiomas (1041, 1042, 3081, 2057, 1031) para essas 9: 200 com o **mesmo placeholder** (md5 diferente por
+    idioma, imagem igual, conferida). Não ajudam. **Hipótese descartada.**
+- **Folha de contato das 46 reais:** todas do jogo certo (AquaZone, Clannad, Kane & Lynch JP, Saints Row IV,
+  Witcher 2 EE, Hunted, 50 Cent JP, PowerGig, visual novels JP...). 46 INFOs: **RGH 32, xbox360 14**, 37 TitleIDs
+  (o mesmo TitleID em INFOs repetidas do RGH, ex.: `434607D2` ×3).
+- **Clássico do libretro (aproximação, decisão do dono):** 17 INFOs (13 títulos; Tak e outros com 2 INFOs). Fora os
+  errados (`Crash`, `FIFA Football 2005`, `R-Racing`, `DTM Race Driver 3`, `AFL Premiership`). URL no mesmo formato
+  das 412 capas do Clássico que já apontam para o libretro
+  (`https://raw.githubusercontent.com/libretro-thumbnails/Microsoft_-_Xbox/master/Named_Boxarts/<nome codificado>.png`;
+  o banco já usa capa USA em INFO Europe, ex.: `Bard's Tale, The (Europe)`). 17 × 200; folha `cov3/sheet_0.jpg`:
+  todas do jogo certo (`FILA World Tour Tennis` → capa diz "FILA World Tour Tennis"; `Fatal Frame II - D` → capa
+  Director's Cut). Aproximação: `Morrowind - G` (provável GOTY) recebe a capa da edição comum.
+- **Estado antes:** as 63 com `cover2d_url` e `image_url` NULL (63/63: 144719 17, 43321854 32, 145692 14). Sem capa
+  por console: 145692 = **1302**, 144719 = **486**, 43321854 = **853** (total 7293 / 2031 / 3718).
+- **Escrita:** `ingest269.py lote_t2.jsonl D:/projects/romsrepository/.env` (mesmo `UPDATE ... CASE`, lotes de
+  20, guarda `AND cover2d_url IS NULL AND image_url IS NULL`).
+- **Esperado depois:** 63 linhas afetadas; sem capa 145692 = **1288**, 144719 = **469**, 43321854 = **821**.
+- **Rollback:** `UPDATE INFO SET cover2d_url=NULL, image_url=NULL WHERE info_id IN (<63 ids de lote_t2_ids.txt>)`.
+
