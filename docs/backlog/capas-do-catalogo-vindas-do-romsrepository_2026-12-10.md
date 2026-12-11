@@ -857,3 +857,47 @@ lotes de 150) → 936 linhas, **0 divergentes** do jsonl. Sem capa depois: 14569
 Próximos caminhos, decisão do dono: corrigir as 11 INFOs irmãs do RGH com capa errada (lista acima; entra na R2); os
 31 `.rar` sem candidato (opção 2, login no archive.org); as ~328 sem ROM que sobraram (demos/revistas, 200 títulos sem
 candidato na base); as 14 do placeholder do Marketplace.
+
+### Próxima sessão — passagem de bastão (2026-12-11)
+
+**Estado:** 2128 capas gravadas; sem capa 145692 = 992, 144719 = 355, 43321854 = 175 (de 7293 / 2031 / 3718). Tudo
+com `ingest269.py` (guarda `IS NULL`) e conferido no banco. Nada pendente de escrita.
+
+**Correção ao que foi dito acima:** as "irmãs com capa errada" **não são do RGH**: são INFOs redump do **xbox360
+(145692)**; quem ficou sem capa por causa delas foram as INFOs do RGH. E a mesma URL às vezes serve também a um jogo
+em que ela está **certa**, então a correção é por `info_id`, nunca por URL. Ids (de `withcov.json`):
+
+| capa errada (`boxartfront/<n>`) | INFOs a corrigir (145692) | não mexer (capa certa) |
+|---|---|---|
+| 719 (Banjo-Kazooie XBLA) | as de `Banjo-Kazooie - Nuts & Bolts`/`Nuts and Bolts`: 423951–423954, 449163, 449164 e +8 (pegar pelo nome) | as do Banjo-Kazooie original |
+| 139 (Call of Juarez 1) | 424279, 424280 e as `Bound in Blood` dos +3 | 424276–424278, 452062 (CoJ 1) |
+| 23009 (FIFA 19 mod "NiKOLAN") | 394718 | – |
+| 3982 (LEGO SW do Xbox clássico) | 425608, 425609 | – |
+| 2521 (Sherlock vs Jack the Ripper) | 426648 | 395521 (vs Jack the Ripper) |
+| 7400 (South Park Tower Defense) | 426751–426755 | – |
+| 27196 (imagem **preta**) | 426763–426768 (Edge of Time, Friend or Foe ×2, Shattered Dimensions, Web of Shadows ×2) | – |
+| 3633 (Test Drive do Xbox) | 426865 | – |
+
+**Task A — corrigir essas INFOs (próximo passo):**
+1. Refazer `withcov.json` (query abaixo) e listar por nome as INFOs de cada linha da tabela (os "+N").
+   `SELECT info_id, console_id, name, image_url FROM INFO WHERE console_id IN (145692,144719,43321854) AND image_url IS NOT NULL`
+   via `GET /api/executeQuery` (token `EXECUTE_QUERY_TOKEN` no `.env` do romsrepository; IN com >150 ids estoura a URL:
+   usar lotes de 150).
+2. TitleID certo por título com `find.py` (base `src/server/data/iso2god_titles.jsonl`) e capa via `XboxUnityClient`
+   (`fetch5.py`); folha de contato (`scan4.py`). Candidatos já vistos na base: Call of Juarez 2 = Bound in Blood (usado
+   na leva dos `.rar`), TDFRL/South Park/Sherlock C&P/Spider-Man: procurar.
+3. **Escrita diferente das levas anteriores** (a INFO já tem capa): `UPDATE INFO SET cover2d_url=…, image_url=… WHERE
+   info_id IN (…) AND image_url = '<url errada>'` — guarda pela URL antiga, não `IS NULL`. Script novo (derivar de
+   `ingest269.py`), análise no doc e **OK do dono antes**. Rollback: o mesmo UPDATE com as URLs trocadas.
+4. Depois, as INFOs do RGH que ficaram fora da leva por causa dessas irmãs (Banjo N&B ×2, CoJ BiB, FIFA 19 ×4, LEGO SW
+   CS, Sherlock C&P, South Park ×2, Spider-Man ×6, TDFRL — ids nos grupos 48, 98, 209, 313, 561, 576–580, 615 de
+   `g.json`) recebem a capa corrigida com a guarda `IS NULL` de sempre.
+
+**Outras opções (decisão do dono, não começar sem pedir):** os 31 `.rar` sem candidato (login no archive.org); as ~328
+sem ROM restantes (demos/revistas); as 14 do placeholder do Marketplace; as 19 imagens fora de proporção das irmãs no HF
+(fotos de disco de revista — também candidatas à R2).
+
+**Arquivos (Temp, podem sumir — se sumirem, as queries acima refazem tudo):**
+`C:\Users\luist\AppData\Local\Temp\claude\fde56c90789a2972\a047b739-39d9-4674-9f1b-88af10f1ce00\scratchpad\` (`g.json`,
+`withcov.json`, `find.py`, `fetch5.py`, `scan4.py`, `ingest269.py`, `q.py`, `lote_t4f.jsonl`). `fetch5.py` carrega
+`D:/projects/romsrepository/extract_xbox_unity_covers.py` (classes `DatabaseBatchClient`, `XboxUnityClient`).
