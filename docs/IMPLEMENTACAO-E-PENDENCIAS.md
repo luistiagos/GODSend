@@ -8,7 +8,7 @@ Este é o documento mestre do estado do projeto `Downloader-XBOX360-XEX-HDD-Game
 
 O projeto usa o GODSend-360 como base para reaproveitar interface Electron, backend Go, conversão de jogos, FTP e recursos Aurora. Sobre essa base foi construída uma fundação de segurança específica para o futuro preparador ABadAvatar/Aurora.
 
-> Atualização de 2026-06-25: a versão local BadAvatar 1.1 + AutoStart + Aurora + Freestyle + DashLaunch + XexMenu foi incorporada, catalogada por SHA-256 e ligada ao escritor físico transacional. Consulte `docs/STATUS.md` para o resumo operacional e os ensaios de hardware ainda pendentes.
+> Atualização de 2026-06-25: a versão local BadAvatar 1.1 + AutoStart + Aurora + Freestyle + DashLaunch + XexMenu foi incorporada, catalogada por SHA-256 e ligada ao escritor físico transacional. Consulte `docs/ESTADO-DA-IMPLEMENTACAO.md` para o resumo operacional e os ensaios de hardware ainda pendentes.
 
 Hoje o projeto consegue, em validação automatizada e build local:
 
@@ -763,7 +763,7 @@ O produto somente poderá ser anunciado como pronto quando:
 ## 13. Mapa da documentação
 
 - `docs/PLANEJAMENTO.md`: visão, arquitetura e fases originais;
-- `docs/STATUS.md`: resumo curto do marco atual;
+- `docs/ESTADO-DA-IMPLEMENTACAO.md`: resumo curto do marco atual;
 - `docs/UPSTREAM.md`: origem e revisão do GODSend-360;
 - `docs/MANIFESTO-DE-COMPONENTES.md`: esquema, assinatura e custódia;
 - `docs/EXTRACAO-ZIP-SEGURA.md`: regras do extrator;

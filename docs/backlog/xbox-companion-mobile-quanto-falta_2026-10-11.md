@@ -60,7 +60,7 @@ com OTG e pendrive, e a distribuição é **APK avulso** (sem Play Store), com o
 **1. Inventário de funcionalidades: Companion de Windows x Companion mobile.** Listar o que o
 Companion de Windows faz e, para cada item, dizer se o mobile já tem, tem pela metade ou não tem,
 **com a prova** (rota HTTP em `src/server/interfaces/http/router.go`, tela no HTML do Go, ou teste
-em aparelho). Fontes do lado Windows: `docs/features.md`, `docs/STATUS.md`,
+em aparelho). Fontes do lado Windows: `docs/features.md`, `docs/ESTADO-DA-IMPLEMENTACAO.md`,
 `docs/IMPLEMENTACAO-E-PENDENCIAS.md`, `docs/MANUAL-JOGOS-XBOX-COMPANION.md` e as telas em
 `src/electron-app/renderer`. Separar o que mora no **Go** (já vai junto para o Android: download,
 conversão ISO→GOD, FTP, fila) do que mora no **Electron/TS** (preparo do pendrive, assistente,
@@ -130,7 +130,7 @@ pendrive preparado: **~2 a 2,5 semanas** nesse caminho, contra **~3,5 a 5** espe
 
 ### Parte 1 — Inventário: Companion de Windows x Companion mobile
 
-Lado Windows: `docs/features.md` (seções), `docs/STATUS.md`, as telas em
+Lado Windows: `docs/features.md` (seções), `docs/ESTADO-DA-IMPLEMENTACAO.md`, as telas em
 `src/electron-app/renderer/components/` e os 150 canais IPC que o `preload.ts` expõe em
 `window.godsendApi`. Lado Android: `router.go`, o HTML de `handlers.go::handleRoot` e os dois `.kt`.
 

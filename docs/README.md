@@ -9,7 +9,7 @@ Atualizado em 2026-06-25.
 ## Comece aqui
 
 - [Implementação atual e todas as pendências](IMPLEMENTACAO-E-PENDENCIAS.md): documento mestre e fonte de verdade do estado do projeto.
-- [Estado da implementação](STATUS.md): resumo curto do marco atual.
+- [Estado da implementação](ESTADO-DA-IMPLEMENTACAO.md): resumo curto do marco atual.
 - [Planejamento](PLANEJAMENTO.md): objetivo, arquitetura, fases e critérios de liberação.
 - [Origem upstream](UPSTREAM.md): revisão do GODSend-360 usada como base.
 
