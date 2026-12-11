@@ -1,5 +1,19 @@
 # Bug: o catálogo mostra capa com arte de PS4 em jogos de Xbox 360
 
+## Status (2026-12-11): no ar
+
+- Correção no commit 44d3da4 (2026-12-09), em `services/coverArtService.ts::generateSearchCandidateEntries`
+  (PES ↔ Pro Evolution Soccer), `ipc/browseHandlers.ts::fetchCover` (capa da Wikipedia não vai para o disco) e
+  `COVER_CACHE_VERSION` "3". Testes: `node --test tests/unit/*.test.cjs` 531/531 (detalhes em "Status (2026-12-09)").
+- Publicada na **2.12.149**: o `version.json` em `versions.digitalstoregames.com/XBOX360Companion/` está na
+  2.12.149 (releaseDate 2026-12-11), e `git merge-base --is-ancestor 44d3da4 f5b17d3` confirma que o commit
+  da 2.12.149 contém a correção.
+- **Falta para `concluido/`:** reteste de campo na 2.12.149 (abrir o catálogo e ver FIFA 18 e PES 2018 com a capa
+  do Xbox 360) ou o cliente do chamado #541 não relatar de novo.
+- As capas gravadas no romsrepository ainda não chegam ao app: ler de lá é A1–A3 de
+  `docs/backlog/capas-do-catalogo-vindas-do-romsrepository_2026-12-10.md`, bloqueadas pela D3 até o banco ficar
+  completo e correto.
+
 - **Detectado em:** 2026-12-06 22:24 UTC (chamado #541 do painel, sessão `118232245641292@lid`)
 - **Origem:** conversa de suporte; código não investigado
 - **Classe:** conteúdo-acervo / ux
@@ -69,5 +83,6 @@ Só o relato. O cliente não disse quais jogos nem mandou print.
 - Resolvedor real depois da correção: `PES 2018` → `4A3007D3` primeiro, capa do Xbox 360 conferida abrindo a
   imagem; `PES 2017` → `4A3007D1`; `Pro Evolution Soccer 2016` → `4B4E0861`.
 - Falta: publicar a 2.12.147 e o reteste de campo (abrir o catálogo e ver FIFA 18 e PES 2018).
+  (2026-12-11: publicada na 2.12.149; ver o Status no topo.)
 - Fora do escopo, não feito: um jogo que só exista na Wikipedia ainda pode mostrar a capa de outro console
   (agora só durante a sessão). Se aparecer um caso concreto, a saída é capa custom (`CUSTOM_COVER_URLS`).
