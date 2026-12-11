@@ -47,3 +47,22 @@ As classes `text-destructive`, `bg-destructive/10`, `bg-destructive/20`, `border
 ## Observacoes
 
 - `SettingsPage.tsx:899` usa `text-red-400` (contorno deste bug, commit `3570766`); funciona e fica como está (trocar é gosto e poria o arquivo na reserva).
+
+## Correcao (pipeline 20261211-1319, rodada 1)
+
+- `src/electron-app/tailwind.config.js::theme.extend.colors.destructive` — `DEFAULT`/`foreground` apontando para `--destructive`/`--destructive-foreground` (ja em `renderer/index.css`).
+- `src/electron-app/tests/unit/tailwindColorTokens.test.cjs` (novo) — gera o CSS com a config real; array `SELECTORS` extensivel para a task irma.
+- `renderer-dist/` regenerado (`npx vite build`): `index-DstcGREg.css` -> `index-ojl-06RH.css`, `index-CWEObMCA.js` -> `index-Dnr65IV3.js` (conteudo do JS igual, so o hash), `index.html` atualizado. Novos nomes reservados por `claim`.
+- `CHANGELOG.md` `[Unreleased]` `### Fixed`.
+
+## Validacao
+
+- `node --test src/electron-app/tests/unit/tailwindColorTokens.test.cjs` -> pass 6, fail 0.
+- Mesma bateria com a chave `destructive` removida da config (temporario, restaurado; `git diff` limpo depois) -> pass 0, fail 6.
+- `grep -c "text-destructive" src/electron-app/renderer-dist/assets/index-*.css` -> 1.
+- `build --bug TASK-0001` do helper -> exit 0 (server x64/ia32, tsc, renderer:typecheck).
+- `node --test src/electron-app/tests/unit/*.test.cjs` (apos o build, que gera os .js) -> tests 544, pass 544, fail 0. (Antes do build, 110 falhas de `Cannot find module ...js`: ausencia dos .js compilados, nao regressao.)
+
+## Estado
+
+Feito: fix, teste, renderer-dist, changelog, validacao. Falta: nada; proximo passo `entregar --bug TASK-0001`.
