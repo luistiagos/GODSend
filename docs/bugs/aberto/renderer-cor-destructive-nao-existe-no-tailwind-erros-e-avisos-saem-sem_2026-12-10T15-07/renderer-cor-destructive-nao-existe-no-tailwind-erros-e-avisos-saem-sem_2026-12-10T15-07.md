@@ -1,6 +1,6 @@
 ---
 fecha_por: prova
-tasks: [TASK-0001, TASK-0002]
+tasks: [TASK-0001, TASK-0002, TASK-0006]
 ---
 # Bug: as classes `*-destructive` não existem no Tailwind, e mensagens de erro e avisos de jogo incompleto saem sem vermelho, iguais a texto comum
 
