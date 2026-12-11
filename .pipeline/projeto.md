@@ -102,8 +102,11 @@ Exemplo de `external_docs` no plan.json:
 - Arrastes: os da secao Planning.
 - **Gerados que nunca se commitam:** `.godsend.lock`, `pending_queue/`, `pending_ftp/` e
   `src/android-app/(.gradle|app/build|build)/` (estado de runtime/IDE rastreado por engano; o helper descarta e
-  recusa commit com eles, saida 5). `dist/`, `renderer-dist/` e os `.js` que o `tsc` escreve ao lado dos `.ts` sao
-  gitignored; nunca os force (`git add -f`).
+  recusa commit com eles, saida 5). `dist/` e os `.js` que o `tsc` escreve ao lado dos `.ts` sao gitignored; nunca os
+  force (`git add -f`). **`src/electron-app/renderer-dist/` e VERSIONADO** (bundle do Vite, com nomes de arquivo com
+  hash, desde a v2.7.1): fix no renderer o regenera (`npm --prefix src/electron-app run renderer:build`) e commita o
+  bundle novo junto, inclusive os arquivos apagados e criados; por isso toda task do renderer reserva o bundle e elas
+  vao em ondas separadas.
 - **Testes de unidade** fazem parte do fix: Go `_test.go` ao lado do pacote; Electron em
   `src/electron-app/tests/unit/*.test.cjs` (`node --test`).
 - **CHANGELOG, sim; versao, nao** (decisao do dono, 2026-10-09, contra a regra geral do `CLAUDE.md` do repo, que
@@ -119,7 +122,8 @@ Exemplo de `external_docs` no plan.json:
 
 ## Teste (E2E)
 
-**Onde o teste roda: na propria lane, com o app em modo dev.** Nao ha `deploy` (o helper recusa com saida 2):
+**Onde o teste roda: na propria lane, com o app em modo dev.** Nao ha `deploy` (o helper recusa com saida 2, menos o
+`--at-base` da Aceitacao em lote, abaixo):
 dentro do slot, rode `npm start` na lane (builda renderer + `tsc` e abre o Electron com o backend da lane) e
 repita o caminho do cliente pela UI. Para dirigir a UI sem SendInput: Playwright `_electron.launch` sobre o
 `main.js` da lane (`src/electron-app/playwright.config.ts`; regras de seletor em
@@ -130,6 +134,12 @@ teste de regressao do fix.
 wt-1 (fonte do bug A) --npm start (no slot)--> Electron + dist\godsend-windows-x64.exe DA LANE <-- teste de A
 wt-2 (fonte do bug B) --(espera o slot)--> ...
 ```
+
+- **Controle positivo da Aceitacao em lote** (`e2e.lote`): `deploy --at-base` nao instala nada; o helper compila a base
+  da execucao em `C:\projects\.pg-xbox360\lanes\cache-<sha12>` e imprime a pasta. Rode `npm start` NELA (o
+  `godsend-windows-x64` em execucao tem `Path` dentro dela), reproduza o sintoma e feche so o que abriu; depois
+  `npm start` na sua lane para provar o ramo principal. Nunca monte a base a mao (`git archive`, junction de
+  `node_modules`, CSS injetado).
 
 - **Por que o slot e exclusivo:** o `userData` em modo dev e um so para todas as lanes
   (`%APPDATA%\xbox-360-companion-electron`, com `config.json`) e o Electron tem trava de instancia unica; a porta
