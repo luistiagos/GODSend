@@ -106,11 +106,10 @@ Exemplo de `external_docs` no plan.json:
 - Arrastes: os da secao Planning.
 - **Gerados que nunca se commitam:** `.godsend.lock`, `pending_queue/`, `pending_ftp/` e
   `src/android-app/(.gradle|app/build|build)/` (estado de runtime/IDE rastreado por engano; o helper descarta e
-  recusa commit com eles, saida 5). `dist/` e os `.js` que o `tsc` escreve ao lado dos `.ts` sao gitignored; nunca os
-  force (`git add -f`). **`src/electron-app/renderer-dist/` e VERSIONADO** (bundle do Vite, com nomes de arquivo com
-  hash, desde a v2.7.1): fix no renderer o regenera (`npm --prefix src/electron-app run renderer:build`) e commita o
-  bundle novo junto, inclusive os arquivos apagados e criados; por isso toda task do renderer reserva o bundle e elas
-  vao em ondas separadas.
+  recusa commit com eles, saida 5). `dist/`, `src/electron-app/renderer-dist/` (bundle do Vite) e os `.js` que o
+  `tsc` escreve ao lado dos `.ts` sao gitignored; nunca os force (`git add -f`). O `renderer-dist` foi versionado da
+  v2.7.1 ate 2026-12-12: hoje o `npm start` e todo `build:*` o regeneram, entao fix no renderer commita so o fonte
+  (`renderer/`), nao reserva o bundle e nao vai em onda separada por causa dele.
 - **Testes de unidade** fazem parte do fix: Go `_test.go` ao lado do pacote; Electron em
   `src/electron-app/tests/unit/*.test.cjs` (`node --test`).
 - **CHANGELOG, sim; versao, nao** (decisao do dono, 2026-10-09, contra a regra geral do `CLAUDE.md` do repo, que

@@ -31,6 +31,10 @@ src/electron-app/services/*.js
 src/electron-app/renderer/**/*.js
 src/electron-app/*.js
 
+# Bundle do Vite (renderer React). `npm start` e todo `build:*` o regeneram com `renderer:build`; versionado, cada fix
+# do renderer trocava os nomes com hash e duas tasks em paralelo conflitavam no rebase.
+src/electron-app/renderer-dist/
+
 # Playwright test results (auto-generated videos/screenshots)
 src/electron-app/test-results/
 
