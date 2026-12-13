@@ -323,3 +323,62 @@ seções "Análise T11" e "Execução T11").
 - **O que o caso mostra para T2 (ainda `backlog`):** com o Disco 1 em erro, o Disco 2 `(Play)` ficou `Pronto` na fila (com o aviso anexado, que a cliente não leu como "não inicia"). É o cenário descrito na Causa raiz item 2.
 - **Lado do agente (não é bug deste doc):** o agente mandou procurar um botão "atualizar catálogo" que o Companion não tem **[235288]**, **[235290]** e não pediu a versão do app nem mandou baixar o `.exe` novo (só em **[236504]**, 19 h depois). Registrado como caso candidato em `docs/modules/chatbot-whatsapp/casos-candidatos-pos-venda.md`.
 - **Pendente:** versão real do app da cliente (print da tela "Sobre" ou do log de abertura), e se a atualização resolve o Disco 1.
+
+## Análise da reincidência "GTA V não funciona" (2026-12-13)
+
+Pedido do dono: clientes voltaram a reclamar que o GTA V não funciona. Varredura de 01/12 a 13/12 na telemetria (`errors`,
+`user_agent LIKE 'pipeline%'`) e nas conversas (`Wpp_proccess`, `role='customer'`, texto com `gta`/`grand theft`), via `/diag/query`
+(script `chamado.py` da skill `triagem-chamados`). **Conclusão: não é um bug só. São cinco caminhos diferentes, e só um deles é
+código do Companion ainda sem correção na versão atual.**
+
+### O que foi provado
+
+1. **O erro "no content/ dir in ISO" do Disco 1 Redump vem só de builds antigos.** `SELECT id,time,user_agent ... WHERE time>='2026-11-01'
+   AND user_agent LIKE 'pipeline%' AND message LIKE '%GTA%'...`: os 7 casos desde 20/11 (14386, 15055, 16098, 16174, 16420, 16447, 16518)
+   têm `user_agent = 'pipeline'`, sem versão. `src/server/main.go` tem `const appVersion = "2.12.149"` e
+   `infrastructure/telemetry/telemetry.go::buildReport` sempre escreve `pipeline v<versão>`, então um build atual não manda report sem
+   versão. Builds antigos ainda reportam 0–5 vezes por dia (contra 2–34 dos versionados), no período de 20/11 a 13/12.
+2. **O print do chamado #586 depois de "Atualizei e aconteceu a mesma coisa" não prova falha na versão nova.** A cliente escreveu às
+   18:00 (236805) e mandou o print às 18:01 (236810). O Disco 1 tem 8,2 GB e leva cerca de 30 min para baixar (T1), então esse print é o
+   erro antigo que ficou salvo na Fila. Também falta no print o `; raiz da ISO: ...` do T3. Nenhum erro de GTA com versão entrou depois
+   das 14:00 de 13/12. O exe publicado é a 2.12.149: `version.json` → `2.12.149`, `xboxcompanion.exe` `Last-Modified 11/12 03:37 UTC`,
+   589.598.116 B.
+3. **Um par Redump funcionou hoje no app atual:** cliente `118232245641292@lid`, Disco 1 `Pronto` (237254) e Disco 2 em "Converting to
+   GOD" (237365). O resultado no console ainda não foi confirmado.
+
+### Os caminhos que levam a "GTA não funciona" hoje
+
+| # | caminho | quem (lid / evidência) | dono | situação |
+|---|---|---|---|---|
+| A | **`GTA 5 (7.61).7z` (só o Disco 2) baixado pela planilha da área de membros** ("Jogos Xbox 360 (iso)" → listagem do dataset HF `luistiagos/xbx`). O jogo trava na tela de carregamento ou "sai direto" | `243349307031761` (233868/233887), `244237710917700` (223972), `...24@lid` (215411/215437) | dono — conteúdo | A API `rom/list?system=xbox360rgh` (1.914 itens em 13/12) **já não lista** essa entrada, nem OG ONLINE e PT-BR (o T4 do lado do dono foi feito). **O arquivo continua no dataset HF e na planilha**, e é por lá que esses clientes o encontram |
+| B | **`Grand Theft Auto V + MOD Definitive Edition 1.5.1` sempre falha** com "release incompleta" (`default.xex` na raiz esconde o `Content/` ao lado) | telemetria 14241, 14906, 15094, 15109, 15137, 15560, 15581, 15602, 15625 (v2.12.134); chamado de `47352836567142` (217590) | código | bug [pipeline-xex-com-default-xex-na-raiz-do-arquivo-nao-ve-o-content-ao-lado](../pipeline-xex-com-default-xex-na-raiz-do-arquivo-nao-ve-o-content-ao-lado_2026-10-16T06-24/pipeline-xex-com-default-xex-na-raiz-do-arquivo-nao-ve-o-content-ao-lado_2026-10-16T06-24.md) **ainda aberto, sem correção**. É a única falha de código do Companion na versão atual que se repete |
+| C | Cliente com **build antigo** (Disco 1 Redump "no content/ dir") | chamado #586 e os reports sem versão | suporte | corrigido em `0230c7d` (2.12.110). O agente deve pedir a versão e mandar reinstalar pelo `.exe` |
+| D | **Espaço insuficiente** no PC (`C:\godsend-temp`, 14,4 GB do rar ZTM) ou no pendrive (7,69 GB do Disco 1) | 16248, 16252, 16269, 16206, 16422, 15683, 15686... | — | erro certo e claro. Não é bug |
+| E | GTA V no **Xbox One/Series (Xenia UWP)**: Disco 1 com IA 401 e Disco 2 `Pronto`, e o jogo trava | `80136254836810` (227390, 228519) | outro produto | fora deste repo. O 401 foi corrigido em 2.12.145 (`7840c4a`) só no Companion |
+
+Há também casos de **rar ZTM** que não fecham: `rardecode: bad file checksum` (16428, v2.12.143) e o travamento na extração
+([pipeline-gta5-rar-ztm-trava-na-extracao-em-5450-mib-8-arquivos](../pipeline-gta5-rar-ztm-trava-na-extracao-em-5450-mib-8-arquivos_2026-11-14T03-46/pipeline-gta5-rar-ztm-trava-na-extracao-em-5450-mib-8-arquivos_2026-11-14T03-46.md),
+ainda aberto). Um report isolado no período. Além disso, o catálogo do Companion mostra **quatro "GTA V"** ("Grand Theft Auto 5" com 2
+Discos, "GTA 5", "Definitive", "DARK V25"), e os clientes perguntam qual é o certo (236497, 231661). Dois deles falham (B e o
+conjunto com nome de hash do DARK).
+
+### Hipóteses descartadas nesta passada
+
+- **A 2.12.149 regrediu o leitor XDVDFS:** descartada pela prova 1. Não há nenhum report versionado de "no content/ dir", e houve um par
+  Redump `Pronto` hoje (prova 3).
+- **O link de atualização serve um exe velho:** descartada pelo `version.json` e pelo `Last-Modified` (prova 2).
+- **A entrada "GTA 5 7z" voltou para a API:** descartada. Ela não está na listagem de 13/12. O caminho A passa pela planilha e pelo HF.
+
+### O que deve ser feito (por ordem de impacto)
+
+1. **Dono, sem código:** tirar `GTA 5 (7.61).7z` do dataset HF `luistiagos/xbx` (ou renomear para "GTA 5 - SÓ DISCO 2 (NÃO USE)")
+   e da planilha "Jogos Xbox 360 (iso)". Conferir também se a planilha não aponta para os zips OG ONLINE e PT-BR.
+2. **Código:** corrigir o bug B (`default.xex` na raiz esconde o `Content/` ao lado), que faz a Definitive falhar sempre. Até lá, filtrar
+   a Definitive no app em `services/cache/huggingface.go::isKnownIncompleteHuggingFaceURL` (mesma solução do T4). Teste: o caso de
+   `cache/refresh_safety_test.go` com a URL real.
+3. **Catálogo do Companion:** deixar um GTA V só (o par "Grand Theft Auto 5 / 2 Discos") ou rotular os outros. Precisa de decisão do
+   dono.
+4. **Agente/suporte:** diante de "GTA não abre" ou "trava no carregamento", perguntar de onde veio o arquivo (planilha × Companion) e a
+   versão do app antes de qualquer outro passo.
+5. T2 (Disco 2 entregue "Pronto" com o Disco 1 falhando depois) continua aberto, mas nesta passada nenhum cliente do Companion atual caiu
+   nele. Na versão atual o Disco 2 sem o Disco 1 no destino falha alto (15684, 16208).
