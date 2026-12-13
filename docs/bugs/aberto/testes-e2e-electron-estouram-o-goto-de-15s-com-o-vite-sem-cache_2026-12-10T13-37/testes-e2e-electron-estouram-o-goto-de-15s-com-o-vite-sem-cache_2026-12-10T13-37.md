@@ -1,6 +1,6 @@
 ---
 fecha_por: prova
-tasks: [TASK-0007, TASK-0008]
+tasks: [TASK-0007, TASK-0008, TASK-0013]
 ---
 # Bug: o E2E `badavatar-prepare-e2e.cjs` falha nesta máquina no `page.goto`, antes do primeiro cenário: o Vite sem cache passa dos 15 s
 
