@@ -1,6 +1,6 @@
 ---
 fecha_por: prova
-tasks: [TASK-0010]
+tasks: [TASK-0010, TASK-0011]
 ---
 # Bug: a Fila de tarefas troca "release incompleta" (e outras mensagens com "veio"/"cheio") por "confira a conexão USB", porque o tradutor procura `EIO` sem fronteira de palavra
 
