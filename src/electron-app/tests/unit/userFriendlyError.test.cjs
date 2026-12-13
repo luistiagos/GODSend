@@ -105,6 +105,18 @@ test("errno e extensao so casam como palavra inteira: 'veio', 'cheio' e 'prepara
   assert.match(formatErrorForUser("download stall detected", { area: "queue" }), /download pela internet/);
 });
 
+test("a frase leiga do Go para 'release incompleta' chega intacta na Fila", () => {
+  // Literal espelha src/server/app/user_error.go::FormatErrorForUser (ramo "release incompleta"), com e sem o numero do disco.
+  // [[electron-renderer-fila-mostra-erro-de-usb-para-release-incompleta-porque_2026-12-01T14-33]]
+  const frases = [
+    "Esta versão do jogo só funciona com o conteúdo de instalação do Disco 1, que não veio no arquivo baixado e não está no pendrive ou HD. Baixe também o Disco 1 deste jogo para o mesmo pendrive ou HD, ou escolha outra versão do jogo na lista, e tente novamente.",
+    "Esta versão do jogo só funciona com o conteúdo de instalação de outro disco do jogo, que não veio no arquivo baixado e não está no pendrive ou HD. Baixe também esse disco para o mesmo pendrive ou HD, ou escolha outra versão do jogo na lista, e tente novamente.",
+  ];
+  for (const frase of frases) {
+    assert.equal(formatErrorForUser(frase, { area: "queue" }), frase);
+  }
+});
+
 test("401/403 do archive.org nunca manda o cliente criar conta ou entrar em Configuracoes (chamado #541)", () => {
   // O app loga sozinho com a conta compartilhada; pedir conta ao cliente nao procede.
   const raws = [

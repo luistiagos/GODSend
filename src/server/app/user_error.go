@@ -18,6 +18,9 @@ var goTechnicalLeakRE = regexp.MustCompile(
 		`\b(?:Access\s+is\s+denied|permission\s+denied|not\s+enough\s+space|cannot\s+find\s+the\s+file|no\s+such\s+file)\b)`,
 )
 
+// installDiscNumberRE reads N from "... do Disco N em Content/..." (companion_content.go::requireInstallContent).
+var installDiscNumberRE = regexp.MustCompile(`(?i)\bdo Disco (\d+) em Content/`)
+
 // FormatErrorForUser converts any technical error message destined for a
 // user-facing status (such as JobQueue) into a layman-friendly Portuguese
 // explanation with concrete next steps.
@@ -27,6 +30,20 @@ func FormatErrorForUser(raw string) string {
 		return "Não foi possível concluir esta tarefa agora. Clique em tentar novamente; se continuar falhando, feche e abra o aplicativo."
 	}
 	lower := strings.ToLower(msg)
+
+	// 1. Release refused for lacking the mandatory install disc (companion_content.go::requireInstallContent).
+	// First of all: the raw text carries a game name, a Title ID and package names in hex that could
+	// trip the digit branches ("530", "401") below. The phrase must survive a second pass (LogStatus
+	// translates again) and the renderer's formatErrorForUser(area: "queue") unchanged.
+	// [[electron-renderer-fila-mostra-erro-de-usb-para-release-incompleta-porque_2026-12-01T14-33]]
+	if strings.Contains(lower, "release incompleta") {
+		if m := installDiscNumberRE.FindStringSubmatch(msg); m != nil {
+			return "Esta versão do jogo só funciona com o conteúdo de instalação do Disco " + m[1] +
+				", que não veio no arquivo baixado e não está no pendrive ou HD. Baixe também o Disco " + m[1] +
+				" deste jogo para o mesmo pendrive ou HD, ou escolha outra versão do jogo na lista, e tente novamente."
+		}
+		return "Esta versão do jogo só funciona com o conteúdo de instalação de outro disco do jogo, que não veio no arquivo baixado e não está no pendrive ou HD. Baixe também esse disco para o mesmo pendrive ou HD, ou escolha outra versão do jogo na lista, e tente novamente."
+	}
 
 	// 1. Missing local ISO or game unavailable in online catalog
 	if strings.Contains(lower, "no iso in transfer folder") {

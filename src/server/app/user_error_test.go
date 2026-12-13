@@ -69,6 +69,19 @@ func TestFormatErrorForUserTranslatesTechnicalErrors(t *testing.T) {
 			forbidden: []string{"Minerva torrent failed", "Download failed"},
 		},
 		{
+			// [[electron-renderer-fila-mostra-erro-de-usb-para-release-incompleta-porque_2026-12-01T14-33]]: telemetria 15109.
+			name:      "release incompleta becomes layman install-disc guidance",
+			raw:       releaseIncompleta15109,
+			wantMatch: "Baixe também o Disco 1",
+			forbidden: []string{"release incompleta", "release", "Content/", "545408A7", "faltam", "USB"},
+		},
+		{
+			name:      "release incompleta without disc number",
+			raw:       "release incompleta: Jogo X exige o conteudo de instalacao em Content/0000000000000000/545408A7/00000002",
+			wantMatch: "outro disco",
+			forbidden: []string{"release incompleta", "Content/", "545408A7", "Disco "},
+		},
+		{
 			name:      "preserves layman Portuguese message",
 			raw:       "Não há espaço no disco do PC (C:) para extrair o jogo: são necessários 7.00 GB e há 2.00 GB livres. Libere espaço e tente novamente; o download já concluído é reaproveitado.",
 			wantMatch: "Libere espaço",
@@ -87,6 +100,24 @@ func TestFormatErrorForUserTranslatesTechnicalErrors(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Literal da telemetria 15109; o mesmo texto esta em src/electron-app/tests/unit/userFriendlyError.test.cjs.
+const releaseIncompleta15109 = "release incompleta: Grand Theft Auto V + MOD Definitive Edition 1.5.1 ( COPIA E COLA ) exige o conteudo de instalacao do Disco 1 em Content/0000000000000000/545408A7/00000002, que nao veio no arquivo baixado nem esta no destino (faltam 545408A700000000, 545408A700000001, 545408A700000002, 545408A700000003)"
+
+// fallback.go::ProcessGameWithFallback traduz e app.go::LogStatus traduz de novo: a frase
+// leiga de "release incompleta" tem de sobreviver a segunda passada sem virar outra.
+func TestFormatErrorForUserReleaseIncompletaIsIdempotent(t *testing.T) {
+	once := FormatErrorForUser(releaseIncompleta15109)
+	if twice := FormatErrorForUser(once); twice != once {
+		t.Fatalf("second translation changed the message:\n once: %q\ntwice: %q", once, twice)
+	}
+	a := NewApp()
+	a.LogStatus("GTA V", "Error", once)
+	v, _ := a.JobQueue.Load("GTA V")
+	if got := v.(models.GameStatus).Message; got != once {
+		t.Fatalf("LogStatus changed the translated message: %q", got)
 	}
 }
 

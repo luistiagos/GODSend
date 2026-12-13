@@ -70,3 +70,14 @@ entrada em `## [Unreleased]` / `### Fixed` do `CHANGELOG.md`; sem subir versão.
 - Fora desta task, sem cenário concreto hoje: os ramos `530`/`401`/`403` do Go (L94, L108) e `530`/`4 GB` do renderer
   (passos 6 e 8) casam dígitos dentro de números maiores ("1530 MB", "14 GB", Title ID `4D5307E6`). Não se achou
   mensagem real que caia neles; fica registrado.
+
+## Estado
+
+- Feito (2026-12-12): `src/server/app/user_error.go::FormatErrorForUser` ganhou o ramo `release incompleta` como primeiro
+  teste do grupo 1 (antes de qualquer ramo de dígitos), com `installDiscNumberRE` (`(?i)\bdo Disco (\d+) em Content/`, o
+  formato de `companion_content.go::requireInstallContent` L397) para o número do disco; sem número, frase com "outro disco".
+  Testes: `user_error_test.go` (caso 15109, caso sem número, `TestFormatErrorForUserReleaseIncompletaIsIdempotent` com
+  dupla tradução e `LogStatus`) e `userFriendlyError.test.cjs` (as duas frases intactas com `area: "queue"`). CHANGELOG em
+  `[Unreleased]/Fixed`.
+- Antes do ramo, o caso 15109 e o sem número reprovaram (o texto cru voltou com `Content/`).
+- Próximo passo: `## Validacao`, commit `TASK-0010: validacao: ...`, `entregar --bug TASK-0010`.
