@@ -140,12 +140,12 @@ env -u ELECTRON_RUN_AS_NODE node tests/electron/home-initial-flow-smoke.cjs
 A Aceitação TASK-0013 reprovou porque o controle positivo dependia da carga da máquina: com ela ociosa, o `goto` da base
 passa dos 15 s sem estourar. **Esta revisão vale no lugar do controle positivo e do critério "os 5 com exit 0" acima.**
 
-- **Gatilho:** `evidencias/goto-lento.cjs` (nesta pasta), um preload `node -r` que atrasa em 20 s o `GET /` do servidor
+- **Gatilho:** `src/electron-app/tests/electron/goto-lento.cjs`, um preload `node -r` que atrasa em 20 s o `GET /` do servidor
   HTTP do processo de teste, o Vite do harness. Imita o Vite frio numa máquina carregada sem mudar nenhum script, então
   vale igual na base e na lane. Cada atraso escreve `[goto-lento] GET / atrasado 20000 ms` no log, que prova que o
   gatilho estava ativo.
 - **Controle positivo** (em `cache-<sha12>\src\electron-app` do `deploy --at-base`), um por vez:
-  `env -u ELECTRON_RUN_AS_NODE node -r <lane>/docs/bugs/aberto/testes-e2e-electron-estouram-o-goto-de-15s-com-o-vite-sem-cache_2026-12-10T13-37/evidencias/goto-lento.cjs tests/electron/<script>.cjs`.
+  `env -u ELECTRON_RUN_AS_NODE node -r <lane>/src/electron-app/tests/electron/goto-lento.cjs tests/electron/<script>.cjs`.
   Esperado: os 5 saem != 0 com `page.goto: Timeout 15000ms exceeded ... navigating to "http://127.0.0.1:<porta>/"`.
   Medido pelo dev em 2026-12-12: 5/5, entre 39 e 45 s cada.
 - **T2 com o fix:** o mesmo comando em `src/electron-app` da lane. Esperado: o `goto` passa nos 5 e nenhum log tem

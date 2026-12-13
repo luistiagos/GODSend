@@ -1,4 +1,4 @@
-// Gatilho reproduzivel do sintoma de [[testes-e2e-electron-estouram-o-goto-de-15s-com-o-vite-sem-cache_2026-12-10T13-37]]:
+// Preload, nao e teste (rode com node -r). Gatilho reproduzivel do sintoma de [[testes-e2e-electron-estouram-o-goto-de-15s-com-o-vite-sem-cache_2026-12-10T13-37]]:
 // atrasa em 20 s a resposta de "GET /" de todo http.Server deste processo (o Vite do harness), como o Vite frio numa
 // maquina carregada. Fica fora dos scripts, entao vale igual na base e na lane. Uso, em src/electron-app:
 //   env -u ELECTRON_RUN_AS_NODE node -r <caminho absoluto>/goto-lento.cjs tests/electron/<script>.cjs

@@ -98,7 +98,7 @@ src/electron-app/package.json src/electron-app/vite.config.*` lista só `6394afa
 - **Prova estática como `fecha_por`**: perde a prova de comportamento, e o `fecha_por` é decisão do planning.
 
 ### O que fazer
-- T1: criar `evidencias/goto-lento.cjs` na demanda, um preload `node -r` que atrasa 20 s o `GET /` de todo `http.Server` do
+- T1: criar `src/electron-app/tests/electron/goto-lento.cjs`, um preload `node -r` que atrasa 20 s o `GET /` de todo `http.Server` do
   processo de teste, igual a um Vite frio numa máquina carregada. Fica fora dos scripts, então vale igual na base e na lane.
   Prova: na base, os 5 saem != 0 com `page.goto: Timeout 15000ms exceeded`; na lane, o `goto` passa nos 5.
 - T2: no Roteiro E2E da demanda, usar o gatilho no controle positivo e no T2, e ajustar o critério do `home-initial-flow`
@@ -107,7 +107,7 @@ src/electron-app/package.json src/electron-app/vite.config.*` lista só `6394afa
 
 ## Correção (pipeline 20261212-2225, rodada 1)
 
-- `evidencias/goto-lento.cjs` (novo, na pasta da demanda): preload `node -r` que sobrescreve
+- `src/electron-app/tests/electron/goto-lento.cjs` (novo; reservado por `claim`; na 1a versao ficava em `evidencias/` da demanda, e o `entregar` recusou: "nenhum commit de codigo no branch"): preload `node -r` que sobrescreve
   `http.Server.prototype.emit` e adia em 20 s o `request` de `GET /`, escrevendo
   `[goto-lento] GET / atrasado 20000 ms` no stderr a cada atraso. O timer usa `unref()`, para não prender o processo. Não
   muda nenhum script nem código do produto.
@@ -124,7 +124,7 @@ Evidência: `C:\projects\.pg-xbox360\evidencia\20261212-dev-TASK-0014\` (`base-g
 - **Compile-check:** `python pipeline.py --projeto ... build --bug TASK-0014` saiu com rc 0 (build-server x64/ia32, `tsc`,
   `renderer:typecheck`).
 - **Controle positivo na base** `cache-0293cc84f83a` (`page.goto(url)` sem opção), com
-  `env -u ELECTRON_RUN_AS_NODE node -r <lane>/.../evidencias/goto-lento.cjs tests/electron/<script>.cjs`:
+  `env -u ELECTRON_RUN_AS_NODE node -r <lane>/src/electron-app/tests/electron/goto-lento.cjs tests/electron/<script>.cjs`:
 
   | Script | Base com gatilho | Lane com gatilho (fix) |
   |---|---|---|
@@ -137,10 +137,14 @@ Evidência: `C:\projects\.pg-xbox360\evidencia\20261212-dev-TASK-0014\` (`base-g
   Os 10 logs têm 2 linhas `[goto-lento]` cada (o `loadURL` do main e o `goto`). Nenhum log da lane tem `page.goto: Timeout`.
 - **Regressão:** em `src/electron-app`, `node --test tests/unit/*.test.cjs` deu 552 pass / 0 fail. Rodei só a parte
   `node --test` do `test:safety`, porque o `npm run tsc` dele é proibido fora do helper; o `tsc` foi feito pelo `build`.
+- **Depois de mover o gatilho para `src/electron-app/tests/electron/goto-lento.cjs`:** `node --check` ok, e o
+  badavatar-prepare rodou de novo pelo caminho novo. Na base saiu com rc 1 (`page.goto: Timeout 15000ms exceeded`) e na
+  lane com rc 0 (`verified across all 5 scenarios`). Logs: `*-gatilho2-badavatar.log`.
 
 ## Estado
 
 - Feito: a análise, o gatilho, o Roteiro revisado e a validação (acima).
+- 1o `entregar` recusado (rc 2, "nenhum commit de codigo no branch"): gatilho movido para `tests/electron/` (`claim` rc 0).
 - Falta: nada nesta task. O próximo passo é o `entregar --bug TASK-0014`, e depois a próxima Aceitação roda o Roteiro revisado.
 
 ## Observacoes
