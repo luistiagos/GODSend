@@ -2,6 +2,7 @@
 tipo: implementacao
 demandas: [testes-e2e-electron-estouram-o-goto-de-15s-com-o-vite-sem-cache_2026-12-10T13-37]
 depende_de: []
+integrado_em: 6db9cb0d5498cb87e3f3bf6fcefff9c3a7860779
 ---
 # Correção: a Aceitação de testes-e2e-electron-estouram-o-goto-de-15s-com-o-vite-sem-cache_2026-12-10T13-37 reprovou
 

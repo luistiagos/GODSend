@@ -2,6 +2,7 @@
 tipo: prova
 demandas: [electron-renderer-fila-mostra-erro-de-usb-para-release-incompleta-porque_2026-12-01T14-33]
 depende_de: [TASK-0010]
+integrado_em: b49387cd98631c68881470ae8da44aa45ab7955b
 ---
 # Aceitação de electron-renderer-fila-mostra-erro-de-usb-para-release-incompleta-porque_2026-12-01T14-33
 

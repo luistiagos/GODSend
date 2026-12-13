@@ -2,6 +2,7 @@
 tipo: prova
 demandas: [renderer-csp-bloqueia-google-fonts-e-loga-erro-a-cada-abertura]
 depende_de: [TASK-0009]
+integrado_em: 6f22131a4d980d3a6c750166d88484c131ae299f
 ---
 # Aceitação de renderer-csp-bloqueia-google-fonts-e-loga-erro-a-cada-abertura
 

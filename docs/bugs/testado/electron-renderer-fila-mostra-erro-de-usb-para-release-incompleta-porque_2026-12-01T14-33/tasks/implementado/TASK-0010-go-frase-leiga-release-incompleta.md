@@ -2,6 +2,7 @@
 tipo: implementacao
 demandas: [electron-renderer-fila-mostra-erro-de-usb-para-release-incompleta-porque_2026-12-01T14-33]
 depende_de: []
+integrado_em: 1bccefc3a37810979ae119c0c82876a8bbed61a5
 ---
 # Frase leiga para "release incompleta" no tradutor Go da fila (T2 do bug da Fila/USB)
 

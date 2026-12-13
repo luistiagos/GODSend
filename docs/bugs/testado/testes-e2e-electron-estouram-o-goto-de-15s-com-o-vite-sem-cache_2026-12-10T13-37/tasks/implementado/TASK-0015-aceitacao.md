@@ -2,6 +2,7 @@
 tipo: prova
 demandas: [testes-e2e-electron-estouram-o-goto-de-15s-com-o-vite-sem-cache_2026-12-10T13-37]
 depende_de: [TASK-0007, TASK-0008, TASK-0014]
+integrado_em: 358469a129c0f98cf8357178e028d46f13dfd97a
 ---
 # Aceitação de testes-e2e-electron-estouram-o-goto-de-15s-com-o-vite-sem-cache_2026-12-10T13-37
 

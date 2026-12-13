@@ -2,6 +2,7 @@
 tipo: implementacao
 demandas: [testes-e2e-electron-estouram-o-goto-de-15s-com-o-vite-sem-cache_2026-12-10T13-37]
 depende_de: []
+integrado_em: db40a232ef321bbd2f87f09839cabd951fd50ebc
 ---
 # E2E badavatar-prepare: page.goto com prazo próprio de 180 s (Vite com cache frio)
 

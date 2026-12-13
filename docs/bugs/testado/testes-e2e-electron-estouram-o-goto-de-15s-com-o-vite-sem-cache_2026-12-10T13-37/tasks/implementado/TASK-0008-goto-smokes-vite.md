@@ -2,6 +2,7 @@
 tipo: implementacao
 demandas: [testes-e2e-electron-estouram-o-goto-de-15s-com-o-vite-sem-cache_2026-12-10T13-37]
 depende_de: []
+integrado_em: 219b21219dc468dd3dd756fd7edd58aaba3eebe4
 ---
 # Smokes Electron com Vite: page.goto com prazo próprio de 180 s (ampliação)
 

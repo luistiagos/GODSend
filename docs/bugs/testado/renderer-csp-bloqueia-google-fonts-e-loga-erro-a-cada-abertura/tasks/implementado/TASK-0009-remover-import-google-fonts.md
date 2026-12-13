@@ -2,6 +2,7 @@
 tipo: implementacao
 demandas: [renderer-csp-bloqueia-google-fonts-e-loga-erro-a-cada-abertura]
 depende_de: []
+integrado_em: 7f3b135eed6db803412cef014744f450d88512b7
 ---
 # Remover o @import das Google Fonts do renderer/index.css (bloqueado pela CSP, loga erro a cada abertura)
 
