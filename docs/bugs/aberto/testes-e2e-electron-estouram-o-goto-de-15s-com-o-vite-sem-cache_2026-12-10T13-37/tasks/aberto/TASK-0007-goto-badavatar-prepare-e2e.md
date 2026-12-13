@@ -30,3 +30,15 @@ depende_de: []
 - Controle positivo: na base, o mesmo comando falha com `page.goto: Timeout 15000ms exceeded` (2/2 na detecção).
 - Com o fix: exit 0, sem a mensagem de timeout.
 - Regressão: `npm --prefix src/electron-app run test:safety` sem `fail` novo (base 258/0).
+
+## Estado
+Feito: fix em d4604d4 (`badavatar-prepare-e2e.cjs::main` L168 `page.goto(url, { timeout: 180_000 })` + CHANGELOG `### Fixed`). Validação abaixo. Próximo: `entregar --bug TASK-0007`.
+
+## Validacao
+- `node --check tests/electron/badavatar-prepare-e2e.cjs` -> exit 0.
+- `grep -n "page.goto(url\|setDefaultTimeout(15_000)"` -> L164 `page.setDefaultTimeout(15_000);` intacto; L168 `await page.goto(url, { timeout: 180_000 });`.
+- `env -u ELECTRON_RUN_AS_NODE node tests/electron/badavatar-prepare-e2e.cjs` (em `src/electron-app` da lane) -> `E2E BadAvatar prepare flow verified across all 5 scenarios.`, exit 0, sem `Timeout 15000ms`.
+- `npm run test:safety` -> 550 testes, 549 pass, 1 fail: `verify-go-binaries expand('windows-all') expands to all present windows targets`. Fora desta mudança (o arquivo alterado não está em `tests/unit/*.test.cjs`). O teste depende dos binários Go presentes na lane, que não tem build do servidor. A contagem difere da base citada (258/0) porque a suíte cresceu.
+
+## Observacoes
+- `verify-go-binaries expand('windows-all')` falha numa lane sem os binários Go compilados (depende do ambiente). Fica para conferir na integração, que faz build.
