@@ -104,3 +104,46 @@ src/electron-app/package.json src/electron-app/vite.config.*` lista só `6394afa
 - T2: no Roteiro E2E da demanda, usar o gatilho no controle positivo e no T2, e ajustar o critério do `home-initial-flow`
   ao achado `electron-smoke-home-initial-flow-falha-no-cenario-do-pendrive-preparado_2026-12-12T23-10` (o cenário 2 falha
   igual na base e na lane).
+
+## Correção (pipeline 20261212-2225, rodada 1)
+
+- `evidencias/goto-lento.cjs` (novo, na pasta da demanda): preload `node -r` que sobrescreve
+  `http.Server.prototype.emit` e adia em 20 s o `request` de `GET /`, escrevendo
+  `[goto-lento] GET / atrasado 20000 ms` no stderr a cada atraso. O timer usa `unref()`, para não prender o processo. Não
+  muda nenhum script nem código do produto.
+- Na demanda, a seção `### Revisão do Roteiro (dev TASK-0014, 2026-12-12)` em `## Roteiro E2E` traz o controle positivo e
+  o T2 com o gatilho, e o critério do `home-initial-flow-smoke` ajustado ao achado
+  `electron-smoke-home-initial-flow-falha-no-cenario-do-pendrive-preparado_2026-12-12T23-10`.
+- O CHANGELOG não muda: a entrada da demanda já existe (TASK-0007) e esta task não toca código.
+
+## Validacao
+
+Evidência: `C:\projects\.pg-xbox360\evidencia\20261212-dev-TASK-0014\` (`base-gatilho-*.log`, `lane-gatilho-*.log`,
+`*-resumo.txt`).
+
+- **Compile-check:** `python pipeline.py --projeto ... build --bug TASK-0014` saiu com rc 0 (build-server x64/ia32, `tsc`,
+  `renderer:typecheck`).
+- **Controle positivo na base** `cache-0293cc84f83a` (`page.goto(url)` sem opção), com
+  `env -u ELECTRON_RUN_AS_NODE node -r <lane>/.../evidencias/goto-lento.cjs tests/electron/<script>.cjs`:
+
+  | Script | Base com gatilho | Lane com gatilho (fix) |
+  |---|---|---|
+  | `badavatar-prepare-e2e.cjs` | rc 1, 39 s, `page.goto: Timeout 15000ms exceeded` | rc 0, 86 s, `verified across all 5 scenarios` |
+  | `browse-errors-smoke.cjs` | rc 1, 45 s, idem | rc 0, 61 s, 5 PASS |
+  | `browse-queue-dialog-smoke.cjs` | rc 1, 41 s, idem | rc 0, 66 s, 3 PASS |
+  | `browse-sort-smoke.cjs` | rc 1, 41 s, idem | rc 0, 51 s, 1 PASS |
+  | `home-initial-flow-smoke.cjs` | rc 1, 39 s, idem | rc 1, 70 s: `goto` ok, cenário 1 PASS, cenário 2 em L147 (achado à parte) |
+
+  Os 10 logs têm 2 linhas `[goto-lento]` cada (o `loadURL` do main e o `goto`). Nenhum log da lane tem `page.goto: Timeout`.
+- **Regressão:** em `src/electron-app`, `node --test tests/unit/*.test.cjs` deu 552 pass / 0 fail. Rodei só a parte
+  `node --test` do `test:safety`, porque o `npm run tsc` dele é proibido fora do helper; o `tsc` foi feito pelo `build`.
+
+## Estado
+
+- Feito: a análise, o gatilho, o Roteiro revisado e a validação (acima).
+- Falta: nada nesta task. O próximo passo é o `entregar --bug TASK-0014`, e depois a próxima Aceitação roda o Roteiro revisado.
+
+## Observacoes
+
+- O `test:safety` começa com `npm run tsc`. Nas sessões do pipeline isso obriga a rodar só a parte `node --test`, como a
+  Aceitação também fez.
