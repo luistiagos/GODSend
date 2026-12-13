@@ -97,3 +97,17 @@ Triagem do chamado `#454` (sessão `199810569265156@lid`, `XBOX360_AGENT`, conta
 **Por que o sintoma aponta para uma versão anterior ao fix.** No código atual, o status `starting...` só dura até a primeira linha de resumo do `aria2c`, que sai a cada 3 s (`--summary-interval=3`, `torrent.go:483`). O watchdog independente (`torrent.go:557-604`) aborta com `ErrDownloadStalled` depois de `app.DownloadStallTimeout` (45 s, `config.go:59`) sem dados, mesmo com o `aria2c` calado. Numa build ≥ 2.12.131, a tarefa não consegue ficar minutos em `starting...` sem virar `0% @ ... (peers/seeders)` ou erro.
 
 **Decisão:** anotado, e o doc fica em `retest/` (regra do Passo 5 da triagem: sem versão, não se conclui regressão). **Para reabrir:** se o cliente estiver em ≥ 2.12.131 e a tela ficar mais de ~1 min em `starting...`, o defeito voltou.
+
+## Evidência adicional — chamado #414 (triagem 2026-12-13): é o "novo relato com Tony Hawk" de 2026-11-20, build anterior ao fix
+
+Chamado `#414` (sessão `255804057858079@lid`, `XBOX360_AGENT`, conta 2891, console bloqueado/LT com Aurora e HD externo). Horários em UTC (BRT = UTC-3). É o cliente do item 3 do Sintoma ("2026-11-20: novo cliente enviou print da Fila com `Tony Hawk's Pro Skater 4 (Europe)`"), que o doc citava sem o número do chamado.
+
+- **`[190816]` 13:58:39:** *"Tem alguns jogos do Xbox 360 que não estão baixando como o tony hawk 4"*.
+- **`[190818]` 14:00:17 e `[190820]` 14:02:44:** *"Aparece mas quando Clico em baixar, fica só processando e não inicia download"* / *"Não mostra porcentagem, fica só processando por mais de 10 min. Já cancelou e tentou novamente mas fica da mesma forma"*.
+- **`[190856]` 14:46:51:** print da Fila com `Torrenting (Minerva): starting... (6501 MB)` ("só fica processando por mais de 30 min"). Mesmo tamanho (6501 MB) e mesmo texto do doc.
+- **`[190859]` 14:50:10:** *"em outros titulos do tony hawlk também"* (resposta à pergunta do operador `[190858]`, 14:49:19, "isso e só nesse Tony Hank?"). A resposta do cliente ficou sem retorno.
+- O agente acertou o diagnóstico (`[190857]`: "travado em starting... há mais de 30 minutos, o que não é normal") e escalou em `[190860]`. Nenhum operador falou depois.
+
+**Versão do cliente: não determinada** (conta 2891 sem nenhuma linha em `errors`). **Anterior ao fix:** a conversa é de 2026-11-20 14:46Z; o fix (`torrent.go`, commit `b13cadd`) é de 2026-11-22 03:02Z (00:02 -03) e a `2.12.131` que o carrega (`376e011`) é de 2026-11-22 04:43Z. Em 20/11 a versão publicada era a `2.12.130` (publicada em 2026-11-18T00:49Z). Portanto o relato é de build sem o fix: o doc **fica em `no-ar/`** (regra do Passo 5: build anterior ao fix = cliente desatualizado). Para reabrir: cliente em `>= 2.12.131` com a Fila mais de ~1 min em `starting...`.
+
+**Cliente sem resposta há 23 dias** (última mensagem em 2026-11-20 14:50). A resposta que o suporte pode dar: atualizar o Xbox 360 Companion para a versão mais recente (>= 2.12.134); o travamento em `starting...` dos títulos exclusivos do Minerva (Xbox Clássico, como os `Tony Hawk`) foi corrigido na 2.12.131.
