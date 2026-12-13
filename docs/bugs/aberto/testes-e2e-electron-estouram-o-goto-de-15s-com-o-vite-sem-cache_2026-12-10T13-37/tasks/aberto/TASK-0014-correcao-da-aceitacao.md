@@ -64,3 +64,43 @@ Criada pelo motor do pipeline (execução 20261212-2225) porque a Aceitação (T
 ## Modo lote
 
 Esta task vai ao dev nesta mesma execução e a demanda volta ao próximo lote de Aceitação. Investigue antes de corrigir: a causa pode estar no commit de OUTRA demanda da execução (`git log --oneline 0293cc84f8..HEAD`). Se estiver, não corrija aqui: abra um `achado` com a evidência e feche com `blocked --note` dizendo qual commit e de qual demanda.
+
+## Análise (dev, 2026-12-12)
+
+**A reprovação não é de código.** O grep da Aceitação confirma `page.goto(url, { timeout: 180_000 })` e
+`setDefaultTimeout(15_000)` nos 5 scripts. O que faltou foi um gatilho do controle positivo que não dependa da carga da
+máquina. Nenhum commit de outra demanda está envolvido: `git log --oneline 0293cc84f8..HEAD -- src/electron-app/tests/electron
+src/electron-app/package.json src/electron-app/vite.config.*` lista só `6394afa` (TASK-0007) e `43e2012` (TASK-0008).
+
+### Símbolos abertos
+- `tests/electron/badavatar-prepare-e2e.cjs::main`: em L35-66, `createServer` do `vite` com `cacheDir` em `mkdtemp`. O middleware
+  responde `req.url === "/"` com o HTML do harness, e depois vêm `server.listen()` e `url = http://127.0.0.1:<porta>`. Em
+  L136-152, o main do Electron faz `win.loadURL(url)` no `whenReady`. Em L163-168, `setDefaultTimeout(15_000)` e depois
+  `page.goto(url, { timeout: 180_000 })`, o único `goto` (não há `reload`). Em erro, `main().catch` faz `process.exit(1)`.
+- Os 4 smokes seguem o mesmo padrão: middleware `req.url !== "/"`, `server.listen`, `loadURL` no main e um único `goto`
+  (browse-errors L82/89/104/114, browse-queue-dialog L100/107/121/132, browse-sort L91/98/112/123, home-initial-flow
+  L93/100/114/125).
+- Vite 6.4.3, `node_modules/vite/dist/node/chunks/dep-Dm0c1Wj2.js:25075`: `resolveHttpServer` usa `await
+  import('node:http')` e `createServer(app)`, então o servidor do harness é um `http.Server`. O Node despacha cada requisição
+  por `server.emit('request', req, res)`, e `http.Server.prototype` não tem `emit` próprio (`Object.hasOwn` dá `false`, herda do
+  EventEmitter). Por isso, um `emit` definido no protótipo pega o servidor do Vite. Versões: Playwright 1.59.1, Electron 42.4.1.
+- A base `C:\projects\.pg-xbox360\lanes\cache-0293cc84f83a` (do `deploy --at-base` da Aceitação) tem `page.goto(url)` sem
+  opção nos 5, `preload.js` compilado e `node_modules`.
+
+### Hipóteses descartadas
+- **Forçar o Vite frio** (`optimizeDeps.force`, limpar `node_modules/.vite`): o cache já nasce frio em toda rodada (`cacheDir`
+  em `mkdtemp`), e mesmo assim a base passou em 63 s na Aceitação. O que faltou foi lentidão da máquina, não cache frio.
+- **Esvaziar o cache de disco do SO**: precisa de admin (RAMMap/EmptyStandbyList) e o efeito varia de uma rodada para outra.
+- **Medir o tempo do `goto` e mostrar a margem**: mostra a margem, mas não prova o fix, porque numa máquina ociosa o `goto`
+  nunca passa de 15 s e o caminho com o prazo próprio nunca é exercido.
+- **Atraso por variável de ambiente dentro dos scripts**: a base não tem esse código, então o controle positivo na base
+  continuaria impossível.
+- **Prova estática como `fecha_por`**: perde a prova de comportamento, e o `fecha_por` é decisão do planning.
+
+### O que fazer
+- T1: criar `evidencias/goto-lento.cjs` na demanda, um preload `node -r` que atrasa 20 s o `GET /` de todo `http.Server` do
+  processo de teste, igual a um Vite frio numa máquina carregada. Fica fora dos scripts, então vale igual na base e na lane.
+  Prova: na base, os 5 saem != 0 com `page.goto: Timeout 15000ms exceeded`; na lane, o `goto` passa nos 5.
+- T2: no Roteiro E2E da demanda, usar o gatilho no controle positivo e no T2, e ajustar o critério do `home-initial-flow`
+  ao achado `electron-smoke-home-initial-flow-falha-no-cenario-do-pendrive-preparado_2026-12-12T23-10` (o cenário 2 falha
+  igual na base e na lane).
