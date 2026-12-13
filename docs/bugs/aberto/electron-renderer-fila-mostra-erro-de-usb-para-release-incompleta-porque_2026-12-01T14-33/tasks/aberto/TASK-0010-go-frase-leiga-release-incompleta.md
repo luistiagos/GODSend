@@ -80,4 +80,17 @@ entrada em `## [Unreleased]` / `### Fixed` do `CHANGELOG.md`; sem subir versão.
   dupla tradução e `LogStatus`) e `userFriendlyError.test.cjs` (as duas frases intactas com `area: "queue"`). CHANGELOG em
   `[Unreleased]/Fixed`.
 - Antes do ramo, o caso 15109 e o sem número reprovaram (o texto cru voltou com `Content/`).
-- Próximo passo: `## Validacao`, commit `TASK-0010: validacao: ...`, `entregar --bug TASK-0010`.
+- Validação feita (ver `## Validacao`). Próximo passo: `entregar --bug TASK-0010`.
+
+## Validacao
+
+- `go test -count=1 ./app/... ./services/pipeline/...` em `src/server` -> `ok godsend/app`, `ok godsend/services/pipeline`
+  (rc 0), com os casos novos.
+- Antes do ramo: `go test -count=1 -run FormatErrorForUser ./app/` -> FAIL nos casos `release_incompleta_becomes_layman_install-disc_guidance`
+  e `release_incompleta_without_disc_number` (texto cru com `Content/` voltou).
+- Mutação (`if false && strings.Contains(lower, "release incompleta")`): os mesmos dois casos reprovam; restaurado, `ok`.
+- `npm --prefix src/electron-app run test:safety` (tsc + renderer:typecheck + unit) e `node --test tests/unit/*.test.cjs`:
+  551 testes, 550 pass, 1 fail. O caso novo `a frase leiga do Go para 'release incompleta' chega intacta na Fila` passa.
+  A falha, `verify-go-binaries expand('windows-all') expands to all present windows targets`, é do ambiente e não vem
+  desta task: `scripts/verify-go-binaries.js::expand` (L62-66) só inclui `windows-x64` se `dist/godsend-windows-x64.exe`
+  existir, e o `dist/` desta lane só tem `tools/` (nada foi buildado aqui). O diff não toca esse script nem o `dist/`.
