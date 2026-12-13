@@ -36,3 +36,21 @@ Em `src/electron-app`: `node --test tests/unit/rendererNoRemoteCss.test.cjs` ver
   `%APPDATA%\xbox-360-companion-electron\logs\godsend-server-<data>.log` nenhuma `console error` com `fonts.googleapis.com`.
 - Controle positivo: o mesmo caminho na `cache-<sha12>` da base (`deploy --at-base`) gera a linha.
 - T3: Home e titulos `.font-display` iguais na base e na lane (print); `security-smoke.cjs` verde (CSP intacta).
+
+## Estado
+
+Feito (commit 962acb8): linha 1 de `src/electron-app/renderer/index.css` removida; teste novo
+`src/electron-app/tests/unit/rendererNoRemoteCss.test.cjs`; entrada no `CHANGELOG.md` `[Unreleased]/### Fixed`.
+Falta: so o `entregar --bug TASK-0009` (rebase + build + testes do projeto).
+
+## Validacao
+
+- `node --test tests/unit/rendererNoRemoteCss.test.cjs` (em `src/electron-app`) -> pass 1 / fail 0. Com o `index.css`
+  de HEAD~ (linha 1 restaurada) -> pass 0 / fail 1; arquivo devolvido em seguida.
+- `npm run renderer:build` -> rc 0; `grep -c fonts.googleapis renderer-dist/assets/index-Dt-zyeEu.css` -> 0.
+- `npm run test:safety` -> 551 testes, 550 pass, 1 fail: `verifyGoBinaries.test.cjs` "expand('windows-all')"
+  (exige `dist/godsend-windows-x64.exe`, que a lane nao tem: o build Go so roda pelo helper). Sem relacao com o CSS;
+  nao e fail novo do fix. Numa 1a rodada `backendHttp.test.cjs` (recusa de conexao: `HPE_INVALID_CONSTANT` em vez de
+  `ECONNREFUSED`, porta local ocupada) falhou e passou na 2a: ambiental.
+- `build --bug TASK-0009` do helper -> saida 1 "bug desconhecido no ledger: TASK-0009" (no modo lote o ledger so
+  conhece a demanda); o build roda no `entregar`.
