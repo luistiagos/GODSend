@@ -39,3 +39,12 @@ abaixo têm o MESMO mecanismo do `badavatar-prepare-e2e.cjs` — `fs.mkdtempSync
 
 ## Observacoes
 - Os 5 arquivos duplicam o mesmo bloco de subida do Vite; um helper comum seria mais limpo, mas está fora do escopo.
+
+## Validacao
+- `node --check` nos 4 `tests/electron/{browse-errors,browse-queue-dialog,browse-sort,home-initial-flow}-smoke.cjs` -> exit 0 nos 4.
+- `grep -n "page.goto(url\|setDefaultTimeout" src/electron-app/tests/electron/*-smoke.cjs` -> `page.goto(url, { timeout: 180_000 })` nos 4 (L114, L132, L123, L125); `setDefaultTimeout(15_000)` intacto nos 4.
+- `node --test tests/unit/*.test.cjs` (parte do `test:safety` sem `tsc`, proibido fora do helper): falhas so por `Cannot find module '../../*.js'` (JS nao compilado na lane), nenhuma ligada a esta mudanca (so .cjs de smoke e CHANGELOG). O `test:safety` completo roda no `entregar` (build + testes).
+- Smokes Electron nao rodados: sem slot no modo lote; ficam para a Aceitacao. Sem controle positivo.
+
+## Estado
+- Feito: goto com 180 s nos 4 smokes + linha no CHANGELOG `### Fixed`. Proximo: `entregar --bug TASK-0008`.
