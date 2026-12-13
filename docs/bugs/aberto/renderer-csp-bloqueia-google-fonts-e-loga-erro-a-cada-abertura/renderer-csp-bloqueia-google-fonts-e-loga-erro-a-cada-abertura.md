@@ -1,6 +1,6 @@
 ---
 fecha_por: prova
-tasks: [TASK-0009]
+tasks: [TASK-0009, TASK-0012]
 ---
 # A CSP do renderer bloqueia o @import das Google Fonts: Inter/Outfit/JetBrains Mono nunca carregam e cada abertura loga erro de console
 
