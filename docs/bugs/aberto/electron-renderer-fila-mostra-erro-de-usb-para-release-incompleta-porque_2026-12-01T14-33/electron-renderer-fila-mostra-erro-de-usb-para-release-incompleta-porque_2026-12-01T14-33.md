@@ -1,3 +1,7 @@
+---
+fecha_por: prova
+tasks: [TASK-0010]
+---
 # Bug: a Fila de tarefas troca "release incompleta" (e outras mensagens com "veio"/"cheio") por "confira a conexão USB", porque o tradutor procura `EIO` sem fronteira de palavra
 
 - **Detectado em:** 2026-12-01 14:33 (chamado #473 do painel, sessão `26311540142175@lid`, `XBOX360_AGENT`)
@@ -135,3 +139,103 @@ importa o tradutor, então precisa do `vite build`.
   `build:win` refaz o bundle de qualquer forma.
 - Para fechar: versão publicada + uma recusa `release incompleta` aparecendo na Fila com o próprio texto. T2 (frase leiga no Go) e
   T3 continuam abertas.
+
+## Planejamento (pipeline 20261212-2225, 2026-12-12)
+
+**Veredito:** corrigir — 1 task `implementacao` (`go-frase-leiga-release-incompleta`, a T2 da tabela acima). A T1 já está no
+`origin/main` (`d07b91a`, 2.12.139: `userFriendlyError.ts` L283/L289/L328 com `\b`, conferido nesta worktree). A T3 se
+decide aqui, sem código (abaixo).
+**Complexidade:** baixa — texto de mensagem num tradutor (um ramo em `user_error.go`) mais testes de unidade.
+**Severidade:** medio — a mensagem errada mandou cliente, agente e operador mexerem no lugar errado; há contorno
+(escolher outra versão) e atinge só releases recusadas por falta do disco de instalação (hoje GTA V).
+**fecha_por:** `prova` — a Aceitação reproduz a recusa nesta máquina com uma ISO montada (TitleID de GTA V) na pasta
+Transfer e destino numa pasta local (Roteiro E2E). Sem `casador`: o erro da telemetria (`release incompleta`, 15109) é a
+recusa legítima da pipeline, não este defeito; casá-lo reabriria o bug a cada recusa correta.
+**Arquivos a alterar (reserva da onda):**
+- `src/server/app/user_error.go` — ramo `release incompleta` no grupo 1 de `FormatErrorForUser`
+- `src/server/app/user_error_test.go` — caso com a mensagem do 15109 + idempotência
+- `src/electron-app/tests/unit/userFriendlyError.test.cjs` — a frase nova passa intacta pelo renderer (`area: "queue"`)
+
+### Causa raiz (símbolos abertos)
+- `src/server/services/pipeline/companion_content.go::requireInstallContent` (L370-404) — com o destino lido e sem o
+  conjunto de pacotes, devolve `release incompleta: <jogo> exige o conteudo de instalacao do Disco %d em
+  Content/0000000000000000/<TID>/<tipo>, que nao veio no arquivo baixado nem esta no destino (<problema>)` (L397).
+  Destino ilegível/sem conexão ou job irmão pendente não erram (aviso em `IncompleteRelease`). Só o TitleID `545408A7`
+  está em `models/compat.go::mandatoryInstallDiscs` (L443-447).
+- Chamadores: `companion_content.go` L295 (`installCompanionDiscContent`), `requireInstallContentForISO` (L351) a partir de
+  `pipeline.go` L317 (archive IA) e `stage_checkpoint.go::convertAndFinalizeGODResilient` L501 (inclui
+  `pipeline.go::ProcessLocalISO`, ISO da pasta Transfer).
+- `src/server/services/pipeline/fallback.go::ProcessGameWithFallback` (L274-282) — `userMsg = app.FormatErrorForUser(summaryErr.Error())`
+  e `s.App.LogStatus(gameName, "Error", userMsg)`.
+- `src/server/app/app.go::LogStatus` (L155-181) — com `state == "Error"` loga o cru e chama `FormatErrorForUser` **de novo**
+  (L163) antes de gravar no `JobQueue` e na fila durável. Logo a frase do Go é traduzida duas vezes no caminho do
+  fallback: tem de ser idempotente.
+- `src/server/app/user_error.go::FormatErrorForUser` (L24-157) — sem ramo para `release incompleta`; o texto não casa o
+  `goTechnicalLeakRE` (sem `failed`, sem `X:\`, `EIO` com `\b`) e volta cru (L156). Os ramos L94 (`"530"`) e L108
+  (`"401"`/`"403"`) testam dígitos sem fronteira: o ramo novo tem de vir antes deles.
+- `src/electron-app/renderer/components/QueuePage.tsx` L114-116 — traduz de novo com `formatErrorForUser(job.message,
+  {area:"queue"})`. `infrastructure/userFriendlyError.ts::formatErrorForUser` (L141-345): com T1, a frase crua passa
+  pelo passo 9 (L335) intacta — hoje a Fila mostra o texto técnico com `Content/...` e `faltam 5454...`, não mais o de USB.
+
+### Provas (comando literal -> resultado)
+- `grep -n "EIO\|7z|rar\|stall" src/electron-app/infrastructure/userFriendlyError.ts` -> L283 `\bstall`, L289
+  `\b(?:7z|rar)\b`, L328 `\b(?:ENOENT|ENODEV|ENXIO|EIO)\b` (T1 no main).
+- `git log --oneline -5 -- src/electron-app/infrastructure/userFriendlyError.ts` -> `d07b91a fix(electron): Fila nao troca mais "release incompleta" ... (2.12.139) [T1]`.
+- `grep -rn "release incompleta" --include=*.go src/server | grep -v _test` -> um produtor só, `companion_content.go:397`.
+- Teste de unidade da T1 já tem o literal do 15109: `tests/unit/userFriendlyError.test.cjs` L91.
+
+### Hipóteses descartadas (e por quê)
+- **T3 — tirar a segunda tradução da Fila:** descartado. `QueuePage` junta jobs `pipeline` (já traduzidos no Go) e jobs
+  `ftp` (`UnifiedJob.source`, L23), cujas mensagens vêm do Electron sem passar pelo Go; a tradução do renderer é a rede de
+  segurança deles e do texto cru que escape do Go. Com T1 ela é segura para frases em português. Decisão: `QueuePage.tsx`
+  não muda.
+- **Traduzir no renderer em vez do Go:** descartado. O Go é quem conhece a mensagem (e a fila durável grava a frase já
+  traduzida em `LogStatus`); traduzir só no renderer deixaria o texto cru na fila persistida e no `/status`.
+- **`casador` de telemetria:** descartado (acima).
+- **Variante irmã:** os ramos de dígitos (`530`, `401`/`403` no Go; `530`, `4 GB` no renderer) têm o mesmo mecanismo
+  (substring sem fronteira), mas não se achou mensagem real que caia neles; sem cenário concreto, fica em
+  `## Observações` da task, não vira ampliação nem achado.
+
+### Tarefas
+- [ ] `go-frase-leiga-release-incompleta` (`implementacao`) — `user_error.go::FormatErrorForUser` ganha o ramo
+  `release incompleta` com frase leiga (Disco N, sem caminho/hexa, idempotente, intacta no renderer) — prova:
+  `user_error_test.go` (caso 15109 + idempotência, reprovando antes) e `userFriendlyError.test.cjs` (frase intacta com
+  `area: "queue"`).
+
+### Plano de teste
+- **Offline (sem slot):** `go test -count=1 ./app/... ./services/pipeline/...` em `src/server`; `npm --prefix
+  src/electron-app run test:safety`. Mutação: sem o ramo novo, o caso Go reprova.
+- **T2 reprodução como o usuário (E2E, no slot):** ver `## Roteiro E2E` (ISO de GTA V montada na Transfer, destino pasta
+  local, a Fila mostra a frase).
+- **Controle positivo:** na base (`deploy --at-base`), o mesmo caminho mostra na Fila o texto cru `release incompleta:
+  ... Content/0000000000000000/545408A7/00000002 ... (faltam 545408A700000000, ...)`.
+- **T3 regressão direcionada:** outras mensagens de erro da Fila continuam traduzidas (caso de rede
+  `TestLogStatusTranslatesErrorForQueue`; `EIO: i/o error`/`ENOENT` ainda viram o texto de USB no renderer); job
+  `Ready` com aviso `ATENCAO:` de `IncompleteRelease` (não passa pelo tradutor) inalterado.
+
+### Sessões seguintes
+- dev: effort medium, ultrathink não — um ramo de texto com restrições já listadas na task.
+- teste (Aceitação): o E2E monta uma ISO de teste; detalhado no roteiro.
+
+## Roteiro E2E
+
+**Caminho do usuário:** o cliente põe na fila uma versão de GTA V que não traz o Disco 1 de instalação, com destino num pendrive/HD que também não o tem; a pipeline recusa e a Fila de tarefas mostra a mensagem. Aqui o destino é uma pasta local (o defeito não depende de FAT32/USB) e a release é uma ISO de teste pequena na pasta Transfer, para não baixar 16 GB.
+
+**Preparo (descartável, nunca commitado):**
+1. Monte a ISO de teste com o helper que os testes já usam: um `_test.go` temporário em `src/server/services/pipeline/` que chame `buildAc4Disc2XexISO(t)`, troque o Title ID como `install_content_test.go::TestPlayableGTAVISORequiresInstallContent` faz (`binary.BigEndian.PutUint32(image[0x22*2048+32+12:], gtaVTitleID)`) e copie o resultado para `Grand Theft Auto V (World) (Disc 2) (Play).iso` numa pasta da evidência. Rode só esse teste (`go test -run <Nome> ./services/pipeline/`) e apague o `_test.go` em seguida.
+2. Copie a ISO para a pasta Transfer do app da lane (Configurações mostra o caminho efetivo).
+3. Crie uma pasta de destino local vazia (ex.: `<evidência>\destino`).
+
+**Passos na UI (`npm start` na lane, ou Playwright `_electron.launch`):**
+1. Catálogo/Browse, lista local (pasta Transfer) -> o jogo `Grand Theft Auto V (World) (Disc 2) (Play)`.
+2. Instalar no formato **GOD** com destino na pasta local criada.
+3. Abrir a Fila de tarefas e esperar o job terminar em **Erro**.
+
+**Sinal:**
+- **Base (controle positivo, `deploy --at-base`):** a linha do job mostra o texto técnico `release incompleta: ... Content/0000000000000000/545408A7/00000002, que nao veio no arquivo baixado nem esta no destino (faltam 545408A700000000, ...)`.
+- **Com a correção:** a linha mostra a frase leiga nova (cita o Disco 1, manda baixar o Disco 1 para o mesmo destino ou escolher outra versão), **sem** `release incompleta`, `Content/`, `545408A7`, `faltam` e **sem** o texto de USB (`Confira a conexão USB`). Complemento: `GET /status` (ou a rota da fila) devolve a mesma frase no `message` do job; o console do backend na Home mantém o `[JOB ERROR] ... release incompleta: ...` cru (log técnico preservado).
+- Print da linha da Fila (`page.screenshot` da janela) nas duas rodadas.
+
+**Regressão direcionada:**
+- `go test -count=1 ./...` em `src/server` e `npm --prefix src/electron-app run test:safety`: sem `fail` novo.
+- Pôr os 4 pacotes `545408A70000000[0-3]` (os do `writeGTAVInstallSet`, gerados pelo mesmo teste temporário) em `<destino>\Content\0000000000000000\545408A7\00000002` e repetir: o job não termina com a frase nova (passa da conferência do Disco 1; qualquer falha adiante, ex. a conversão GOD da ISO de teste, é outra mensagem e não é deste bug).
