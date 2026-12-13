@@ -163,7 +163,9 @@ async function main() {
     const page = await electronApp.firstWindow();
     page.setDefaultTimeout(15_000);
     page.on("pageerror", (error) => pageErrors.push(error.message));
-    await page.goto(url);
+    // O Vite otimiza as dependencias do zero (cacheDir temporario) e isso passa dos 15 s.
+    // [[testes-e2e-electron-estouram-o-goto-de-15s-com-o-vite-sem-cache_2026-12-10T13-37]]
+    await page.goto(url, { timeout: 180_000 });
     await page.waitForFunction(() => typeof window.mountBadAvatarPage === "function");
 
     const baseSeagateExfat = {
