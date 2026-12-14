@@ -1,7 +1,7 @@
 ---
 fecha_por: prova
 casador: {texto: "disco de instalacao sem o conteudo que a tabela de compatibilidade espera (TitleID=4B4E085E disco=1)", componente: "xbox-360-companion/pipeline"}
-tasks: [TASK-0021]
+tasks: [TASK-0021, TASK-0028]
 ---
 # Bug: `resolveISOInstallType` classifica disco jogável (`Metal Gear Solid V: The Phantom Pain - Disc 2`) como `content` e falha com `no content/ dir in ISO`
 
