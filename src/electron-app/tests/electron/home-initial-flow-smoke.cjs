@@ -8,7 +8,9 @@ const { _electron: electron } = require("playwright");
 // 1. Starts on the detailed 2-option welcome screen ("Catálogo de Jogos" / "Preparar Pendrive / HD"),
 //    even when a prepared USB drive is already connected.
 // 2. Clicking "Catálogo de Jogos" navigates directly to the catalog.
-// 3. Clicking "Preparar Pendrive / HD" enters the existing USB/unlock preparation flow.
+// 3. Clicking "Preparar Pendrive / HD" first asks which console ("Qual é o seu videogame Xbox?");
+//    choosing Xbox 360 enters the existing USB/unlock preparation flow, and "Voltar" returns
+//    through the console choice to the welcome screen.
 const appDir = path.resolve(__dirname, "../..");
 const harnessPath = "/__home-initial-flow-harness.jsx";
 const harness = `
@@ -142,21 +144,36 @@ async function main() {
     assert.equal(await page.evaluate(() => window.homeMock.browseCalls), 1);
     process.stdout.write("PASS: initial choice displays both flows and Catálogo de Jogos opens catalog directly\n");
 
-    // 2. Selecting "Preparar Pendrive / HD" with prepared USB enters the normal prepared-detected flow
-    await prepareBtn.click();
-    await page.getByRole("heading", { name: "Pendrive com o desbloqueio BadAvatar detectado!", exact: true }).waitFor({ state: "visible" });
-    await page.getByRole("button", { name: /Voltar para a tela inicial/i }).click();
-    await welcomeHeading.waitFor({ state: "visible" });
-    process.stdout.write("PASS: Preparar Pendrive / HD enters normal preparation flow and returns cleanly\n");
+    // [[electron-smoke-home-initial-flow-falha-no-cenario-do-pendrive-preparado_2026-12-12T23-10]]
+    // Desde 044ff66f "Preparar Pendrive / HD" passa pela escolha de console antes da deteccao.
+    const consoleHeading = page.getByRole("heading", { name: "Qual é o seu videogame Xbox?", exact: true });
+    const chooseXbox360 = async () => {
+      await consoleHeading.waitFor({ state: "visible" });
+      await page.getByRole("button", { name: /Se quer para Xbox 360/i }).click();
+    };
+    const backToWelcome = async () => {
+      await consoleHeading.waitFor({ state: "visible" });
+      await page.getByRole("button", { name: "Voltar", exact: true }).click();
+      await welcomeHeading.waitFor({ state: "visible" });
+    };
 
-    // 3. Selecting "Preparar Pendrive / HD" without USB enters unlock selection flow
+    // 2. Selecting "Preparar Pendrive / HD" with prepared USB: console choice -> prepared-detected flow
+    await prepareBtn.click();
+    await chooseXbox360();
+    await page.getByRole("heading", { name: "Pendrive com o desbloqueio BadAvatar detectado!", exact: true }).waitFor({ state: "visible" });
+    await page.getByRole("button", { name: /Voltar para a escolha de console/i }).click();
+    await backToWelcome();
+    process.stdout.write("PASS: Preparar Pendrive / HD asks the console, enters prepared flow and returns cleanly\n");
+
+    // 3. Selecting "Preparar Pendrive / HD" without USB: console choice -> unlock selection flow
     await page.evaluate(() => window.mountHome({ drives: [] }));
     await welcomeHeading.waitFor({ state: "visible" });
     await page.getByRole("button", { name: /Preparar Pendrive \/ HD/i }).click();
-    await page.getByRole("heading", { name: "Modo de Instalação", exact: true }).waitFor({ state: "visible" });
+    await chooseXbox360();
+    await page.getByRole("heading", { name: "Modo de Instalação (Xbox 360)", exact: true }).waitFor({ state: "visible" });
     await page.getByRole("button", { name: "Voltar", exact: true }).click();
-    await welcomeHeading.waitFor({ state: "visible" });
-    process.stdout.write("PASS: Preparar Pendrive / HD without USB enters unlock flow and allows going back\n");
+    await backToWelcome();
+    process.stdout.write("PASS: Preparar Pendrive / HD without USB asks the console, enters unlock flow and allows going back\n");
 
     assert.deepEqual(pageErrors, [], "no unhandled renderer errors");
   } finally {
