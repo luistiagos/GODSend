@@ -53,7 +53,11 @@ func FormatErrorForUser(raw string) string {
 		strings.Contains(lower, "not found in minerva") ||
 		strings.Contains(lower, "not found in hugging face") ||
 		strings.Contains(lower, "rom not found:") ||
-		strings.Contains(lower, "unknown rom system:") {
+		strings.Contains(lower, "unknown rom system:") ||
+		// Titulo ausente no IA e catalogo, nao rede; "coleção IA indisponível" (todas as colecoes
+		// falharam, inclusive por rede) segue para a mensagem de internet.
+		// [[pipeline-jogo-nao-encontrado-em-nenhuma-fonte-mostra-mensagem-de-internet_2026-11-24T21-07]]
+		(strings.Contains(lower, "not found in internet archive") && !strings.Contains(lower, "coleção ia indisponível")) {
 		return "Este jogo não está disponível para download neste catálogo no momento. Tente escolher outra versão do jogo na lista ou tente novamente mais tarde."
 	}
 	if strings.Contains(lower, "invalid game name") {

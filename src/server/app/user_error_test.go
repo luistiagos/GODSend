@@ -139,3 +139,27 @@ func TestLogStatusTranslatesErrorForQueue(t *testing.T) {
 		t.Fatalf("expected friendly internet guidance in JobQueue, got %q", gs.Message)
 	}
 }
+
+func TestFormatErrorForUserIANotFoundIsCatalogMessage(t *testing.T) {
+	notFound := "IA search failed: not found in Internet Archive: Crash Nitro Kart (USA)"
+	got := FormatErrorForUser(notFound)
+	if !strings.Contains(got, "não está disponível para download neste catálogo") {
+		t.Fatalf("IA not found: got %q", got)
+	}
+	for _, f := range []string{"internet", "VPN", "antivírus", "Internet Archive"} {
+		if strings.Contains(got, f) {
+			t.Fatalf("IA not found: %q contains %q", got, f)
+		}
+	}
+	if again := FormatErrorForUser(got); again != got {
+		t.Fatalf("not idempotent: %q -> %q", got, again)
+	}
+	for _, raw := range []string{
+		"IA search failed: not found in Internet Archive: X (coleção IA indisponível: microsoft_xbox_c_part1)",
+		"IA search failed: dial tcp: lookup archive.org: no such host",
+	} {
+		if got := FormatErrorForUser(raw); !strings.Contains(got, "internet") {
+			t.Fatalf("%q: want internet message, got %q", raw, got)
+		}
+	}
+}
