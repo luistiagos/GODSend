@@ -373,8 +373,33 @@ async function main() {
     await page.getByText("Pronto para uso", { exact: true }).waitFor({ state: "visible" });
     assert.equal(await page.getByText(/o Xbox 360 só lê FAT32/).count(), 0);
 
+    // Scenario 6 (chamado #569): device with more than one mounted partition stays blocked,
+    // and the message must not tell the user to tick the (disabled) "Formatar antes" box.
+    const multiPartition = {
+      ...swappedToshiba,
+      safety: {
+        allowed: false,
+        codes: ["MULTIPLE_MOUNTED_PARTITIONS"],
+        reasons: ["O disco precisa possuir exatamente uma partição montada para o fluxo automático."],
+      },
+    };
+    await electronApp.evaluate(({ }, payload) => {
+      global.__e2eState.driveQueue = [[payload.drive]];
+    }, { drive: multiPartition });
+    await page.evaluate(() => window.mountBadAvatarPage());
+    await page.getByRole("button", { name: "Xbox Bloqueado ou LT", exact: true }).click();
+    await page.getByRole("button", { name: "Avançar", exact: true }).click();
+    await page.getByText("Não pode ser usado", { exact: true }).first().waitFor({ state: "visible" });
+    await page.getByText(/Gerenciamento de Disco/).first().waitFor({ state: "visible" });
+    const bodyText = await page.locator("body").innerText();
+    assert.ok(!bodyText.includes("Marque “Formatar antes”"), "block text still tells to tick Formatar antes");
+    assert.ok(!/Marque .Formatar antes./.test(bodyText), "block text still tells to tick Formatar antes");
+    const formatLabel = page.locator("label", { hasText: "Formatar antes" });
+    assert.equal(await formatLabel.getByRole("checkbox").isDisabled(), true);
+    assert.equal(await page.getByRole("button", { name: "Preparar pendrive/HD", exact: true }).isDisabled(), true);
+
     assert.deepEqual(pageErrors, []);
-    process.stdout.write("E2E BadAvatar prepare flow verified across all 5 scenarios.\n");
+    process.stdout.write("E2E BadAvatar prepare flow verified across all 6 scenarios.\n");
   } finally {
     if (electronApp) await electronApp.close().catch(() => {});
     if (server) await server.close().catch(() => {});

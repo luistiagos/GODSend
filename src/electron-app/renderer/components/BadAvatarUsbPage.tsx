@@ -70,7 +70,9 @@ const BLOCK_REASONS: Record<string, string> = {
   OFFLINE: "Este pendrive ou HD não está pronto no Windows. Desconecte e conecte ele novamente e clique em Atualizar.",
   AMBIGUOUS_IDENTITY: "O Windows não conseguiu reconhecer este pendrive ou HD corretamente. Troque de porta USB ou use outro pendrive ou HD.",
   INVALID_CAPACITY: "Tamanho não reconhecido ou menor que 1 GB. Use um pendrive ou HD de pelo menos 1 GB.",
-  MULTIPLE_MOUNTED_PARTITIONS: "Este dispositivo está dividido em mais de uma unidade. Marque “Formatar antes” para juntar tudo ou use outro pendrive ou HD.",
+  // A caixa "Formatar antes" fica desabilitada para este código (o disco não passou na validação),
+  // então o texto não pode mandar marcá-la. [[badavatar-bloqueio-por-mais-de-uma-particao-manda-marcar-formatar-antes_2026-12-10T13-37]]
+  MULTIPLE_MOUNTED_PARTITIONS: "Este pendrive ou HD está dividido em mais de uma unidade e, por segurança, o app não mexe nele. Use outro pendrive ou HD, ou junte tudo numa unidade só: no Windows, abra o Gerenciamento de Disco, exclua as unidades deste pendrive ou HD e crie uma unidade nova (isso apaga tudo o que está nele). Depois clique em Atualizar.",
 };
 
 function blockReason(device?: UsbDrive): string {
