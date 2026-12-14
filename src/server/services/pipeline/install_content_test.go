@@ -384,3 +384,132 @@ func TestPlayableGTAVISORequiresInstallContent(t *testing.T) {
 		t.Fatalf("ISO jogável recusada com o Disco 1 no destino: %v", err)
 	}
 }
+
+// ── The install disc's job finishing after the playable disc was delivered ─────────────────
+// [[pipeline-gta5-multidisco-termina-pronto-e-nao-inicia-no-console_2026-10-15T15-40]]: the
+// playable disc ran first and went "Pronto" on the promise that the queued install disc would
+// write its content. When that job then ended without writing it, nothing took the promise
+// back: the queue kept saying "Pronto" for a game that cannot boot (chamado #586).
+
+const (
+	gtaVPlay    = "Grand Theft Auto V (World) (Disc 2) (Play)"
+	gtaVInstall = "Grand Theft Auto V (World) (Disc 1) (Install)"
+)
+
+// deliverPlayableBeforeInstallDisc runs the playable disc through the real lane while the
+// install disc's job waits behind it, the order chamado #586 hit. The playable disc ends in
+// state ("Ready", or "Pending FTP" when the console did not answer).
+func deliverPlayableBeforeInstallDisc(t *testing.T, s *Service, state string) {
+	t.Helper()
+	token := s.App.RegisterGameJob(gtaVPlay)
+	if !s.App.AcquireGameJob(gtaVPlay, token) {
+		t.Fatal("lane recusou o disco jogável")
+	}
+	s.App.RegisterGameJob(gtaVInstall)
+	if err := s.requireInstallContent(gtaVPlay, gtaVTitleID, localDestination(t.TempDir()), nil); err != nil {
+		t.Fatalf("disco jogável recusado com o Disco 1 na fila: %v", err)
+	}
+	s.App.LogStatus(gtaVPlay, state, "Gravado no dispositivo!")
+	s.App.ReleaseGameJob(gtaVPlay, token)
+}
+
+// runInstallDisc runs the install disc's job through the lane, logging states in order, and
+// releases the lane the way the launchers' deferred ReleaseGameJob does.
+func runInstallDisc(t *testing.T, s *Service, states ...string) {
+	t.Helper()
+	token := s.App.RegisterGameJob(gtaVInstall)
+	if !s.App.AcquireGameJob(gtaVInstall, token) {
+		t.Fatal("lane recusou o Disco 1")
+	}
+	for _, state := range states {
+		s.App.LogStatus(gtaVInstall, state, "ia: falha simulada | minerva: falha simulada")
+	}
+	s.App.ReleaseGameJob(gtaVInstall, token)
+}
+
+func statusOf(s *Service, game string) models.GameStatus {
+	value, _ := s.App.JobQueue.Load(game)
+	status, _ := value.(models.GameStatus)
+	return status
+}
+
+func requireIncompleteReleaseError(t *testing.T, s *Service) {
+	t.Helper()
+	got := statusOf(s, gtaVPlay)
+	if got.State != "Error" || !strings.Contains(got.Message, "instalação do Disco 1") {
+		t.Fatalf("disco jogável deveria virar Error de release incompleta do Disco 1, obtido %+v", got)
+	}
+}
+
+func TestPlayableDiscTurnsErrorWhenTheInstallDiscJobFails(t *testing.T) {
+	s := newInstallContentService(t)
+	deliverPlayableBeforeInstallDisc(t, s, "Ready")
+	if got := statusOf(s, gtaVPlay); got.State != "Ready" || !strings.Contains(got.Message, gtaVInstall) {
+		t.Fatalf("disco jogável deveria ficar Pronto com o aviso do Disco 1, obtido %+v", got)
+	}
+
+	runInstallDisc(t, s, "Processing", "Error")
+
+	requireIncompleteReleaseError(t, s)
+}
+
+// TestProviderErrorMidFallbackDoesNotTurnThePlayableDisc: a provider logs "Error" and the
+// fallback chain goes on to the next one, which writes the install disc. Only the job's end
+// says whether the promise was kept.
+func TestProviderErrorMidFallbackDoesNotTurnThePlayableDisc(t *testing.T) {
+	s := newInstallContentService(t)
+	deliverPlayableBeforeInstallDisc(t, s, "Ready")
+
+	runInstallDisc(t, s, "Processing", "Error", "Processing", "Ready")
+
+	if got := statusOf(s, gtaVPlay); got.State != "Ready" {
+		t.Fatalf("erro intermediário do Disco 1 virou o disco jogável, obtido %+v", got)
+	}
+}
+
+func TestInstallDiscReadyKeepsThePlayableDiscReady(t *testing.T) {
+	s := newInstallContentService(t)
+	deliverPlayableBeforeInstallDisc(t, s, "Ready")
+
+	runInstallDisc(t, s, "Processing", "Ready")
+	if got := statusOf(s, gtaVPlay); got.State != "Ready" {
+		t.Fatalf("Disco 1 Pronto virou o disco jogável, obtido %+v", got)
+	}
+	// The promise was kept, so it is gone: a later run of the install disc that fails (the
+	// content is already on the destination) says nothing about the playable disc.
+	runInstallDisc(t, s, "Processing", "Error")
+	if got := statusOf(s, gtaVPlay); got.State != "Ready" {
+		t.Fatalf("vínculo cumprido continuou valendo, obtido %+v", got)
+	}
+}
+
+// TestPlayableDiscPendingFTPTurnsErrorOnItsDelivery: the console did not answer, so the
+// playable disc waits in "Pending FTP" while the install disc fails. The transfer finishing
+// later must not report the game as ready.
+func TestPlayableDiscPendingFTPTurnsErrorOnItsDelivery(t *testing.T) {
+	s := newInstallContentService(t)
+	deliverPlayableBeforeInstallDisc(t, s, "Pending FTP")
+
+	runInstallDisc(t, s, "Processing", "Error")
+	if got := statusOf(s, gtaVPlay); got.State != "Pending FTP" {
+		t.Fatalf("disco jogável em Pending FTP mudou antes da entrega, obtido %+v", got)
+	}
+
+	s.App.LogStatus(gtaVPlay, "Ready", "FTP Transfer Complete!")
+	requireIncompleteReleaseError(t, s)
+}
+
+// TestRemovedPlayableDiscIsNotRecreated: the user removed the playable disc from the queue;
+// its install disc failing afterwards must not bring it back.
+func TestRemovedPlayableDiscIsNotRecreated(t *testing.T) {
+	s := newInstallContentService(t)
+	deliverPlayableBeforeInstallDisc(t, s, "Ready")
+	s.App.SuppressedJobs.Store(gtaVPlay, true)
+	s.App.JobQueue.Delete(gtaVPlay)
+
+	runInstallDisc(t, s, "Processing", "Error")
+
+	if got, ok := s.App.JobQueue.Load(gtaVPlay); ok {
+		t.Fatalf("disco jogável removido voltou para a fila: %+v", got)
+	}
+}

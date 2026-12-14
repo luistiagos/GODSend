@@ -120,6 +120,12 @@ type App struct {
 	// report a half release as simply done.
 	IncompleteRelease sync.Map
 
+	// installDiscWaits: playable disc -> the install disc's job it was delivered ahead of
+	// (AwaitInstallDisc). installDiscWaitMu also spans LogStatus's "Ready" branch, so settling
+	// cannot slip between a playable disc's state being read and its delivery being stored.
+	installDiscWaits  map[string]installDiscWait
+	installDiscWaitMu sync.Mutex
+
 	gameProcessingMu sync.Mutex
 	gameJobSequence  atomic.Uint64
 	gameJobTokens    sync.Map
@@ -155,6 +161,17 @@ func (a *App) Logf(format string, args ...interface{}) {
 func (a *App) LogStatus(game, state, msg string) {
 	if _, suppressed := a.SuppressedJobs.Load(game); suppressed {
 		return
+	}
+	if state == "Ready" {
+		// Held until the state is stored: see installDiscWaits.
+		a.installDiscWaitMu.Lock()
+		defer a.installDiscWaitMu.Unlock()
+		if wait, ok := a.installDiscWaits[game]; ok && wait.failed {
+			// The install disc's job ended without writing the content while this disc was
+			// still on its way (e.g. "Pending FTP"); the delivery cannot read as done.
+			delete(a.installDiscWaits, game)
+			state, msg = "Error", wait.incompleteRelease(game)
+		}
 	}
 	if state == "Error" {
 		// Always preserve the exact technical error in the backend log before
@@ -211,6 +228,8 @@ func (a *App) LogLocalComplete(gameName, titleID, localRoot string) {
 func (a *App) RegisterGameJob(gameName string) uint64 {
 	token := a.gameJobSequence.Add(1)
 	a.gameJobTokens.Store(gameName, token)
+	// A new run of a playable disc decides again whether it waits for its install disc.
+	a.ForgetInstallDiscWait(gameName)
 	a.LogStatus(gameName, "Queued", "Aguardando a tarefa anterior liberar o armazenamento temporario...")
 	return token
 }
@@ -312,9 +331,99 @@ func (a *App) AcquireGameJob(gameName string, token uint64) bool {
 
 // ReleaseGameJob releases the processing lane after a pipeline completes.
 func (a *App) ReleaseGameJob(gameName string, token uint64) {
+	// The whole pipeline, fallback chain included, has returned: this is the job's real end.
+	// Still inside the lane, so no playable disc's pipeline runs while its wait is settled.
+	a.SettleInstallDiscWaits(gameName)
 	a.activeGameJobs.CompareAndDelete(gameName, token)
 	a.gameJobTokens.CompareAndDelete(gameName, token)
 	a.gameProcessingMu.Unlock()
+}
+
+// installDiscWait is a playable disc delivered ahead of the job that is due to write its
+// release's install content. [[pipeline-gta5-multidisco-termina-pronto-e-nao-inicia-no-console_2026-10-15T15-40]]
+type installDiscWait struct {
+	installJob string
+	discNumber byte
+	where      string
+	failed     bool // the install job ended without the content before the playable disc was Ready
+}
+
+// incompleteRelease is the raw error for playable. "release incompleta" and "do Disco N em
+// Content/" are what FormatErrorForUser turns into "Baixe tambem o Disco N".
+func (w installDiscWait) incompleteRelease(playable string) string {
+	return fmt.Sprintf("release incompleta: %s exige o conteudo de instalacao do Disco %d em %s, e a tarefa %q que ia grava-lo terminou sem grava-lo",
+		playable, w.discNumber, w.where, w.installJob)
+}
+
+// AwaitInstallDisc records that playable was delivered with the warning that installJob will
+// still write the install content of Disco discNumber at where. When installJob ends without
+// reaching "Ready", the playable disc turns into an incomplete-release error instead of
+// staying "Pronto" (chamado #586). The link lives in memory only: after an app restart the
+// playable disc's "Ready" is not restored either, so nothing is left to correct.
+func (a *App) AwaitInstallDisc(playable, installJob string, discNumber byte, where string) {
+	a.installDiscWaitMu.Lock()
+	defer a.installDiscWaitMu.Unlock()
+	if a.installDiscWaits == nil {
+		a.installDiscWaits = make(map[string]installDiscWait)
+	}
+	a.installDiscWaits[playable] = installDiscWait{installJob: installJob, discNumber: discNumber, where: where}
+}
+
+// ForgetInstallDiscWait drops playable's link: its install content is accounted for, or a new
+// run decides again.
+func (a *App) ForgetInstallDiscWait(playable string) {
+	a.installDiscWaitMu.Lock()
+	defer a.installDiscWaitMu.Unlock()
+	delete(a.installDiscWaits, playable)
+}
+
+// SettleInstallDiscWaits runs when installJob's pipeline has returned. Ready keeps the
+// promise; Error, a missing entry or a removal (suppressed) break it; any other state
+// ("Queued" for a relaunch, "Pending FTP") means the job is still due to write the content.
+// Never on each "Error" LogStatus sees: providers log one mid-fallback and the next provider
+// may still write the content.
+func (a *App) SettleInstallDiscWaits(installJob string) {
+	a.installDiscWaitMu.Lock()
+	defer a.installDiscWaitMu.Unlock()
+	if len(a.installDiscWaits) == 0 {
+		return
+	}
+	kept := false
+	if _, removed := a.SuppressedJobs.Load(installJob); !removed {
+		if value, ok := a.JobQueue.Load(installJob); ok {
+			status, _ := value.(models.GameStatus)
+			switch status.State {
+			case "Ready":
+				kept = true
+			case "Error":
+			default:
+				return
+			}
+		}
+	}
+	for playable, wait := range a.installDiscWaits {
+		if wait.installJob != installJob {
+			continue
+		}
+		value, queued := a.JobQueue.Load(playable)
+		status, _ := value.(models.GameStatus)
+		_, removed := a.SuppressedJobs.Load(playable)
+		switch {
+		case kept, removed, !queued:
+			delete(a.installDiscWaits, playable)
+		case status.State == "Ready":
+			delete(a.installDiscWaits, playable)
+			// Error never takes installDiscWaitMu in LogStatus.
+			a.LogStatus(playable, "Error", wait.incompleteRelease(playable))
+		case status.State == "Error":
+			// Already not "Pronto"; nothing to take back.
+			delete(a.installDiscWaits, playable)
+		default:
+			// Still on its way (e.g. "Pending FTP"): its "Ready" turns into the error.
+			wait.failed = true
+			a.installDiscWaits[playable] = wait
+		}
+	}
 }
 
 // CancelGameJob invalidates a queued or running launch. The pipeline keeps its

@@ -401,6 +401,9 @@ func (s *Service) requireInstallContent(gameName string, titleID uint32, xboxCon
 		return nil
 	}
 	where := fmt.Sprintf("Content/0000000000000000/%s/%s", spec.TitleIDHex(), spec.TypeDir())
+	// Only the deferral below leaves this disc waiting on another job; every other outcome
+	// settles the install content here and now.
+	s.App.ForgetInstallDiscWait(gameName)
 	if containsInstallSet(delivered, spec.TitleIDHex(), spec.TypeDir()) {
 		s.App.Logf("MULTI-DISC [%s]: conteúdo de instalação do Disco %d gravado neste job (%s)", gameName, spec.DiscNumber, where)
 		s.App.IncompleteRelease.Delete(gameName)
@@ -419,6 +422,9 @@ func (s *Service) requireInstallContent(gameName string, titleID uint32, xboxCon
 		warning = fmt.Sprintf("ATENCAO: este jogo so inicia com o conteudo de instalacao do Disco %d em %s, que o pacote manual nao inclui.", spec.DiscNumber, where)
 	case sibling != "":
 		warning = fmt.Sprintf("ATENCAO: o conteudo de instalacao do Disco %d ainda sera gravado pela tarefa %q; o jogo so inicia depois que ela terminar.", spec.DiscNumber, sibling)
+		// The promise has to be taken back if that job ends without the content.
+		// [[pipeline-gta5-multidisco-termina-pronto-e-nao-inicia-no-console_2026-10-15T15-40]]
+		s.App.AwaitInstallDisc(gameName, sibling, spec.DiscNumber, where)
 	case !checked:
 		warning = fmt.Sprintf("ATENCAO: nao foi possivel conferir no destino o conteudo de instalacao do Disco %d (%s); sem ele o jogo nao inicia.", spec.DiscNumber, where)
 	default:

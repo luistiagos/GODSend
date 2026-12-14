@@ -122,9 +122,25 @@ Register/Acquire/Release) e um caso de ponta a ponta em `install_content_test.go
 Disco 1 falha -> Disco 2 `Error`). Mutacao: settle em `LogStatus` a cada `Error` deve reprovar o caso do erro
 intermediario.
 
+## Correcao (pipeline 20261214-1244, rodada 1)
+
+- `src/server/app/app.go`:
+  - `installDiscWait` + `App.installDiscWaits`/`installDiscWaitMu` — vinculo disco jogavel -> tarefa do Disco N.
+  - `AwaitInstallDisc` / `ForgetInstallDiscWait` / `SettleInstallDiscWaits(installJob)` (exportados).
+  - `SettleInstallDiscWaits` chamado em `ReleaseGameJob` antes do `Unlock` (regras na Analise, item 4). Para a TASK-0023:
+    `handleQueueRemove` chama `d.App.SettleInstallDiscWaits(game)` depois de `SuppressedJobs.Store(game)`; removido conta
+    como falha. Pode ser chamado fora do lane (so trava `installDiscWaitMu`; nunca de dentro de um `LogStatus`).
+  - `LogStatus` ramo `Ready`: segura o mutex ate o `Store`; vinculo falho -> `state, msg = "Error", <release incompleta>`
+    e segue pelo ramo `Error` (`[JOB ERROR]` + `FormatErrorForUser`).
+  - `RegisterGameJob`: esquece o vinculo do jogo (Analise, item 3).
+- `src/server/services/pipeline/companion_content.go::requireInstallContent`: esquece no inicio, registra no ramo `sibling`.
+- `AGENTS.md`: blocos `app.go` (linha do `LogStatus`) e `pipeline/` (frase do `pendingInstallDiscJob`).
+- `CHANGELOG.md` `[Unreleased]` `### Fixed`.
+- Testes: `install_content_test.go` (5 casos novos de ponta a ponta com o lane real) e `app/install_disc_wait_test.go` (5).
+
+
 ## Estado
 
-- Feito: analise (acima).
-- Falta: codigo (`app.go`, `companion_content.go`), testes, AGENTS.md, CHANGELOG, validacao, `entregar`.
-- Proximo passo: `app/app.go` — tipo `installDiscWait`, campos no `App`, `AwaitInstallDisc`/`ForgetInstallDiscWait`/
-  `settleInstallDiscWaits`, ramo `Ready` do `LogStatus`, `RegisterGameJob`, `ReleaseGameJob`.
+- Feito: analise; codigo; testes; AGENTS.md; CHANGELOG; mutacoes M1-M5 reprovam (ver Validacao).
+- Falta: validacao final (`go test` dos 3 pacotes + `./...`), build do helper, `## Validacao`, `entregar --bug TASK-0022`.
+- Proximo passo: `python <helper> build --bug TASK-0022` em background.
