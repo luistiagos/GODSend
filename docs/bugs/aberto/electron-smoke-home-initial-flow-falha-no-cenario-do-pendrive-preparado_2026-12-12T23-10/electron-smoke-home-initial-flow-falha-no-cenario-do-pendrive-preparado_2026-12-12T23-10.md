@@ -1,6 +1,6 @@
 ---
 fecha_por: prova
-tasks: [TASK-0019]
+tasks: [TASK-0019, TASK-0027]
 ---
 # Bug: o smoke `home-initial-flow-smoke.cjs` falha no cenário 2: o título "Pendrive com o desbloqueio BadAvatar detectado!" não aparece em 15 s
 
