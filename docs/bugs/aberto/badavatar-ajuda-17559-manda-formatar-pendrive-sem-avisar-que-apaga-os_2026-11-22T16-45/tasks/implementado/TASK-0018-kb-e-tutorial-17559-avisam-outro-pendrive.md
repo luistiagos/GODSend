@@ -2,7 +2,6 @@
 tipo: implementacao
 demandas: [badavatar-ajuda-17559-manda-formatar-pendrive-sem-avisar-que-apaga-os_2026-11-22T16-45]
 depende_de: []
-motivo: "correcao 100% em docs/ (validada); entregar exige codigo fora de docs/: reclassificar como processo (task-done) ou dar por concluida"
 ---
 # KB de suporte e tutorial do leigo: a instrução da 17559 avisa para usar outro pendrive e o limite de 32 GB
 
@@ -63,3 +62,7 @@ Feito: os 3 docs e a validação (e42c36b1). `entregar` recusou (saída 2): ver 
 - Motivo: a task é `implementacao`, mas toda a correção está em `docs/` (os 3 arquivos reservados). `pipeline.py::conferir_branch` (exige_codigo=True no `entregar`) descarta `docs/` e recusa com "nenhum commit de codigo no branch"; `task-done` só aceita `analise`/`processo`. Não há arquivo fora de `docs/` para mexer.
 - Tentado: `entregar --bug TASK-0018` -> saída 2 com a mensagem acima.
 - O que destrava: nada no conteúdo; o `blocked` integra os docs, que são a correção inteira e já estão validados (## Validacao). Basta o dono/motor tratar a task como concluída (ou reclassificá-la como `processo` e rodar `task-done`). No planejamento, tasks só de `docs/` deveriam sair como `processo`.
+
+## Conclusão
+
+Dada por concluída pelo dono em 2026-12-14: a correção (só `docs/`) já está em origin/main desde 45b7a209 e foi validada (## Validacao).
