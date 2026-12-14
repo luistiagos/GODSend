@@ -80,7 +80,7 @@ endereçado por nome.
 | # | task | commit | estado | modelo | revisao |
 |---|---|---|---|---|---|
 | T1 | medir no console os PIRS com nome de hash | -- | -- | -- | -- |
-| T2 | conjunto pelo cabeçalho (a) ou nome canônico na gravação (b) | (ver "Correção aplicada") | feito (T2b), 2.12.150 | opus 5.5 | -- |
+| T2 | conjunto pelo cabeçalho (a) ou nome canônico na gravação (b) | `ebad21d` | feito (T2b), 2.12.150 | opus 5.5 | -- |
 | T3 | DLC da pasta do conjunto recusado | -- | caso DARK resolvido por T2b; geral em aberto | -- | -- |
 
 ## Critérios para fechar
@@ -167,5 +167,7 @@ na origem muda um ponto só; (3) aceitar nomes de hash no conjunto (T2a): depend
 - **Não medido:** a DARK de ponta a ponta (16,6 GiB) e o boot no console (T1). O destino que já tem os pacotes com nome de hash
   (`destinationInstallContentProblem`) continua conferido só pelo nome canônico, de propósito: o job grava o conjunto com o nome canônico.
 
-**Frase de abertura da próxima sessão:** "Leia a seção 'Passagem para a próxima sessão (2026-12-13)' de
+**Execução da passagem (2026-12-13, mesma data):** passo 1 feito: a Definitive instala de ponta a ponta no código da 2.12.149 (`Ready`, 4 PIRS `545408A70000000N` com nome STFS `gtav - partN`; detalhes no doc dela, seção "Medição de ponta a ponta"). Passo 2 feito: T2b em `ebad21d` (2.12.150). Próximo: publicar a 2.12.150 (dono), medir a DARK de ponta a ponta no build novo (~16,6 GiB), e T1 / boot no console.
+
+**Frase de abertura da sessão anterior:** "Leia a seção 'Passagem para a próxima sessão (2026-12-13)' de
 `docs/bugs/aberto/pipeline-conjunto-de-instalacao-do-disco-1-conferido-pelo-nome-recusa_2026-10-16T06-24/` e execute os passos 1 e 2."

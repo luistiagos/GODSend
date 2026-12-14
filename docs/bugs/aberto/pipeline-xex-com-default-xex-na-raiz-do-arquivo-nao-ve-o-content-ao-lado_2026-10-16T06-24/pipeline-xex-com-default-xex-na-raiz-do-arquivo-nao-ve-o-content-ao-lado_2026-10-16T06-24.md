@@ -98,7 +98,7 @@ Primeira reprodução de ponta a ponta, em cliente. A seção "Sintoma" dizia qu
   entrada do catálogo do app ou marcá-la como indisponível. Isso é decisão do dono.
 
 ## Critérios para fechar
-- [ ] Definitive 1.5.1 instala num destino vazio, com os 4 PIRS em `Content/0000000000000000/545408A7/00000002/`
+- [x] Definitive 1.5.1 instala num destino vazio, com os 4 PIRS em `Content/0000000000000000/545408A7/00000002/` (medido em 2026-12-13, seção abaixo)
 - [ ] Teste automatizado do formato "XEX na raiz + `Content/` ao lado"
 - [ ] Boot no console
 
@@ -155,3 +155,26 @@ do dono. O doc fica em `open/`.
   número no código é 2.12.138. Para o cliente, nada muda até publicar uma versão.
 - Falta medir: backend compilado do HEAD + o job de novo nesta máquina, retomando do stage cache, até `Ready` e com os 4 PIRS em
   `Content/0000000000000000/545408A7/00000002/` no destino. Depois disso, publicar e fazer o boot no console.
+
+## Medição de ponta a ponta no código da 2.12.149 (2026-12-13)
+
+**Resultado: a Definitive 1.5.1 instala num destino vazio e termina `Ready — Gravado no dispositivo!`, com os 4 PIRS do Disco 1.**
+
+- **Como:** backend compilado de `d962383` (o `src/server` difere da 2.12.149 publicada, `ecb0e05`, só em `app/user_error.go`, tradução
+  de erro, fora deste caminho), isolado: `GODSEND_HOME` no scratchpad, `GODSEND_PORT=18432`, `GODSEND_BIND_HOST=127.0.0.1`,
+  `GODSEND_ERROR_REPORTING=0`; cache de catálogo = cópia de `cache/`. Destino = pasta vazia. Chamadas do Electron:
+  `/register?...&mode=local&install_type=god&local_root=<pasta>` e `/trigger?...&source=huggingface&priority=huggingface,ia,minerva`.
+  Download novo do HF (sem stage cache).
+- **Log:** HF 16727,8 MB em 8m50s (31,6 MiB/s, 0 retries) → verificação 1m04s → extração 57 arquivos / 17695,7 MiB em 5m19s →
+  `MULTI-DISC: 4 payload(s)` (`00000001`, `00000002` 18 arquivos 9,45 GB, `00009000` 26 itens de avatar, `000B0000` TU 0,24 GB) →
+  `conteúdo de instalação do Disco 1 gravado neste job` → `LOCAL XEX: 11 arquivos (7.59 GB)` em `Games/Grand Theft Auto V + MOD Defini - 545408A7`
+  → `=== Complete (HuggingFace XEX) ===` às 23:33:58 (19m22s do trigger). `/status` → `{"state":"Ready","message":"Gravado no dispositivo!"}`.
+  Destino final: 18 GB.
+- **Pacotes no destino (`00000002`), cabeçalho lido (magia, TitleID `0x360`, tipo `0x344`, nome STFS `0x411`):**
+  `545408A70000000[0-3]` = `PIRS 545408A7 0x2 "gtav - part0..3"`, com 2.146.643.968 / 2.147.262.464 / 2.146.807.808 / 1.817.518.080 bytes
+  (iguais aos do Redump em T1 e aos da DARK). As outras 14 são DLC `LIVE` com nome de hash de 42 dígitos. Isso confirma que o nome STFS
+  `gtav - partN` também é o dos pacotes com nome canônico (chave usada pela correção da DARK, `ebad21d`).
+- **Ponto de atenção já previsto na 2ª revisão de 02/12, agora visto:** `00000001/` no destino recebeu só o save de terceiro `SGTA50001`
+  (327.680 bytes) no perfil zero. Não impede o boot.
+- **Falta:** boot no console (ação do dono). Teste automatizado do formato já existe (`ae9cf2f`/`a108ebc`); o segundo critério fica para
+  quem fechar o doc conferir.
