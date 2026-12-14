@@ -1,0 +1,293 @@
+[
+  {
+    "id": "01_intro",
+    "out_start": 0.0,
+    "out_end": 13.933,
+    "mid_point": 6.736,
+    "speed": 1.0,
+    "speech_start": 0.452,
+    "speech_end": 13.019,
+    "tail_margin": 0.914,
+    "subs": [
+      "Agora ficou muito mais fácil jogar os clássicos no Xbox One e Series.",
+      "Sem modo desenvolvedor e sem instalar nada — direto pelo navegador."
+    ]
+  },
+  {
+    "id": "02_xbox_guide",
+    "out_start": 13.933,
+    "out_end": 22.133,
+    "mid_point": 17.846,
+    "speed": 0.976,
+    "speech_start": 14.285,
+    "speech_end": 21.407,
+    "tail_margin": 0.726,
+    "subs": [
+      "Aperte o botão central do Xbox para abrir o menu lateral",
+      "e selecione \"Meus jogos e apps\" (My games & apps)."
+    ]
+  },
+  {
+    "id": "03_xbox_see_all",
+    "out_start": 22.133,
+    "out_end": 27.233,
+    "mid_point": 24.53,
+    "speed": 0.929,
+    "speech_start": 22.485,
+    "speech_end": 26.574,
+    "tail_margin": 0.659,
+    "subs": [
+      "Em seguida, aperte o botão A em \"Ver tudo\" (See all)."
+    ]
+  },
+  {
+    "id": "04_xbox_apps_edge",
+    "out_start": 27.233,
+    "out_end": 38.033,
+    "mid_point": 32.17,
+    "speed": 1.0,
+    "speech_start": 27.585,
+    "speech_end": 36.754,
+    "tail_margin": 1.279,
+    "subs": [
+      "Na coluna da esquerda vá até \"Apps\" e abra o Microsoft Edge",
+      "(o ícone azul e verde com formato de onda)."
+    ]
+  },
+  {
+    "id": "05_edge_launch",
+    "out_start": 38.033,
+    "out_end": 43.5,
+    "mid_point": 40.618,
+    "speed": 0.935,
+    "speech_start": 38.385,
+    "speech_end": 42.851,
+    "tail_margin": 0.649,
+    "subs": [
+      "O navegador Microsoft Edge já abre direto na tela da TV."
+    ]
+  },
+  {
+    "id": "06_type_url",
+    "out_start": 43.5,
+    "out_end": 51.733,
+    "mid_point": 47.524,
+    "speed": 0.952,
+    "speech_start": 43.852,
+    "speech_end": 51.196,
+    "tail_margin": 0.537,
+    "subs": [
+      "Clique na barra de endereços no topo e digite:",
+      "https://play.digitalstoregames.com/"
+    ]
+  },
+  {
+    "id": "07_save_favorite",
+    "out_start": 51.733,
+    "out_end": 60.799,
+    "mid_point": 56.115,
+    "speed": 0.964,
+    "speech_start": 52.085,
+    "speech_end": 60.145,
+    "tail_margin": 0.654,
+    "subs": [
+      "Dica: clique na estrela (★) para salvar nos Favoritos",
+      "e abrir com apenas 1 clique nas próximas vezes."
+    ]
+  },
+  {
+    "id": "08_game_controls",
+    "out_start": 60.799,
+    "out_end": 70.766,
+    "mid_point": 65.63,
+    "speed": 0.989,
+    "speech_start": 61.151,
+    "speech_end": 70.109,
+    "tail_margin": 0.657,
+    "subs": [
+      "Se aparecer setinha de mouse, aperte Menu (☰) no controle",
+      "e escolha \"Usar controles do jogo\" (Use game controls)."
+    ]
+  },
+  {
+    "id": "09_login_email",
+    "out_start": 70.766,
+    "out_end": 81.866,
+    "mid_point": 76.171,
+    "speed": 0.942,
+    "speech_start": 71.118,
+    "speech_end": 81.224,
+    "tail_margin": 0.642,
+    "subs": [
+      "Na primeira visita, entre com sua conta da Área de Membros",
+      "usando e-mail e senha (só precisa entrar uma vez)."
+    ]
+  },
+  {
+    "id": "10_login_qr",
+    "out_start": 81.866,
+    "out_end": 91.433,
+    "mid_point": 86.509,
+    "speed": 0.99,
+    "speech_start": 82.218,
+    "speech_end": 90.799,
+    "tail_margin": 0.634,
+    "subs": [
+      "Ou clique em \"Entrar com o celular (QR code)\" para liberar",
+      "apontando a câmera do celular, sem digitar no controle."
+    ]
+  },
+  {
+    "id": "11_choose_console",
+    "out_start": 91.433,
+    "out_end": 105.666,
+    "mid_point": 98.4,
+    "speed": 0.961,
+    "speech_start": 91.785,
+    "speech_end": 105.016,
+    "tail_margin": 0.65,
+    "subs": [
+      "Na tela inicial, escolha o console desejado com o direcional",
+      "(por exemplo, Super Nintendo) e aperte A para abrir."
+    ]
+  },
+  {
+    "id": "12_search_game",
+    "out_start": 105.666,
+    "out_end": 116.166,
+    "mid_point": 110.113,
+    "speed": 1.0,
+    "speech_start": 106.018,
+    "speech_end": 114.208,
+    "tail_margin": 1.958,
+    "subs": [
+      "Navegue pelas capas ou clique na lupa (Buscar) no topo",
+      "para encontrar qualquer jogo pelo nome."
+    ]
+  },
+  {
+    "id": "13_select_game",
+    "out_start": 116.166,
+    "out_end": 123.466,
+    "mid_point": 119.624,
+    "speed": 0.89,
+    "speech_start": 116.518,
+    "speech_end": 122.729,
+    "tail_margin": 0.737,
+    "subs": [
+      "Clique na capa do jogo escolhido (ex.: Super Mario Kart)",
+      "para carregar e abrir na hora."
+    ]
+  },
+  {
+    "id": "14_play_game",
+    "out_start": 123.466,
+    "out_end": 130.833,
+    "mid_point": 126.976,
+    "speed": 0.952,
+    "speech_start": 123.818,
+    "speech_end": 130.133,
+    "tail_margin": 0.7,
+    "subs": [
+      "Em poucos segundos o jogo inicia pronto para jogar com o controle."
+    ]
+  },
+  {
+    "id": "15_xbox_pause_guide",
+    "out_start": 130.833,
+    "out_end": 144.966,
+    "mid_point": 137.653,
+    "speed": 1.0,
+    "speech_start": 131.285,
+    "speech_end": 144.022,
+    "tail_margin": 0.944,
+    "subs": [
+      "No Xbox, segure LT + aperte o analógico esquerdo para pausar.",
+      "(Dica: RT + analógico direito = Start · RT + esquerdo = Select)"
+    ]
+  },
+  {
+    "id": "16_save_game",
+    "out_start": 144.966,
+    "out_end": 156.933,
+    "mid_point": 150.808,
+    "speed": 0.932,
+    "speech_start": 145.318,
+    "speech_end": 156.297,
+    "tail_margin": 0.636,
+    "subs": [
+      "No menu de pausa, clique em \"Save States\" e depois em \"Salvar\"",
+      "para guardar sua partida exatamente neste ponto."
+    ]
+  },
+  {
+    "id": "17_play_more",
+    "out_start": 156.933,
+    "out_end": 164.799,
+    "mid_point": 160.709,
+    "speed": 0.84,
+    "speech_start": 157.285,
+    "speech_end": 164.134,
+    "tail_margin": 0.666,
+    "subs": [
+      "Mesmo avançando ou saindo da pista depois, seu ponto salvo",
+      "continua guardado no navegador."
+    ]
+  },
+  {
+    "id": "18_load_game",
+    "out_start": 164.799,
+    "out_end": 176.966,
+    "mid_point": 170.732,
+    "speed": 0.994,
+    "speech_start": 165.151,
+    "speech_end": 176.312,
+    "tail_margin": 0.654,
+    "subs": [
+      "Para restaurar, abra \"Save States\" novamente e clique em",
+      "\"Carregar\" — você volta na hora para o ponto salvo."
+    ]
+  },
+  {
+    "id": "19_return_catalog",
+    "out_start": 176.966,
+    "out_end": 182.933,
+    "mid_point": 179.773,
+    "speed": 0.908,
+    "speech_start": 177.318,
+    "speech_end": 182.227,
+    "tail_margin": 0.706,
+    "subs": [
+      "Para trocar de jogo, abra o menu de pausa",
+      "e clique em \"Voltar ao catálogo\"."
+    ]
+  },
+  {
+    "id": "20_recents_tab",
+    "out_start": 182.933,
+    "out_end": 197.233,
+    "mid_point": 188.364,
+    "speed": 1.0,
+    "speech_start": 183.285,
+    "speech_end": 193.443,
+    "tail_margin": 3.79,
+    "subs": [
+      "Na barra inferior, clique em \"Recentes\" para acessar",
+      "seus últimos jogos com apenas 1 clique."
+    ]
+  },
+  {
+    "id": "21_outro",
+    "out_start": 197.233,
+    "out_end": 209.866,
+    "mid_point": 203.2,
+    "speed": 1.0,
+    "speech_start": 197.685,
+    "speech_end": 208.716,
+    "tail_margin": 1.15,
+    "subs": [
+      "Pronto! Salve o site nos Favoritos do Edge no Xbox,",
+      "ative os controles do jogo e bom divertimento!"
+    ]
+  }
+]

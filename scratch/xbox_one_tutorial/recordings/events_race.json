@@ -1,0 +1,46 @@
+[
+  {
+    "event": "lakitu_countdown",
+    "t": 38.81
+  },
+  {
+    "event": "race_driving_start",
+    "t": 45.318
+  },
+  {
+    "event": "race_saved_spot",
+    "t": 50.11
+  },
+  {
+    "event": "pause_1",
+    "t": 51.615
+  },
+  {
+    "event": "slot_empty",
+    "t": 56.24
+  },
+  {
+    "event": "resumed_after_save",
+    "t": 60.804
+  },
+  {
+    "event": "off_track",
+    "t": 63.232
+  },
+  {
+    "event": "pause_2",
+    "t": 64.741
+  },
+  {
+    "event": "slot_filled",
+    "t": 67.467
+  },
+  {
+    "event": "loaded_back",
+    "t": 72.173
+  },
+  {
+    "event": "end",
+    "t": 74.402
+  }
+]

@@ -1,0 +1,43 @@
+{
+  "width": 1280,
+  "height": 720,
+  "accent": "#22c55e",
+  "iconPath": "D:/projects/webarcade/ddigitalwebrcade/public/android-icon-192x192.png",
+  "intro": {
+    "out": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/cards/card_intro.png",
+    "pill": "TUTORIAL XBOX ONE E SERIES",
+    "title": "Jogue Clássicos pelo Navegador",
+    "subtitle": "Sem Modo Desenvolvedor e sem instalar nada — direto pelo site play.digitalstoregames.com",
+    "steps": [
+      "Abrir o navegador Edge",
+      "Digitar o endereço do site",
+      "Ativar controles do jogo",
+      "Jogar, salvar e continuar"
+    ]
+  },
+  "outro": {
+    "out": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/cards/card_outro.png",
+    "pill": "RESUMO RÁPIDO",
+    "title": "Tudo pronto para jogar no Xbox!",
+    "subtitle": "Guarde estas 4 dicas simples para as próximas jogatinas",
+    "cards": [
+      {
+        "title": "1. Salve nos Favoritos",
+        "body": "No Edge do Xbox, clique na estrela ao lado do endereço para abrir o site com 1 clique."
+      },
+      {
+        "title": "2. Controles do Jogo",
+        "body": "Se aparecer uma setinha de mouse, aperte Menu (3 barrinhas) e escolha Usar controles do jogo."
+      },
+      {
+        "title": "3. Salvar e Carregar",
+        "body": "Durante o jogo, segure LT e aperte o analógico esquerdo para abrir Save States."
+      },
+      {
+        "title": "4. Aba Recentes",
+        "body": "Todos os jogos que você abriu ficam na aba Recentes embaixo da tela para voltar na hora."
+      }
+    ],
+    "note": "Na primeira visita, você também pode entrar apontando a câmera do celular para o QR code."
+  }
+}

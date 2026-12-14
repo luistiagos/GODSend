@@ -1,0 +1,291 @@
+{
+  "width": 1280,
+  "height": 720,
+  "fps": 30,
+  "bg_color": "#0b0f14",
+  "segments": [
+    {
+      "id": "01_intro",
+      "type": "image",
+      "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/cards/card_intro.png",
+      "lead_in": 0.35,
+      "pad_after": 0.9,
+      "fade_in": 0.35,
+      "fade_out": 0.25
+    },
+    {
+      "id": "02_xbox_guide",
+      "type": "video",
+      "slice": {
+        "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/annotated/clip_01_guide.mp4",
+        "start": 0.0,
+        "end": 8.0
+      },
+      "target_dur": 8.2,
+      "lead_in": 0.25,
+      "pad_after": 0.65,
+      "fade_in": 0.2,
+      "fade_out": 0.15
+    },
+    {
+      "id": "03_xbox_see_all",
+      "type": "video",
+      "slice": {
+        "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/annotated/clip_02_see_all.mp4",
+        "start": 0.0,
+        "end": 3.8,
+        "hold_end": 1.0
+      },
+      "lead_in": 0.25,
+      "pad_after": 0.65,
+      "fade_in": 0.15,
+      "fade_out": 0.15
+    },
+    {
+      "id": "04_xbox_apps_edge",
+      "type": "video",
+      "slice": {
+        "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/annotated/clip_03_edge.mp4",
+        "start": 0.0,
+        "end": 10.8
+      },
+      "target_dur": 10.8,
+      "lead_in": 0.25,
+      "pad_after": 0.65,
+      "fade_in": 0.15,
+      "fade_out": 0.15
+    },
+    {
+      "id": "05_edge_launch",
+      "type": "video",
+      "slice": {
+        "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/src_yt/ba6tBM7TQT8.mp4",
+        "start": 47.2,
+        "end": 49.6,
+        "hold_end": 2.9
+      },
+      "lead_in": 0.25,
+      "pad_after": 0.65,
+      "fade_in": 0.15,
+      "fade_out": 0.2
+    },
+    {
+      "id": "06_type_url",
+      "type": "video",
+      "slice": {
+        "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/recordings/rec_edge_typing_cfr.mp4",
+        "start": 0.0,
+        "end": 6.8,
+        "hold_end": 1.1
+      },
+      "lead_in": 0.25,
+      "pad_after": 0.55,
+      "fade_in": 0.2,
+      "fade_out": 0.0
+    },
+    {
+      "id": "07_save_favorite",
+      "type": "video",
+      "slice": {
+        "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/recordings/rec_edge_typing_cfr.mp4",
+        "start": 6.8,
+        "end": 11.2,
+        "hold_end": 4.5
+      },
+      "lead_in": 0.25,
+      "pad_after": 0.65,
+      "fade_in": 0.0,
+      "fade_out": 0.2
+    },
+    {
+      "id": "08_game_controls",
+      "type": "video",
+      "slice": {
+        "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/annotated/clip_04_game_controls.mp4",
+        "start": 0.0,
+        "end": 5.6,
+        "hold_end": 4.3
+      },
+      "lead_in": 0.25,
+      "pad_after": 0.65,
+      "fade_in": 0.2,
+      "fade_out": 0.2
+    },
+    {
+      "id": "09_login_email",
+      "type": "video",
+      "slice": {
+        "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/recordings/rec_login_demo_cfr.mp4",
+        "start": 0.5,
+        "end": 8.8,
+        "hold_start": 1.5,
+        "hold_end": 0.8
+      },
+      "lead_in": 0.25,
+      "pad_after": 0.65,
+      "fade_in": 0.2,
+      "fade_out": 0.0
+    },
+    {
+      "id": "10_login_qr",
+      "type": "video",
+      "slice": {
+        "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/recordings/rec_login_demo_cfr.mp4",
+        "start": 8.8,
+        "end": 17.0,
+        "hold_end": 1.3
+      },
+      "lead_in": 0.25,
+      "pad_after": 0.65,
+      "fade_in": 0.0,
+      "fade_out": 0.25
+    },
+    {
+      "id": "11_choose_console",
+      "type": "video",
+      "slice": {
+        "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/recordings/rec_app_gameplay_cfr.mp4",
+        "start": 9.2,
+        "end": 17.5,
+        "hold_start": 2.8,
+        "hold_end": 2.8
+      },
+      "lead_in": 0.25,
+      "pad_after": 0.65,
+      "fade_in": 0.25,
+      "fade_out": 0.0
+    },
+    {
+      "id": "12_search_game",
+      "type": "video",
+      "slice": {
+        "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/recordings/rec_app_gameplay_cfr.mp4",
+        "start": 17.5,
+        "end": 28.0
+      },
+      "target_dur": 10.5,
+      "lead_in": 0.25,
+      "pad_after": 0.65,
+      "fade_in": 0.0,
+      "fade_out": 0.0
+    },
+    {
+      "id": "13_select_game",
+      "type": "video",
+      "slice": {
+        "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/recordings/rec_app_gameplay_cfr.mp4",
+        "start": 28.0,
+        "end": 34.5
+      },
+      "target_dur": 7.3,
+      "lead_in": 0.25,
+      "pad_after": 0.65,
+      "fade_in": 0.0,
+      "fade_out": 0.2
+    },
+    {
+      "id": "14_play_game",
+      "type": "video",
+      "slice": {
+        "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/recordings/rec_mario_race_cfr.mp4",
+        "start": 44.0,
+        "end": 51.0
+      },
+      "target_dur": 7.35,
+      "lead_in": 0.25,
+      "pad_after": 0.65,
+      "fade_in": 0.2,
+      "fade_out": 0.2
+    },
+    {
+      "id": "15_xbox_pause_guide",
+      "type": "image",
+      "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/cards/card_xbox_controls_guide.png",
+      "lead_in": 0.35,
+      "pad_after": 0.95,
+      "fade_in": 0.25,
+      "fade_out": 0.25
+    },
+    {
+      "id": "16_save_game",
+      "type": "video",
+      "slice": {
+        "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/recordings/rec_mario_race_cfr.mp4",
+        "start": 51.0,
+        "end": 59.0,
+        "hold_start": 1.6,
+        "hold_end": 1.8
+      },
+      "lead_in": 0.25,
+      "pad_after": 0.65,
+      "fade_in": 0.2,
+      "fade_out": 0.0
+    },
+    {
+      "id": "17_play_more",
+      "type": "video",
+      "slice": {
+        "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/recordings/rec_mario_race_cfr.mp4",
+        "start": 59.0,
+        "end": 64.0,
+        "hold_end": 1.9
+      },
+      "lead_in": 0.25,
+      "pad_after": 0.65,
+      "fade_in": 0.0,
+      "fade_out": 0.0
+    },
+    {
+      "id": "18_load_game",
+      "type": "video",
+      "slice": {
+        "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/recordings/rec_mario_race_cfr.mp4",
+        "start": 64.0,
+        "end": 74.4,
+        "hold_start": 0.8,
+        "hold_end": 0.9
+      },
+      "lead_in": 0.25,
+      "pad_after": 0.65,
+      "fade_in": 0.0,
+      "fade_out": 0.2
+    },
+    {
+      "id": "19_return_catalog",
+      "type": "video",
+      "slice": {
+        "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/recordings/rec_app_gameplay_cfr.mp4",
+        "start": 90.8,
+        "end": 96.2
+      },
+      "target_dur": 5.95,
+      "lead_in": 0.25,
+      "pad_after": 0.65,
+      "fade_in": 0.2,
+      "fade_out": 0.0
+    },
+    {
+      "id": "20_recents_tab",
+      "type": "video",
+      "slice": {
+        "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/recordings/rec_app_gameplay_cfr.mp4",
+        "start": 96.2,
+        "end": 110.5
+      },
+      "target_dur": 14.3,
+      "lead_in": 0.25,
+      "pad_after": 0.7,
+      "fade_in": 0.0,
+      "fade_out": 0.25
+    },
+    {
+      "id": "21_outro",
+      "type": "image",
+      "src": "c:/projects/Downloader-XBOX360-XEX-HDD-Games/scratch/xbox_one_tutorial/cards/card_outro.png",
+      "lead_in": 0.35,
+      "pad_after": 1.15,
+      "fade_in": 0.3,
+      "fade_out": 0.5
+    }
+  ]
+}

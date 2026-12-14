@@ -1,0 +1,167 @@
+[
+  {
+    "id": "01_intro",
+    "text": "Agora ficou muito mais fácil jogar os clássicos no Xbox One e Xbox Series. Sem modo desenvolvedor e sem instalar nenhum aplicativo, você joga direto pelo navegador do videogame.",
+    "subs": [
+      "Agora ficou muito mais fácil jogar os clássicos no Xbox One e Series.",
+      "Sem modo desenvolvedor e sem instalar nada — direto pelo navegador."
+    ]
+  },
+  {
+    "id": "02_xbox_guide",
+    "text": "No controle do seu Xbox, aperte o botão luminoso do centro para abrir o menu lateral e entre em Meus jogos e apps.",
+    "subs": [
+      "Aperte o botão central do Xbox para abrir o menu lateral",
+      "e selecione \"Meus jogos e apps\" (My games & apps)."
+    ]
+  },
+  {
+    "id": "03_xbox_see_all",
+    "text": "Em seguida, aperte o botão A em Ver tudo, logo no topo da lista.",
+    "subs": [
+      "Em seguida, aperte o botão A em \"Ver tudo\" (See all)."
+    ]
+  },
+  {
+    "id": "04_xbox_apps_edge",
+    "text": "Na coluna da esquerda, desça até Apps. Depois, procure o ícone azul e verde do Microsoft Édji e aperte A para abrir o navegador.",
+    "subs": [
+      "Na coluna da esquerda vá até \"Apps\" e abra o Microsoft Edge",
+      "(o ícone azul e verde com formato de onda)."
+    ]
+  },
+  {
+    "id": "05_edge_launch",
+    "text": "Pronto, o navegador do Xbox já está abrindo na tela da sua TV.",
+    "subs": [
+      "O navegador Microsoft Edge já abre direto na tela da TV."
+    ]
+  },
+  {
+    "id": "06_type_url",
+    "text": "Leve a bolinha do controle até a barra de endereços lá em cima, aperte A e digite play ponto digital store games ponto com.",
+    "subs": [
+      "Clique na barra de endereços no topo e digite:",
+      "https://play.digitalstoregames.com/"
+    ]
+  },
+  {
+    "id": "07_save_favorite",
+    "text": "Dica importante, depois que a página abrir, clique na estrela lá em cima para salvar nos favoritos e entrar com um clique da próxima vez.",
+    "subs": [
+      "Dica: clique na estrela (★) para salvar nos Favoritos",
+      "e abrir com apenas 1 clique nas próximas vezes."
+    ]
+  },
+  {
+    "id": "08_game_controls",
+    "text": "Se o analógico estiver mexendo uma setinha de mouse em vez de pular pelos botões, aperte o botão Menu das três barrinhas e escolha Usar controles do jogo.",
+    "subs": [
+      "Se aparecer setinha de mouse, aperte Menu (☰) no controle",
+      "e escolha \"Usar controles do jogo\" (Use game controls)."
+    ]
+  },
+  {
+    "id": "09_login_email",
+    "text": "Na primeira visita, o sistema pede sua conta da área de membros. Você pode digitar seu e-mail e senha normalmente, só precisa fazer isso uma única vez.",
+    "subs": [
+      "Na primeira visita, entre com sua conta da Área de Membros",
+      "usando e-mail e senha (só precisa entrar uma vez)."
+    ]
+  },
+  {
+    "id": "10_login_qr",
+    "text": "Ou, para não precisar digitar no controle do Xbox, clique em Entrar com o celular e aponte a câmera do telefone para o código na tela.",
+    "subs": [
+      "Ou clique em \"Entrar com o celular (QR code)\" para liberar",
+      "apontando a câmera do celular, sem digitar no controle."
+    ]
+  },
+  {
+    "id": "11_choose_console",
+    "text": "Agora simulando aqui a tela do Xbox, veja como é simples. Na tela inicial aparecem todos os consoles clássicos, basta escolher o videogame que você quer com o direcional, como o Super Nintendo.",
+    "subs": [
+      "Na tela inicial, escolha o console desejado com o direcional",
+      "(por exemplo, Super Nintendo) e aperte A para abrir."
+    ]
+  },
+  {
+    "id": "12_search_game",
+    "text": "Dentro do console você vê as capas dos jogos e também pode clicar na lupa de buscar lá no topo para achar qualquer título rapidamente pelo nome.",
+    "subs": [
+      "Navegue pelas capas ou clique na lupa (Buscar) no topo",
+      "para encontrar qualquer jogo pelo nome."
+    ]
+  },
+  {
+    "id": "13_select_game",
+    "text": "Quando encontrar o jogo que deseja, como o Super Mario Kart, clique na capa dele para começar na hora.",
+    "subs": [
+      "Clique na capa do jogo escolhido (ex.: Super Mario Kart)",
+      "para carregar e abrir na hora."
+    ]
+  },
+  {
+    "id": "14_play_game",
+    "text": "Em poucos segundos o jogo abre em tela cheia e você já pode jogar normalmente com o controle do Xbox.",
+    "subs": [
+      "Em poucos segundos o jogo inicia pronto para jogar com o controle."
+    ]
+  },
+  {
+    "id": "15_xbox_pause_guide",
+    "text": "Para salvar seu progresso ou trocar de jogo pelo Xbox, segure o gatilho esquerdo L T e aperte o analógico esquerdo para dentro. E lembre que R T mais os analógicos funcionam como Start e Select.",
+    "subs": [
+      "No Xbox, segure LT + aperte o analógico esquerdo para pausar.",
+      "(Dica: RT + analógico direito = Start · RT + esquerdo = Select)"
+    ]
+  },
+  {
+    "id": "16_save_game",
+    "text": "No menu de pausa, escolha Save States, selecione um espaço livre e clique em Salvar. O sistema guarda a fase exatamente de onde você parou e volta direto para o jogo.",
+    "subs": [
+      "No menu de pausa, clique em \"Save States\" e depois em \"Salvar\"",
+      "para guardar sua partida exatamente neste ponto."
+    ]
+  },
+  {
+    "id": "17_play_more",
+    "text": "Mesmo que você avance ou saia da pista depois disso, aquele ponto salvo continua guardado com segurança no navegador.",
+    "subs": [
+      "Mesmo avançando ou saindo da pista depois, seu ponto salvo",
+      "continua guardado no navegador."
+    ]
+  },
+  {
+    "id": "18_load_game",
+    "text": "Para voltar para aquele momento, abra de novo Save States, veja a miniatura da tela que você salvou e clique em Carregar. Na mesma hora o jogo retorna exatamente para onde estava.",
+    "subs": [
+      "Para restaurar, abra \"Save States\" novamente e clique em",
+      "\"Carregar\" — você volta na hora para o ponto salvo."
+    ]
+  },
+  {
+    "id": "19_return_catalog",
+    "text": "Quando quiser escolher outro título, abra o menu de pausa e clique em Voltar ao catálogo.",
+    "subs": [
+      "Para trocar de jogo, abra o menu de pausa",
+      "e clique em \"Voltar ao catálogo\"."
+    ]
+  },
+  {
+    "id": "20_recents_tab",
+    "text": "E para encerrar, basta limpar a busca e olhar na barra lá embaixo a aba Recentes. Tudo o que você já jogou fica listado ali para abrir com um clique sempre que voltar.",
+    "subs": [
+      "Na barra inferior, clique em \"Recentes\" para acessar",
+      "seus últimos jogos com apenas 1 clique."
+    ]
+  },
+  {
+    "id": "21_outro",
+    "text": "É só isso. Salve o site nos favoritos do navegador do Xbox, use o menu de controles do jogo quando precisar e aproveite todos os clássicos direto na sua TV.",
+    "subs": [
+      "Pronto! Salve o site nos Favoritos do Edge no Xbox,",
+      "ative os controles do jogo e bom divertimento!"
+    ]
+  }
+]

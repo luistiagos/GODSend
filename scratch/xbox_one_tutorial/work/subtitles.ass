@@ -1,0 +1,52 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1280
+PlayResY: 720
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Segoe UI,25,&H00FFFFFF,&H0000FFFF,&H990A0D12,&H990A0D12,1,0,0,0,100,100,0,0,3,8,0,2,56,56,22,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.42,0:00:06.49,Default,,0,0,0,,Agora ficou muito mais fácil jogar os clássicos no Xbox One e Series.
+Dialogue: 0,0:00:06.49,0:00:13.16,Default,,0,0,0,,Sem modo desenvolvedor e sem instalar nada — direto pelo navegador.
+Dialogue: 0,0:00:14.26,0:00:19.73,Default,,0,0,0,,Aperte o botão central do Xbox para abrir o menu lateral
+Dialogue: 0,0:00:19.73,0:00:21.55,Default,,0,0,0,,e selecione "Meus jogos e apps" (My games & apps).
+Dialogue: 0,0:00:22.46,0:00:26.71,Default,,0,0,0,,Em seguida, aperte o botão A em "Ver tudo" (See all).
+Dialogue: 0,0:00:27.56,0:00:32.46,Default,,0,0,0,,Na coluna da esquerda vá até "Apps" e abra o Microsoft Edge
+Dialogue: 0,0:00:32.46,0:00:36.89,Default,,0,0,0,,(o ícone azul e verde com formato de onda).
+Dialogue: 0,0:00:38.36,0:00:42.99,Default,,0,0,0,,O navegador Microsoft Edge já abre direto na tela da TV.
+Dialogue: 0,0:00:43.82,0:00:48.08,Default,,0,0,0,,Clique na barra de endereços no topo e digite:
+Dialogue: 0,0:00:48.08,0:00:51.34,Default,,0,0,0,,https://play.digitalstoregames.com/
+Dialogue: 0,0:00:52.06,0:00:58.08,Default,,0,0,0,,Dica: clique na estrela (★) para salvar nos Favoritos
+Dialogue: 0,0:00:58.08,0:01:00.29,Default,,0,0,0,,e abrir com apenas 1 clique nas próximas vezes.
+Dialogue: 0,0:01:01.12,0:01:08.12,Default,,0,0,0,,Se aparecer setinha de mouse, aperte Menu (☰) no controle
+Dialogue: 0,0:01:08.12,0:01:10.25,Default,,0,0,0,,e escolha "Usar controles do jogo" (Use game controls).
+Dialogue: 0,0:01:11.09,0:01:16.96,Default,,0,0,0,,Na primeira visita, entre com sua conta da Área de Membros
+Dialogue: 0,0:01:16.96,0:01:21.36,Default,,0,0,0,,usando e-mail e senha (só precisa entrar uma vez).
+Dialogue: 0,0:01:22.19,0:01:27.24,Default,,0,0,0,,Ou clique em "Entrar com o celular (QR code)" para liberar
+Dialogue: 0,0:01:27.24,0:01:30.94,Default,,0,0,0,,apontando a câmera do celular, sem digitar no controle.
+Dialogue: 0,0:01:31.75,0:01:39.63,Default,,0,0,0,,Na tela inicial, escolha o console desejado com o direcional
+Dialogue: 0,0:01:39.63,0:01:45.16,Default,,0,0,0,,(por exemplo, Super Nintendo) e aperte A para abrir.
+Dialogue: 0,0:01:45.99,0:01:51.49,Default,,0,0,0,,Navegue pelas capas ou clique na lupa (Buscar) no topo
+Dialogue: 0,0:01:51.49,0:01:54.35,Default,,0,0,0,,para encontrar qualquer jogo pelo nome.
+Dialogue: 0,0:01:56.49,0:02:01.47,Default,,0,0,0,,Clique na capa do jogo escolhido (ex.: Super Mario Kart)
+Dialogue: 0,0:02:01.47,0:02:02.87,Default,,0,0,0,,para carregar e abrir na hora.
+Dialogue: 0,0:02:03.79,0:02:10.27,Default,,0,0,0,,Em poucos segundos o jogo inicia pronto para jogar com o controle.
+Dialogue: 0,0:02:11.25,0:02:17.12,Default,,0,0,0,,No Xbox, segure LT + aperte o analógico esquerdo para pausar.
+Dialogue: 0,0:02:17.12,0:02:24.16,Default,,0,0,0,,(Dica: RT + analógico direito = Start · RT + esquerdo = Select)
+Dialogue: 0,0:02:25.29,0:02:35.67,Default,,0,0,0,,No menu de pausa, clique em "Save States" e depois em "Salvar"
+Dialogue: 0,0:02:35.67,0:02:36.44,Default,,0,0,0,,para guardar sua partida exatamente neste ponto.
+Dialogue: 0,0:02:37.25,0:02:41.56,Default,,0,0,0,,Mesmo avançando ou saindo da pista depois, seu ponto salvo
+Dialogue: 0,0:02:41.56,0:02:44.27,Default,,0,0,0,,continua guardado no navegador.
+Dialogue: 0,0:02:45.12,0:02:51.59,Default,,0,0,0,,Para restaurar, abra "Save States" novamente e clique em
+Dialogue: 0,0:02:51.59,0:02:56.45,Default,,0,0,0,,"Carregar" — você volta na hora para o ponto salvo.
+Dialogue: 0,0:02:57.29,0:03:00.59,Default,,0,0,0,,Para trocar de jogo, abra o menu de pausa
+Dialogue: 0,0:03:00.59,0:03:02.37,Default,,0,0,0,,e clique em "Voltar ao catálogo".
+Dialogue: 0,0:03:03.25,0:03:09.54,Default,,0,0,0,,Na barra inferior, clique em "Recentes" para acessar
+Dialogue: 0,0:03:09.54,0:03:13.58,Default,,0,0,0,,seus últimos jogos com apenas 1 clique.
+Dialogue: 0,0:03:17.65,0:03:23.96,Default,,0,0,0,,Pronto! Salve o site nos Favoritos do Edge no Xbox,
+Dialogue: 0,0:03:23.96,0:03:28.86,Default,,0,0,0,,ative os controles do jogo e bom divertimento!

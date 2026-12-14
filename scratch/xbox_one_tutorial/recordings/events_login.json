@@ -1,0 +1,14 @@
+[
+  {
+    "event": "login_screen_ready",
+    "t": 1.525
+  },
+  {
+    "event": "click_qr_login",
+    "t": 10.371
+  },
+  {
+    "event": "qr_screen_done",
+    "t": 17.894
+  }
+]

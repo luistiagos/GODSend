@@ -1,0 +1,2938 @@
+[
+  {
+    "id": "01_intro",
+    "text": "Agora ficou muito mais fácil jogar os clássicos no Xbox One e Xbox Series. Sem modo desenvolvedor e sem instalar nenhum aplicativo, você joga direto pelo navegador do videogame.",
+    "subs": [
+      "Agora ficou muito mais fácil jogar os clássicos no Xbox One e Series.",
+      "Sem modo desenvolvedor e sem instalar nada — direto pelo navegador."
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\01_intro.mp3",
+    "duration": 13.584,
+    "speech_start": 0.102,
+    "speech_end": 12.669,
+    "words": [
+      {
+        "text": "Agora",
+        "start": 0.102,
+        "end": 0.558
+      },
+      {
+        "text": "ficou",
+        "start": 0.571,
+        "end": 0.857
+      },
+      {
+        "text": "muito",
+        "start": 0.87,
+        "end": 1.3
+      },
+      {
+        "text": "mais",
+        "start": 1.313,
+        "end": 1.521
+      },
+      {
+        "text": "fácil",
+        "start": 1.534,
+        "end": 1.899
+      },
+      {
+        "text": "jogar",
+        "start": 1.912,
+        "end": 2.212
+      },
+      {
+        "text": "os",
+        "start": 2.224,
+        "end": 2.342
+      },
+      {
+        "text": "clássicos",
+        "start": 2.355,
+        "end": 2.915
+      },
+      {
+        "text": "no",
+        "start": 2.928,
+        "end": 3.032
+      },
+      {
+        "text": "Xbox",
+        "start": 3.045,
+        "end": 3.735
+      },
+      {
+        "text": "One",
+        "start": 3.748,
+        "end": 3.904
+      },
+      {
+        "text": "e",
+        "start": 3.917,
+        "end": 3.969
+      },
+      {
+        "text": "Xbox",
+        "start": 3.982,
+        "end": 4.698
+      },
+      {
+        "text": "Series",
+        "start": 4.711,
+        "end": 5.258
+      },
+      {
+        "text": "Sem",
+        "start": 6.159,
+        "end": 6.471
+      },
+      {
+        "text": "modo",
+        "start": 6.484,
+        "end": 6.836
+      },
+      {
+        "text": "desenvolvedor",
+        "start": 6.849,
+        "end": 7.604
+      },
+      {
+        "text": "e",
+        "start": 7.617,
+        "end": 7.682
+      },
+      {
+        "text": "sem",
+        "start": 7.695,
+        "end": 7.917
+      },
+      {
+        "text": "instalar",
+        "start": 7.93,
+        "end": 8.372
+      },
+      {
+        "text": "nenhum",
+        "start": 8.385,
+        "end": 8.802
+      },
+      {
+        "text": "aplicativo",
+        "start": 8.815,
+        "end": 9.557
+      },
+      {
+        "text": "você",
+        "start": 9.935,
+        "end": 10.208
+      },
+      {
+        "text": "joga",
+        "start": 10.221,
+        "end": 10.534
+      },
+      {
+        "text": "direto",
+        "start": 10.547,
+        "end": 10.951
+      },
+      {
+        "text": "pelo",
+        "start": 10.964,
+        "end": 11.172
+      },
+      {
+        "text": "navegador",
+        "start": 11.185,
+        "end": 11.81
+      },
+      {
+        "text": "do",
+        "start": 11.823,
+        "end": 11.953
+      },
+      {
+        "text": "videogame",
+        "start": 11.966,
+        "end": 12.669
+      }
+    ]
+  },
+  {
+    "id": "02_xbox_guide",
+    "text": "No controle do seu Xbox, aperte o botão luminoso do centro para abrir o menu lateral e entre em Meus jogos e apps.",
+    "subs": [
+      "Aperte o botão central do Xbox para abrir o menu lateral",
+      "e selecione \"Meus jogos e apps\" (My games & apps)."
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\02_xbox_guide.mp3",
+    "duration": 8.136,
+    "speech_start": 0.102,
+    "speech_end": 7.224,
+    "words": [
+      {
+        "text": "No",
+        "start": 0.102,
+        "end": 0.297
+      },
+      {
+        "text": "controle",
+        "start": 0.31,
+        "end": 0.805
+      },
+      {
+        "text": "do",
+        "start": 0.818,
+        "end": 0.909
+      },
+      {
+        "text": "seu",
+        "start": 0.922,
+        "end": 1.17
+      },
+      {
+        "text": "Xbox",
+        "start": 1.183,
+        "end": 1.951
+      },
+      {
+        "text": "aperte",
+        "start": 2.172,
+        "end": 2.641
+      },
+      {
+        "text": "o",
+        "start": 2.654,
+        "end": 2.68
+      },
+      {
+        "text": "botão",
+        "start": 2.693,
+        "end": 3.032
+      },
+      {
+        "text": "luminoso",
+        "start": 3.045,
+        "end": 3.566
+      },
+      {
+        "text": "do",
+        "start": 3.579,
+        "end": 3.67
+      },
+      {
+        "text": "centro",
+        "start": 3.683,
+        "end": 4.139
+      },
+      {
+        "text": "para",
+        "start": 4.152,
+        "end": 4.321
+      },
+      {
+        "text": "abrir",
+        "start": 4.334,
+        "end": 4.607
+      },
+      {
+        "text": "o",
+        "start": 4.62,
+        "end": 4.659
+      },
+      {
+        "text": "menu",
+        "start": 4.672,
+        "end": 4.933
+      },
+      {
+        "text": "lateral",
+        "start": 4.946,
+        "end": 5.558
+      },
+      {
+        "text": "e",
+        "start": 5.571,
+        "end": 5.61
+      },
+      {
+        "text": "entre",
+        "start": 5.623,
+        "end": 5.87
+      },
+      {
+        "text": "em",
+        "start": 5.883,
+        "end": 5.948
+      },
+      {
+        "text": "Meus",
+        "start": 5.961,
+        "end": 6.196
+      },
+      {
+        "text": "jogos",
+        "start": 6.209,
+        "end": 6.573
+      },
+      {
+        "text": "e",
+        "start": 6.586,
+        "end": 6.743
+      },
+      {
+        "text": "apps",
+        "start": 6.756,
+        "end": 7.224
+      }
+    ]
+  },
+  {
+    "id": "03_xbox_see_all",
+    "text": "Em seguida, aperte o botão A em Ver tudo, logo no topo da lista.",
+    "subs": [
+      "Em seguida, aperte o botão A em \"Ver tudo\" (See all)."
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\03_xbox_see_all.mp3",
+    "duration": 5.088,
+    "speech_start": 0.102,
+    "speech_end": 4.191,
+    "words": [
+      {
+        "text": "Em",
+        "start": 0.102,
+        "end": 0.245
+      },
+      {
+        "text": "seguida",
+        "start": 0.258,
+        "end": 0.753
+      },
+      {
+        "text": "aperte",
+        "start": 0.975,
+        "end": 1.404
+      },
+      {
+        "text": "o",
+        "start": 1.417,
+        "end": 1.443
+      },
+      {
+        "text": "botão",
+        "start": 1.456,
+        "end": 1.86
+      },
+      {
+        "text": "A",
+        "start": 1.873,
+        "end": 1.912
+      },
+      {
+        "text": "em",
+        "start": 1.925,
+        "end": 2.016
+      },
+      {
+        "text": "Ver",
+        "start": 2.029,
+        "end": 2.251
+      },
+      {
+        "text": "tudo",
+        "start": 2.264,
+        "end": 2.602
+      },
+      {
+        "text": "logo",
+        "start": 2.876,
+        "end": 3.188
+      },
+      {
+        "text": "no",
+        "start": 3.201,
+        "end": 3.318
+      },
+      {
+        "text": "topo",
+        "start": 3.331,
+        "end": 3.644
+      },
+      {
+        "text": "da",
+        "start": 3.657,
+        "end": 3.748
+      },
+      {
+        "text": "lista",
+        "start": 3.761,
+        "end": 4.191
+      }
+    ]
+  },
+  {
+    "id": "04_xbox_apps_edge",
+    "text": "Na coluna da esquerda, desça até Apps. Depois, procure o ícone azul e verde do Microsoft Édji e aperte A para abrir o navegador.",
+    "subs": [
+      "Na coluna da esquerda vá até \"Apps\" e abra o Microsoft Edge",
+      "(o ícone azul e verde com formato de onda)."
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\04_xbox_apps_edge.mp3",
+    "duration": 10.176,
+    "speech_start": 0.102,
+    "speech_end": 9.271,
+    "words": [
+      {
+        "text": "Na",
+        "start": 0.102,
+        "end": 0.297
+      },
+      {
+        "text": "coluna",
+        "start": 0.31,
+        "end": 0.753
+      },
+      {
+        "text": "da",
+        "start": 0.766,
+        "end": 0.844
+      },
+      {
+        "text": "esquerda",
+        "start": 0.857,
+        "end": 1.365
+      },
+      {
+        "text": "desça",
+        "start": 1.626,
+        "end": 2.003
+      },
+      {
+        "text": "até",
+        "start": 2.016,
+        "end": 2.238
+      },
+      {
+        "text": "Apps",
+        "start": 2.251,
+        "end": 2.732
+      },
+      {
+        "text": "Depois",
+        "start": 3.633,
+        "end": 4.258
+      },
+      {
+        "text": "procure",
+        "start": 4.531,
+        "end": 4.987
+      },
+      {
+        "text": "o",
+        "start": 5.0,
+        "end": 5.104
+      },
+      {
+        "text": "ícone",
+        "start": 5.117,
+        "end": 5.469
+      },
+      {
+        "text": "azul",
+        "start": 5.482,
+        "end": 5.833
+      },
+      {
+        "text": "e",
+        "start": 5.846,
+        "end": 5.898
+      },
+      {
+        "text": "verde",
+        "start": 5.911,
+        "end": 6.289
+      },
+      {
+        "text": "do",
+        "start": 6.302,
+        "end": 6.406
+      },
+      {
+        "text": "Microsoft",
+        "start": 6.419,
+        "end": 7.227
+      },
+      {
+        "text": "Édji",
+        "start": 7.24,
+        "end": 7.513
+      },
+      {
+        "text": "e",
+        "start": 7.526,
+        "end": 7.565
+      },
+      {
+        "text": "aperte",
+        "start": 7.578,
+        "end": 8.073
+      },
+      {
+        "text": "A",
+        "start": 8.086,
+        "end": 8.112
+      },
+      {
+        "text": "para",
+        "start": 8.125,
+        "end": 8.307
+      },
+      {
+        "text": "abrir",
+        "start": 8.32,
+        "end": 8.594
+      },
+      {
+        "text": "o",
+        "start": 8.607,
+        "end": 8.646
+      },
+      {
+        "text": "navegador",
+        "start": 8.659,
+        "end": 9.271
+      }
+    ]
+  },
+  {
+    "id": "05_edge_launch",
+    "text": "Pronto, o navegador do Xbox já está abrindo na tela da sua TV.",
+    "subs": [
+      "O navegador Microsoft Edge já abre direto na tela da TV."
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\05_edge_launch.mp3",
+    "duration": 5.472,
+    "speech_start": 0.102,
+    "speech_end": 4.568,
+    "words": [
+      {
+        "text": "Pronto",
+        "start": 0.102,
+        "end": 0.558
+      },
+      {
+        "text": "o",
+        "start": 0.87,
+        "end": 0.935
+      },
+      {
+        "text": "navegador",
+        "start": 0.948,
+        "end": 1.573
+      },
+      {
+        "text": "do",
+        "start": 1.586,
+        "end": 1.743
+      },
+      {
+        "text": "Xbox",
+        "start": 1.756,
+        "end": 2.537
+      },
+      {
+        "text": "já",
+        "start": 2.55,
+        "end": 2.667
+      },
+      {
+        "text": "está",
+        "start": 2.68,
+        "end": 2.915
+      },
+      {
+        "text": "abrindo",
+        "start": 2.928,
+        "end": 3.318
+      },
+      {
+        "text": "na",
+        "start": 3.331,
+        "end": 3.474
+      },
+      {
+        "text": "tela",
+        "start": 3.487,
+        "end": 3.774
+      },
+      {
+        "text": "da",
+        "start": 3.787,
+        "end": 3.878
+      },
+      {
+        "text": "sua",
+        "start": 3.891,
+        "end": 4.165
+      },
+      {
+        "text": "TV",
+        "start": 4.178,
+        "end": 4.568
+      }
+    ]
+  },
+  {
+    "id": "06_type_url",
+    "text": "Leve a bolinha do controle até a barra de endereços lá em cima, aperte A e digite play ponto digital store games ponto com.",
+    "subs": [
+      "Clique na barra de endereços no topo e digite:",
+      "https://play.digitalstoregames.com/"
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\06_type_url.mp3",
+    "duration": 8.352,
+    "speech_start": 0.102,
+    "speech_end": 7.446,
+    "words": [
+      {
+        "text": "Leve",
+        "start": 0.102,
+        "end": 0.441
+      },
+      {
+        "text": "a",
+        "start": 0.454,
+        "end": 0.506
+      },
+      {
+        "text": "bolinha",
+        "start": 0.519,
+        "end": 0.922
+      },
+      {
+        "text": "do",
+        "start": 0.935,
+        "end": 1.04
+      },
+      {
+        "text": "controle",
+        "start": 1.053,
+        "end": 1.508
+      },
+      {
+        "text": "até",
+        "start": 1.521,
+        "end": 1.717
+      },
+      {
+        "text": "a",
+        "start": 1.73,
+        "end": 1.782
+      },
+      {
+        "text": "barra",
+        "start": 1.795,
+        "end": 2.133
+      },
+      {
+        "text": "de",
+        "start": 2.146,
+        "end": 2.238
+      },
+      {
+        "text": "endereços",
+        "start": 2.251,
+        "end": 2.797
+      },
+      {
+        "text": "lá",
+        "start": 2.81,
+        "end": 2.967
+      },
+      {
+        "text": "em",
+        "start": 2.98,
+        "end": 3.084
+      },
+      {
+        "text": "cima",
+        "start": 3.097,
+        "end": 3.514
+      },
+      {
+        "text": "aperte",
+        "start": 3.813,
+        "end": 4.334
+      },
+      {
+        "text": "A",
+        "start": 4.347,
+        "end": 4.399
+      },
+      {
+        "text": "e",
+        "start": 4.412,
+        "end": 4.451
+      },
+      {
+        "text": "digite",
+        "start": 4.464,
+        "end": 4.881
+      },
+      {
+        "text": "play",
+        "start": 4.894,
+        "end": 5.141
+      },
+      {
+        "text": "ponto",
+        "start": 5.154,
+        "end": 5.493
+      },
+      {
+        "text": "digital",
+        "start": 5.506,
+        "end": 6.001
+      },
+      {
+        "text": "store",
+        "start": 6.014,
+        "end": 6.326
+      },
+      {
+        "text": "games",
+        "start": 6.339,
+        "end": 6.756
+      },
+      {
+        "text": "ponto",
+        "start": 6.769,
+        "end": 7.12
+      },
+      {
+        "text": "com.",
+        "start": 7.133,
+        "end": 7.446
+      }
+    ]
+  },
+  {
+    "id": "07_save_favorite",
+    "text": "Dica importante, depois que a página abrir, clique na estrela lá em cima para salvar nos favoritos e entrar com um clique da próxima vez.",
+    "subs": [
+      "Dica: clique na estrela (★) para salvar nos Favoritos",
+      "e abrir com apenas 1 clique nas próximas vezes."
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\07_save_favorite.mp3",
+    "duration": 9.072,
+    "speech_start": 0.102,
+    "speech_end": 8.162,
+    "words": [
+      {
+        "text": "Dica",
+        "start": 0.102,
+        "end": 0.441
+      },
+      {
+        "text": "importante",
+        "start": 0.454,
+        "end": 1.17
+      },
+      {
+        "text": "depois",
+        "start": 1.443,
+        "end": 1.951
+      },
+      {
+        "text": "que",
+        "start": 1.964,
+        "end": 2.068
+      },
+      {
+        "text": "a",
+        "start": 2.081,
+        "end": 2.172
+      },
+      {
+        "text": "página",
+        "start": 2.185,
+        "end": 2.563
+      },
+      {
+        "text": "abrir",
+        "start": 2.576,
+        "end": 2.902
+      },
+      {
+        "text": "clique",
+        "start": 3.201,
+        "end": 3.487
+      },
+      {
+        "text": "na",
+        "start": 3.501,
+        "end": 3.566
+      },
+      {
+        "text": "estrela",
+        "start": 3.579,
+        "end": 4.008
+      },
+      {
+        "text": "lá",
+        "start": 4.021,
+        "end": 4.191
+      },
+      {
+        "text": "em",
+        "start": 4.204,
+        "end": 4.347
+      },
+      {
+        "text": "cima",
+        "start": 4.36,
+        "end": 4.751
+      },
+      {
+        "text": "para",
+        "start": 4.764,
+        "end": 4.959
+      },
+      {
+        "text": "salvar",
+        "start": 4.972,
+        "end": 5.376
+      },
+      {
+        "text": "nos",
+        "start": 5.389,
+        "end": 5.519
+      },
+      {
+        "text": "favoritos",
+        "start": 5.532,
+        "end": 6.105
+      },
+      {
+        "text": "e",
+        "start": 6.118,
+        "end": 6.209
+      },
+      {
+        "text": "entrar",
+        "start": 6.222,
+        "end": 6.521
+      },
+      {
+        "text": "com",
+        "start": 6.534,
+        "end": 6.691
+      },
+      {
+        "text": "um",
+        "start": 6.704,
+        "end": 6.782
+      },
+      {
+        "text": "clique",
+        "start": 6.795,
+        "end": 7.107
+      },
+      {
+        "text": "da",
+        "start": 7.12,
+        "end": 7.238
+      },
+      {
+        "text": "próxima",
+        "start": 7.251,
+        "end": 7.719
+      },
+      {
+        "text": "vez",
+        "start": 7.732,
+        "end": 8.162
+      }
+    ]
+  },
+  {
+    "id": "08_game_controls",
+    "text": "Se o analógico estiver mexendo uma setinha de mouse em vez de pular pelos botões, aperte o botão Menu das três barrinhas e escolha Usar controles do jogo.",
+    "subs": [
+      "Se aparecer setinha de mouse, aperte Menu (☰) no controle",
+      "e escolha \"Usar controles do jogo\" (Use game controls)."
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\08_game_controls.mp3",
+    "duration": 9.96,
+    "speech_start": 0.102,
+    "speech_end": 9.06,
+    "words": [
+      {
+        "text": "Se",
+        "start": 0.102,
+        "end": 0.323
+      },
+      {
+        "text": "o",
+        "start": 0.336,
+        "end": 0.402
+      },
+      {
+        "text": "analógico",
+        "start": 0.415,
+        "end": 1.04
+      },
+      {
+        "text": "estiver",
+        "start": 1.053,
+        "end": 1.404
+      },
+      {
+        "text": "mexendo",
+        "start": 1.417,
+        "end": 1.834
+      },
+      {
+        "text": "uma",
+        "start": 1.847,
+        "end": 1.99
+      },
+      {
+        "text": "setinha",
+        "start": 2.003,
+        "end": 2.485
+      },
+      {
+        "text": "de",
+        "start": 2.498,
+        "end": 2.602
+      },
+      {
+        "text": "mouse",
+        "start": 2.615,
+        "end": 2.954
+      },
+      {
+        "text": "em",
+        "start": 2.967,
+        "end": 3.058
+      },
+      {
+        "text": "vez",
+        "start": 3.071,
+        "end": 3.318
+      },
+      {
+        "text": "de",
+        "start": 3.331,
+        "end": 3.422
+      },
+      {
+        "text": "pular",
+        "start": 3.435,
+        "end": 3.8
+      },
+      {
+        "text": "pelos",
+        "start": 3.813,
+        "end": 4.099
+      },
+      {
+        "text": "botões",
+        "start": 4.112,
+        "end": 4.685
+      },
+      {
+        "text": "aperte",
+        "start": 4.985,
+        "end": 5.415
+      },
+      {
+        "text": "o",
+        "start": 5.428,
+        "end": 5.454
+      },
+      {
+        "text": "botão",
+        "start": 5.467,
+        "end": 5.779
+      },
+      {
+        "text": "Menu",
+        "start": 5.792,
+        "end": 6.079
+      },
+      {
+        "text": "das",
+        "start": 6.092,
+        "end": 6.313
+      },
+      {
+        "text": "três",
+        "start": 6.326,
+        "end": 6.573
+      },
+      {
+        "text": "barrinhas",
+        "start": 6.586,
+        "end": 7.081
+      },
+      {
+        "text": "e",
+        "start": 7.094,
+        "end": 7.211
+      },
+      {
+        "text": "escolha",
+        "start": 7.224,
+        "end": 7.68
+      },
+      {
+        "text": "Usar",
+        "start": 7.693,
+        "end": 7.954
+      },
+      {
+        "text": "controles",
+        "start": 7.967,
+        "end": 8.514
+      },
+      {
+        "text": "do",
+        "start": 8.527,
+        "end": 8.657
+      },
+      {
+        "text": "jogo",
+        "start": 8.67,
+        "end": 9.06
+      }
+    ]
+  },
+  {
+    "id": "09_login_email",
+    "text": "Na primeira visita, o sistema pede sua conta da área de membros. Você pode digitar seu e-mail e senha normalmente, só precisa fazer isso uma única vez.",
+    "subs": [
+      "Na primeira visita, entre com sua conta da Área de Membros",
+      "usando e-mail e senha (só precisa entrar uma vez)."
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\09_login_email.mp3",
+    "duration": 11.112,
+    "speech_start": 0.102,
+    "speech_end": 10.208,
+    "words": [
+      {
+        "text": "Na",
+        "start": 0.102,
+        "end": 0.297
+      },
+      {
+        "text": "primeira",
+        "start": 0.31,
+        "end": 0.675
+      },
+      {
+        "text": "visita",
+        "start": 0.688,
+        "end": 1.183
+      },
+      {
+        "text": "o",
+        "start": 1.469,
+        "end": 1.547
+      },
+      {
+        "text": "sistema",
+        "start": 1.56,
+        "end": 2.068
+      },
+      {
+        "text": "pede",
+        "start": 2.081,
+        "end": 2.329
+      },
+      {
+        "text": "sua",
+        "start": 2.342,
+        "end": 2.537
+      },
+      {
+        "text": "conta",
+        "start": 2.55,
+        "end": 2.915
+      },
+      {
+        "text": "da",
+        "start": 2.928,
+        "end": 3.032
+      },
+      {
+        "text": "área",
+        "start": 3.045,
+        "end": 3.318
+      },
+      {
+        "text": "de",
+        "start": 3.331,
+        "end": 3.435
+      },
+      {
+        "text": "membros",
+        "start": 3.448,
+        "end": 3.956
+      },
+      {
+        "text": "Você",
+        "start": 4.857,
+        "end": 5.182
+      },
+      {
+        "text": "pode",
+        "start": 5.195,
+        "end": 5.495
+      },
+      {
+        "text": "digitar",
+        "start": 5.508,
+        "end": 5.951
+      },
+      {
+        "text": "seu",
+        "start": 5.964,
+        "end": 6.146
+      },
+      {
+        "text": "e-mail",
+        "start": 6.159,
+        "end": 6.523
+      },
+      {
+        "text": "e",
+        "start": 6.536,
+        "end": 6.602
+      },
+      {
+        "text": "senha",
+        "start": 6.615,
+        "end": 6.927
+      },
+      {
+        "text": "normalmente",
+        "start": 6.94,
+        "end": 7.656
+      },
+      {
+        "text": "só",
+        "start": 7.956,
+        "end": 8.086
+      },
+      {
+        "text": "precisa",
+        "start": 8.099,
+        "end": 8.542
+      },
+      {
+        "text": "fazer",
+        "start": 8.555,
+        "end": 8.854
+      },
+      {
+        "text": "isso",
+        "start": 8.867,
+        "end": 9.115
+      },
+      {
+        "text": "uma",
+        "start": 9.128,
+        "end": 9.31
+      },
+      {
+        "text": "única",
+        "start": 9.323,
+        "end": 9.74
+      },
+      {
+        "text": "vez",
+        "start": 9.753,
+        "end": 10.208
+      }
+    ]
+  },
+  {
+    "id": "10_login_qr",
+    "text": "Ou, para não precisar digitar no controle do Xbox, clique em Entrar com o celular e aponte a câmera do telefone para o código na tela.",
+    "subs": [
+      "Ou clique em \"Entrar com o celular (QR code)\" para liberar",
+      "apontando a câmera do celular, sem digitar no controle."
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\10_login_qr.mp3",
+    "duration": 9.6,
+    "speech_start": 0.102,
+    "speech_end": 8.683,
+    "words": [
+      {
+        "text": "Ou",
+        "start": 0.102,
+        "end": 0.415
+      },
+      {
+        "text": "para",
+        "start": 0.727,
+        "end": 0.974
+      },
+      {
+        "text": "não",
+        "start": 0.988,
+        "end": 1.209
+      },
+      {
+        "text": "precisar",
+        "start": 1.222,
+        "end": 1.743
+      },
+      {
+        "text": "digitar",
+        "start": 1.756,
+        "end": 2.29
+      },
+      {
+        "text": "no",
+        "start": 2.303,
+        "end": 2.394
+      },
+      {
+        "text": "controle",
+        "start": 2.407,
+        "end": 2.889
+      },
+      {
+        "text": "do",
+        "start": 2.902,
+        "end": 3.084
+      },
+      {
+        "text": "Xbox",
+        "start": 3.097,
+        "end": 3.917
+      },
+      {
+        "text": "clique",
+        "start": 4.152,
+        "end": 4.477
+      },
+      {
+        "text": "em",
+        "start": 4.49,
+        "end": 4.594
+      },
+      {
+        "text": "Entrar",
+        "start": 4.607,
+        "end": 4.959
+      },
+      {
+        "text": "com",
+        "start": 4.972,
+        "end": 5.128
+      },
+      {
+        "text": "o",
+        "start": 5.141,
+        "end": 5.193
+      },
+      {
+        "text": "celular",
+        "start": 5.206,
+        "end": 5.74
+      },
+      {
+        "text": "e",
+        "start": 5.753,
+        "end": 5.844
+      },
+      {
+        "text": "aponte",
+        "start": 5.857,
+        "end": 6.287
+      },
+      {
+        "text": "a",
+        "start": 6.3,
+        "end": 6.352
+      },
+      {
+        "text": "câmera",
+        "start": 6.365,
+        "end": 6.769
+      },
+      {
+        "text": "do",
+        "start": 6.782,
+        "end": 6.886
+      },
+      {
+        "text": "telefone",
+        "start": 6.899,
+        "end": 7.485
+      },
+      {
+        "text": "para",
+        "start": 7.498,
+        "end": 7.68
+      },
+      {
+        "text": "o",
+        "start": 7.693,
+        "end": 7.732
+      },
+      {
+        "text": "código",
+        "start": 7.745,
+        "end": 8.162
+      },
+      {
+        "text": "na",
+        "start": 8.175,
+        "end": 8.305
+      },
+      {
+        "text": "tela",
+        "start": 8.318,
+        "end": 8.683
+      }
+    ]
+  },
+  {
+    "id": "11_choose_console",
+    "text": "Agora simulando aqui a tela do Xbox, veja como é simples. Na tela inicial aparecem todos os consoles clássicos, basta escolher o videogame que você quer com o direcional, como o Super Nintendo.",
+    "subs": [
+      "Na tela inicial, escolha o console desejado com o direcional",
+      "(por exemplo, Super Nintendo) e aperte A para abrir."
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\11_choose_console.mp3",
+    "duration": 14.232,
+    "speech_start": 0.102,
+    "speech_end": 13.333,
+    "words": [
+      {
+        "text": "Agora",
+        "start": 0.102,
+        "end": 0.558
+      },
+      {
+        "text": "simulando",
+        "start": 0.571,
+        "end": 1.131
+      },
+      {
+        "text": "aqui",
+        "start": 1.144,
+        "end": 1.352
+      },
+      {
+        "text": "a",
+        "start": 1.365,
+        "end": 1.469
+      },
+      {
+        "text": "tela",
+        "start": 1.482,
+        "end": 1.73
+      },
+      {
+        "text": "do",
+        "start": 1.743,
+        "end": 1.886
+      },
+      {
+        "text": "Xbox",
+        "start": 1.899,
+        "end": 2.719
+      },
+      {
+        "text": "veja",
+        "start": 2.967,
+        "end": 3.357
+      },
+      {
+        "text": "como",
+        "start": 3.37,
+        "end": 3.618
+      },
+      {
+        "text": "é",
+        "start": 3.631,
+        "end": 3.67
+      },
+      {
+        "text": "simples",
+        "start": 3.683,
+        "end": 4.386
+      },
+      {
+        "text": "Na",
+        "start": 5.286,
+        "end": 5.508
+      },
+      {
+        "text": "tela",
+        "start": 5.521,
+        "end": 5.794
+      },
+      {
+        "text": "inicial",
+        "start": 5.807,
+        "end": 6.289
+      },
+      {
+        "text": "aparecem",
+        "start": 6.302,
+        "end": 6.901
+      },
+      {
+        "text": "todos",
+        "start": 6.914,
+        "end": 7.253
+      },
+      {
+        "text": "os",
+        "start": 7.266,
+        "end": 7.409
+      },
+      {
+        "text": "consoles",
+        "start": 7.422,
+        "end": 7.956
+      },
+      {
+        "text": "clássicos",
+        "start": 7.969,
+        "end": 8.633
+      },
+      {
+        "text": "basta",
+        "start": 8.802,
+        "end": 9.18
+      },
+      {
+        "text": "escolher",
+        "start": 9.193,
+        "end": 9.609
+      },
+      {
+        "text": "o",
+        "start": 9.622,
+        "end": 9.648
+      },
+      {
+        "text": "videogame",
+        "start": 9.661,
+        "end": 10.234
+      },
+      {
+        "text": "que",
+        "start": 10.247,
+        "end": 10.352
+      },
+      {
+        "text": "você",
+        "start": 10.365,
+        "end": 10.625
+      },
+      {
+        "text": "quer",
+        "start": 10.638,
+        "end": 10.898
+      },
+      {
+        "text": "com",
+        "start": 10.911,
+        "end": 11.081
+      },
+      {
+        "text": "o",
+        "start": 11.094,
+        "end": 11.133
+      },
+      {
+        "text": "direcional",
+        "start": 11.146,
+        "end": 11.784
+      },
+      {
+        "text": "como",
+        "start": 12.07,
+        "end": 12.331
+      },
+      {
+        "text": "o",
+        "start": 12.344,
+        "end": 12.37
+      },
+      {
+        "text": "Super",
+        "start": 12.383,
+        "end": 12.747
+      },
+      {
+        "text": "Nintendo",
+        "start": 12.76,
+        "end": 13.333
+      }
+    ]
+  },
+  {
+    "id": "12_search_game",
+    "text": "Dentro do console você vê as capas dos jogos e também pode clicar na lupa de buscar lá no topo para achar qualquer título rapidamente pelo nome.",
+    "subs": [
+      "Navegue pelas capas ou clique na lupa (Buscar) no topo",
+      "para encontrar qualquer jogo pelo nome."
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\12_search_game.mp3",
+    "duration": 9.192,
+    "speech_start": 0.102,
+    "speech_end": 8.292,
+    "words": [
+      {
+        "text": "Dentro",
+        "start": 0.102,
+        "end": 0.493
+      },
+      {
+        "text": "do",
+        "start": 0.506,
+        "end": 0.597
+      },
+      {
+        "text": "console",
+        "start": 0.61,
+        "end": 1.17
+      },
+      {
+        "text": "você",
+        "start": 1.183,
+        "end": 1.469
+      },
+      {
+        "text": "vê",
+        "start": 1.482,
+        "end": 1.612
+      },
+      {
+        "text": "as",
+        "start": 1.626,
+        "end": 1.795
+      },
+      {
+        "text": "capas",
+        "start": 1.808,
+        "end": 2.146
+      },
+      {
+        "text": "dos",
+        "start": 2.159,
+        "end": 2.316
+      },
+      {
+        "text": "jogos",
+        "start": 2.329,
+        "end": 2.693
+      },
+      {
+        "text": "e",
+        "start": 2.706,
+        "end": 2.849
+      },
+      {
+        "text": "também",
+        "start": 2.862,
+        "end": 3.188
+      },
+      {
+        "text": "pode",
+        "start": 3.201,
+        "end": 3.448
+      },
+      {
+        "text": "clicar",
+        "start": 3.461,
+        "end": 3.865
+      },
+      {
+        "text": "na",
+        "start": 3.878,
+        "end": 3.969
+      },
+      {
+        "text": "lupa",
+        "start": 3.982,
+        "end": 4.334
+      },
+      {
+        "text": "de",
+        "start": 4.347,
+        "end": 4.412
+      },
+      {
+        "text": "buscar",
+        "start": 4.425,
+        "end": 4.881
+      },
+      {
+        "text": "lá",
+        "start": 4.894,
+        "end": 5.05
+      },
+      {
+        "text": "no",
+        "start": 5.063,
+        "end": 5.193
+      },
+      {
+        "text": "topo",
+        "start": 5.206,
+        "end": 5.584
+      },
+      {
+        "text": "para",
+        "start": 5.597,
+        "end": 5.779
+      },
+      {
+        "text": "achar",
+        "start": 5.792,
+        "end": 6.118
+      },
+      {
+        "text": "qualquer",
+        "start": 6.131,
+        "end": 6.573
+      },
+      {
+        "text": "título",
+        "start": 6.586,
+        "end": 6.99
+      },
+      {
+        "text": "rapidamente",
+        "start": 7.003,
+        "end": 7.693
+      },
+      {
+        "text": "pelo",
+        "start": 7.706,
+        "end": 7.915
+      },
+      {
+        "text": "nome",
+        "start": 7.928,
+        "end": 8.292
+      }
+    ]
+  },
+  {
+    "id": "13_select_game",
+    "text": "Quando encontrar o jogo que deseja, como o Super Mario Kart, clique na capa dele para começar na hora.",
+    "subs": [
+      "Clique na capa do jogo escolhido (ex.: Super Mario Kart)",
+      "para carregar e abrir na hora."
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\13_select_game.mp3",
+    "duration": 7.224,
+    "speech_start": 0.102,
+    "speech_end": 6.313,
+    "words": [
+      {
+        "text": "Quando",
+        "start": 0.102,
+        "end": 0.389
+      },
+      {
+        "text": "encontrar",
+        "start": 0.402,
+        "end": 0.844
+      },
+      {
+        "text": "o",
+        "start": 0.857,
+        "end": 0.896
+      },
+      {
+        "text": "jogo",
+        "start": 0.909,
+        "end": 1.248
+      },
+      {
+        "text": "que",
+        "start": 1.261,
+        "end": 1.365
+      },
+      {
+        "text": "deseja",
+        "start": 1.378,
+        "end": 1.886
+      },
+      {
+        "text": "como",
+        "start": 2.185,
+        "end": 2.446
+      },
+      {
+        "text": "o",
+        "start": 2.459,
+        "end": 2.485
+      },
+      {
+        "text": "Super",
+        "start": 2.498,
+        "end": 2.889
+      },
+      {
+        "text": "Mario",
+        "start": 2.902,
+        "end": 3.214
+      },
+      {
+        "text": "Kart",
+        "start": 3.227,
+        "end": 3.709
+      },
+      {
+        "text": "clique",
+        "start": 3.956,
+        "end": 4.269
+      },
+      {
+        "text": "na",
+        "start": 4.282,
+        "end": 4.412
+      },
+      {
+        "text": "capa",
+        "start": 4.425,
+        "end": 4.764
+      },
+      {
+        "text": "dele",
+        "start": 4.777,
+        "end": 5.063
+      },
+      {
+        "text": "para",
+        "start": 5.076,
+        "end": 5.271
+      },
+      {
+        "text": "começar",
+        "start": 5.284,
+        "end": 5.844
+      },
+      {
+        "text": "na",
+        "start": 5.857,
+        "end": 6.001
+      },
+      {
+        "text": "hora",
+        "start": 6.014,
+        "end": 6.313
+      }
+    ]
+  },
+  {
+    "id": "14_play_game",
+    "text": "Em poucos segundos o jogo abre em tela cheia e você já pode jogar normalmente com o controle do Xbox.",
+    "subs": [
+      "Em poucos segundos o jogo inicia pronto para jogar com o controle."
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\14_play_game.mp3",
+    "duration": 7.32,
+    "speech_start": 0.102,
+    "speech_end": 6.417,
+    "words": [
+      {
+        "text": "Em",
+        "start": 0.102,
+        "end": 0.297
+      },
+      {
+        "text": "poucos",
+        "start": 0.31,
+        "end": 0.701
+      },
+      {
+        "text": "segundos",
+        "start": 0.714,
+        "end": 1.118
+      },
+      {
+        "text": "o",
+        "start": 1.131,
+        "end": 1.248
+      },
+      {
+        "text": "jogo",
+        "start": 1.261,
+        "end": 1.626
+      },
+      {
+        "text": "abre",
+        "start": 1.639,
+        "end": 1.912
+      },
+      {
+        "text": "em",
+        "start": 1.925,
+        "end": 2.003
+      },
+      {
+        "text": "tela",
+        "start": 2.016,
+        "end": 2.238
+      },
+      {
+        "text": "cheia",
+        "start": 2.251,
+        "end": 2.654
+      },
+      {
+        "text": "e",
+        "start": 2.667,
+        "end": 2.745
+      },
+      {
+        "text": "você",
+        "start": 2.758,
+        "end": 3.032
+      },
+      {
+        "text": "já",
+        "start": 3.045,
+        "end": 3.188
+      },
+      {
+        "text": "pode",
+        "start": 3.201,
+        "end": 3.487
+      },
+      {
+        "text": "jogar",
+        "start": 3.501,
+        "end": 3.891
+      },
+      {
+        "text": "normalmente",
+        "start": 3.904,
+        "end": 4.62
+      },
+      {
+        "text": "com",
+        "start": 4.633,
+        "end": 4.79
+      },
+      {
+        "text": "o",
+        "start": 4.803,
+        "end": 4.842
+      },
+      {
+        "text": "controle",
+        "start": 4.855,
+        "end": 5.336
+      },
+      {
+        "text": "do",
+        "start": 5.349,
+        "end": 5.532
+      },
+      {
+        "text": "Xbox",
+        "start": 5.545,
+        "end": 6.417
+      }
+    ]
+  },
+  {
+    "id": "15_xbox_pause_guide",
+    "text": "Para salvar seu progresso ou trocar de jogo pelo Xbox, segure o gatilho esquerdo L T e aperte o analógico esquerdo para dentro. E lembre que R T mais os analógicos funcionam como Start e Select.",
+    "subs": [
+      "No Xbox, segure LT + aperte o analógico esquerdo para pausar.",
+      "(Dica: RT + analógico direito = Start · RT + esquerdo = Select)"
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\15_xbox_pause_guide.mp3",
+    "duration": 13.752,
+    "speech_start": 0.102,
+    "speech_end": 12.839,
+    "words": [
+      {
+        "text": "Para",
+        "start": 0.102,
+        "end": 0.323
+      },
+      {
+        "text": "salvar",
+        "start": 0.336,
+        "end": 0.714
+      },
+      {
+        "text": "seu",
+        "start": 0.727,
+        "end": 0.857
+      },
+      {
+        "text": "progresso",
+        "start": 0.87,
+        "end": 1.43
+      },
+      {
+        "text": "ou",
+        "start": 1.443,
+        "end": 1.534
+      },
+      {
+        "text": "trocar",
+        "start": 1.547,
+        "end": 1.964
+      },
+      {
+        "text": "de",
+        "start": 1.977,
+        "end": 2.081
+      },
+      {
+        "text": "jogo",
+        "start": 2.094,
+        "end": 2.459
+      },
+      {
+        "text": "pelo",
+        "start": 2.472,
+        "end": 2.68
+      },
+      {
+        "text": "Xbox",
+        "start": 2.693,
+        "end": 3.488
+      },
+      {
+        "text": "segure",
+        "start": 3.735,
+        "end": 4.139
+      },
+      {
+        "text": "o",
+        "start": 4.152,
+        "end": 4.178
+      },
+      {
+        "text": "gatilho",
+        "start": 4.191,
+        "end": 4.568
+      },
+      {
+        "text": "esquerdo",
+        "start": 4.581,
+        "end": 5.011
+      },
+      {
+        "text": "L",
+        "start": 5.024,
+        "end": 5.232
+      },
+      {
+        "text": "T",
+        "start": 5.245,
+        "end": 5.389
+      },
+      {
+        "text": "e",
+        "start": 5.402,
+        "end": 5.48
+      },
+      {
+        "text": "aperte",
+        "start": 5.493,
+        "end": 5.948
+      },
+      {
+        "text": "o",
+        "start": 5.961,
+        "end": 6.001
+      },
+      {
+        "text": "analógico",
+        "start": 6.014,
+        "end": 6.573
+      },
+      {
+        "text": "esquerdo",
+        "start": 6.586,
+        "end": 7.042
+      },
+      {
+        "text": "para",
+        "start": 7.055,
+        "end": 7.277
+      },
+      {
+        "text": "dentro",
+        "start": 7.29,
+        "end": 7.719
+      },
+      {
+        "text": "E",
+        "start": 8.62,
+        "end": 8.737
+      },
+      {
+        "text": "lembre",
+        "start": 8.75,
+        "end": 9.167
+      },
+      {
+        "text": "que",
+        "start": 9.18,
+        "end": 9.284
+      },
+      {
+        "text": "R",
+        "start": 9.297,
+        "end": 9.505
+      },
+      {
+        "text": "T",
+        "start": 9.518,
+        "end": 9.662
+      },
+      {
+        "text": "mais",
+        "start": 9.675,
+        "end": 9.896
+      },
+      {
+        "text": "os",
+        "start": 9.909,
+        "end": 9.987
+      },
+      {
+        "text": "analógicos",
+        "start": 10.0,
+        "end": 10.781
+      },
+      {
+        "text": "funcionam",
+        "start": 10.794,
+        "end": 11.432
+      },
+      {
+        "text": "como",
+        "start": 11.445,
+        "end": 11.654
+      },
+      {
+        "text": "Start",
+        "start": 11.667,
+        "end": 12.174
+      },
+      {
+        "text": "e",
+        "start": 12.188,
+        "end": 12.214
+      },
+      {
+        "text": "Select",
+        "start": 12.227,
+        "end": 12.839
+      }
+    ]
+  },
+  {
+    "id": "16_save_game",
+    "text": "No menu de pausa, escolha Save States, selecione um espaço livre e clique em Salvar. O sistema guarda a fase exatamente de onde você parou e volta direto para o jogo.",
+    "subs": [
+      "No menu de pausa, clique em \"Save States\" e depois em \"Salvar\"",
+      "para guardar sua partida exatamente neste ponto."
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\16_save_game.mp3",
+    "duration": 11.976,
+    "speech_start": 0.102,
+    "speech_end": 11.081,
+    "words": [
+      {
+        "text": "No",
+        "start": 0.102,
+        "end": 0.232
+      },
+      {
+        "text": "menu",
+        "start": 0.245,
+        "end": 0.545
+      },
+      {
+        "text": "de",
+        "start": 0.558,
+        "end": 0.675
+      },
+      {
+        "text": "pausa",
+        "start": 0.688,
+        "end": 1.118
+      },
+      {
+        "text": "escolha",
+        "start": 1.43,
+        "end": 1.938
+      },
+      {
+        "text": "Save",
+        "start": 1.951,
+        "end": 2.277
+      },
+      {
+        "text": "States",
+        "start": 2.29,
+        "end": 2.915
+      },
+      {
+        "text": "selecione",
+        "start": 3.201,
+        "end": 3.826
+      },
+      {
+        "text": "um",
+        "start": 3.839,
+        "end": 3.93
+      },
+      {
+        "text": "espaço",
+        "start": 3.943,
+        "end": 4.386
+      },
+      {
+        "text": "livre",
+        "start": 4.399,
+        "end": 4.777
+      },
+      {
+        "text": "e",
+        "start": 4.79,
+        "end": 4.842
+      },
+      {
+        "text": "clique",
+        "start": 4.855,
+        "end": 5.193
+      },
+      {
+        "text": "em",
+        "start": 5.206,
+        "end": 5.271
+      },
+      {
+        "text": "Salvar",
+        "start": 5.284,
+        "end": 5.714
+      },
+      {
+        "text": "O",
+        "start": 6.615,
+        "end": 6.732
+      },
+      {
+        "text": "sistema",
+        "start": 6.745,
+        "end": 7.227
+      },
+      {
+        "text": "guarda",
+        "start": 7.24,
+        "end": 7.565
+      },
+      {
+        "text": "a",
+        "start": 7.578,
+        "end": 7.617
+      },
+      {
+        "text": "fase",
+        "start": 7.63,
+        "end": 7.956
+      },
+      {
+        "text": "exatamente",
+        "start": 7.969,
+        "end": 8.633
+      },
+      {
+        "text": "de",
+        "start": 8.646,
+        "end": 8.737
+      },
+      {
+        "text": "onde",
+        "start": 8.75,
+        "end": 8.945
+      },
+      {
+        "text": "você",
+        "start": 8.958,
+        "end": 9.219
+      },
+      {
+        "text": "parou",
+        "start": 9.232,
+        "end": 9.544
+      },
+      {
+        "text": "e",
+        "start": 9.557,
+        "end": 9.635
+      },
+      {
+        "text": "volta",
+        "start": 9.648,
+        "end": 10.0
+      },
+      {
+        "text": "direto",
+        "start": 10.013,
+        "end": 10.456
+      },
+      {
+        "text": "para",
+        "start": 10.469,
+        "end": 10.638
+      },
+      {
+        "text": "o",
+        "start": 10.651,
+        "end": 10.677
+      },
+      {
+        "text": "jogo",
+        "start": 10.69,
+        "end": 11.081
+      }
+    ]
+  },
+  {
+    "id": "17_play_more",
+    "text": "Mesmo que você avance ou saia da pista depois disso, aquele ponto salvo continua guardado com segurança no navegador.",
+    "subs": [
+      "Mesmo avançando ou saindo da pista depois, seu ponto salvo",
+      "continua guardado no navegador."
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\17_play_more.mp3",
+    "duration": 7.848,
+    "speech_start": 0.102,
+    "speech_end": 6.951,
+    "words": [
+      {
+        "text": "Mesmo",
+        "start": 0.102,
+        "end": 0.519
+      },
+      {
+        "text": "que",
+        "start": 0.532,
+        "end": 0.636
+      },
+      {
+        "text": "você",
+        "start": 0.649,
+        "end": 0.909
+      },
+      {
+        "text": "avance",
+        "start": 0.922,
+        "end": 1.391
+      },
+      {
+        "text": "ou",
+        "start": 1.404,
+        "end": 1.482
+      },
+      {
+        "text": "saia",
+        "start": 1.495,
+        "end": 1.834
+      },
+      {
+        "text": "da",
+        "start": 1.847,
+        "end": 1.964
+      },
+      {
+        "text": "pista",
+        "start": 1.977,
+        "end": 2.29
+      },
+      {
+        "text": "depois",
+        "start": 2.303,
+        "end": 2.641
+      },
+      {
+        "text": "disso",
+        "start": 2.654,
+        "end": 3.032
+      },
+      {
+        "text": "aquele",
+        "start": 3.279,
+        "end": 3.592
+      },
+      {
+        "text": "ponto",
+        "start": 3.605,
+        "end": 3.969
+      },
+      {
+        "text": "salvo",
+        "start": 3.982,
+        "end": 4.386
+      },
+      {
+        "text": "continua",
+        "start": 4.399,
+        "end": 4.881
+      },
+      {
+        "text": "guardado",
+        "start": 4.894,
+        "end": 5.467
+      },
+      {
+        "text": "com",
+        "start": 5.48,
+        "end": 5.636
+      },
+      {
+        "text": "segurança",
+        "start": 5.649,
+        "end": 6.274
+      },
+      {
+        "text": "no",
+        "start": 6.287,
+        "end": 6.365
+      },
+      {
+        "text": "navegador",
+        "start": 6.378,
+        "end": 6.951
+      }
+    ]
+  },
+  {
+    "id": "18_load_game",
+    "text": "Para voltar para aquele momento, abra de novo Save States, veja a miniatura da tela que você salvou e clique em Carregar. Na mesma hora o jogo retorna exatamente para onde estava.",
+    "subs": [
+      "Para restaurar, abra \"Save States\" novamente e clique em",
+      "\"Carregar\" — você volta na hora para o ponto salvo."
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\18_load_game.mp3",
+    "duration": 12.168,
+    "speech_start": 0.102,
+    "speech_end": 11.263,
+    "words": [
+      {
+        "text": "Para",
+        "start": 0.102,
+        "end": 0.31
+      },
+      {
+        "text": "voltar",
+        "start": 0.323,
+        "end": 0.74
+      },
+      {
+        "text": "para",
+        "start": 0.753,
+        "end": 0.922
+      },
+      {
+        "text": "aquele",
+        "start": 0.935,
+        "end": 1.183
+      },
+      {
+        "text": "momento",
+        "start": 1.196,
+        "end": 1.73
+      },
+      {
+        "text": "abra",
+        "start": 1.964,
+        "end": 2.238
+      },
+      {
+        "text": "de",
+        "start": 2.251,
+        "end": 2.355
+      },
+      {
+        "text": "novo",
+        "start": 2.368,
+        "end": 2.667
+      },
+      {
+        "text": "Save",
+        "start": 2.68,
+        "end": 2.967
+      },
+      {
+        "text": "States",
+        "start": 2.98,
+        "end": 3.618
+      },
+      {
+        "text": "veja",
+        "start": 3.865,
+        "end": 4.178
+      },
+      {
+        "text": "a",
+        "start": 4.191,
+        "end": 4.204
+      },
+      {
+        "text": "miniatura",
+        "start": 4.217,
+        "end": 4.79
+      },
+      {
+        "text": "da",
+        "start": 4.803,
+        "end": 4.933
+      },
+      {
+        "text": "tela",
+        "start": 4.946,
+        "end": 5.258
+      },
+      {
+        "text": "que",
+        "start": 5.271,
+        "end": 5.363
+      },
+      {
+        "text": "você",
+        "start": 5.376,
+        "end": 5.623
+      },
+      {
+        "text": "salvou",
+        "start": 5.636,
+        "end": 6.066
+      },
+      {
+        "text": "e",
+        "start": 6.079,
+        "end": 6.157
+      },
+      {
+        "text": "clique",
+        "start": 6.17,
+        "end": 6.456
+      },
+      {
+        "text": "em",
+        "start": 6.469,
+        "end": 6.547
+      },
+      {
+        "text": "Carregar",
+        "start": 6.56,
+        "end": 7.055
+      },
+      {
+        "text": "Na",
+        "start": 7.956,
+        "end": 8.151
+      },
+      {
+        "text": "mesma",
+        "start": 8.164,
+        "end": 8.529
+      },
+      {
+        "text": "hora",
+        "start": 8.542,
+        "end": 8.776
+      },
+      {
+        "text": "o",
+        "start": 8.789,
+        "end": 8.815
+      },
+      {
+        "text": "jogo",
+        "start": 8.828,
+        "end": 9.141
+      },
+      {
+        "text": "retorna",
+        "start": 9.154,
+        "end": 9.635
+      },
+      {
+        "text": "exatamente",
+        "start": 9.648,
+        "end": 10.299
+      },
+      {
+        "text": "para",
+        "start": 10.312,
+        "end": 10.521
+      },
+      {
+        "text": "onde",
+        "start": 10.534,
+        "end": 10.742
+      },
+      {
+        "text": "estava",
+        "start": 10.755,
+        "end": 11.263
+      }
+    ]
+  },
+  {
+    "id": "19_return_catalog",
+    "text": "Quando quiser escolher outro título, abra o menu de pausa e clique em Voltar ao catálogo.",
+    "subs": [
+      "Para trocar de jogo, abra o menu de pausa",
+      "e clique em \"Voltar ao catálogo\"."
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\19_return_catalog.mp3",
+    "duration": 5.928,
+    "speech_start": 0.102,
+    "speech_end": 5.011,
+    "words": [
+      {
+        "text": "Quando",
+        "start": 0.102,
+        "end": 0.415
+      },
+      {
+        "text": "quiser",
+        "start": 0.428,
+        "end": 0.805
+      },
+      {
+        "text": "escolher",
+        "start": 0.818,
+        "end": 1.261
+      },
+      {
+        "text": "outro",
+        "start": 1.274,
+        "end": 1.534
+      },
+      {
+        "text": "título",
+        "start": 1.547,
+        "end": 2.003
+      },
+      {
+        "text": "abra",
+        "start": 2.303,
+        "end": 2.55
+      },
+      {
+        "text": "o",
+        "start": 2.563,
+        "end": 2.576
+      },
+      {
+        "text": "menu",
+        "start": 2.589,
+        "end": 2.889
+      },
+      {
+        "text": "de",
+        "start": 2.902,
+        "end": 3.019
+      },
+      {
+        "text": "pausa",
+        "start": 3.032,
+        "end": 3.383
+      },
+      {
+        "text": "e",
+        "start": 3.396,
+        "end": 3.448
+      },
+      {
+        "text": "clique",
+        "start": 3.461,
+        "end": 3.774
+      },
+      {
+        "text": "em",
+        "start": 3.787,
+        "end": 3.852
+      },
+      {
+        "text": "Voltar",
+        "start": 3.865,
+        "end": 4.295
+      },
+      {
+        "text": "ao",
+        "start": 4.308,
+        "end": 4.386
+      },
+      {
+        "text": "catálogo",
+        "start": 4.399,
+        "end": 5.011
+      }
+    ]
+  },
+  {
+    "id": "20_recents_tab",
+    "text": "E para encerrar, basta limpar a busca e olhar na barra lá embaixo a aba Recentes. Tudo o que você já jogou fica listado ali para abrir com um clique sempre que voltar.",
+    "subs": [
+      "Na barra inferior, clique em \"Recentes\" para acessar",
+      "seus últimos jogos com apenas 1 clique."
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\20_recents_tab.mp3",
+    "duration": 11.16,
+    "speech_start": 0.102,
+    "speech_end": 10.26,
+    "words": [
+      {
+        "text": "E",
+        "start": 0.102,
+        "end": 0.232
+      },
+      {
+        "text": "para",
+        "start": 0.245,
+        "end": 0.454
+      },
+      {
+        "text": "encerrar",
+        "start": 0.467,
+        "end": 0.922
+      },
+      {
+        "text": "basta",
+        "start": 1.248,
+        "end": 1.599
+      },
+      {
+        "text": "limpar",
+        "start": 1.613,
+        "end": 1.977
+      },
+      {
+        "text": "a",
+        "start": 1.99,
+        "end": 2.042
+      },
+      {
+        "text": "busca",
+        "start": 2.055,
+        "end": 2.498
+      },
+      {
+        "text": "e",
+        "start": 2.511,
+        "end": 2.563
+      },
+      {
+        "text": "olhar",
+        "start": 2.576,
+        "end": 2.876
+      },
+      {
+        "text": "na",
+        "start": 2.889,
+        "end": 3.006
+      },
+      {
+        "text": "barra",
+        "start": 3.019,
+        "end": 3.383
+      },
+      {
+        "text": "lá",
+        "start": 3.396,
+        "end": 3.527
+      },
+      {
+        "text": "embaixo",
+        "start": 3.54,
+        "end": 4.047
+      },
+      {
+        "text": "a",
+        "start": 4.06,
+        "end": 4.099
+      },
+      {
+        "text": "aba",
+        "start": 4.112,
+        "end": 4.295
+      },
+      {
+        "text": "Recentes",
+        "start": 4.308,
+        "end": 5.063
+      },
+      {
+        "text": "Tudo",
+        "start": 5.964,
+        "end": 6.198
+      },
+      {
+        "text": "o",
+        "start": 6.211,
+        "end": 6.237
+      },
+      {
+        "text": "que",
+        "start": 6.25,
+        "end": 6.367
+      },
+      {
+        "text": "você",
+        "start": 6.38,
+        "end": 6.641
+      },
+      {
+        "text": "já",
+        "start": 6.654,
+        "end": 6.797
+      },
+      {
+        "text": "jogou",
+        "start": 6.81,
+        "end": 7.188
+      },
+      {
+        "text": "fica",
+        "start": 7.201,
+        "end": 7.422
+      },
+      {
+        "text": "listado",
+        "start": 7.435,
+        "end": 7.826
+      },
+      {
+        "text": "ali",
+        "start": 7.839,
+        "end": 8.073
+      },
+      {
+        "text": "para",
+        "start": 8.086,
+        "end": 8.255
+      },
+      {
+        "text": "abrir",
+        "start": 8.268,
+        "end": 8.555
+      },
+      {
+        "text": "com",
+        "start": 8.568,
+        "end": 8.737
+      },
+      {
+        "text": "um",
+        "start": 8.75,
+        "end": 8.828
+      },
+      {
+        "text": "clique",
+        "start": 8.841,
+        "end": 9.193
+      },
+      {
+        "text": "sempre",
+        "start": 9.206,
+        "end": 9.675
+      },
+      {
+        "text": "que",
+        "start": 9.688,
+        "end": 9.805
+      },
+      {
+        "text": "voltar",
+        "start": 9.818,
+        "end": 10.26
+      }
+    ]
+  },
+  {
+    "id": "21_outro",
+    "text": "É só isso. Salve o site nos favoritos do navegador do Xbox, use o menu de controles do jogo quando precisar e aproveite todos os clássicos direto na sua TV.",
+    "subs": [
+      "Pronto! Salve o site nos Favoritos do Edge no Xbox,",
+      "ative os controles do jogo e bom divertimento!"
+    ],
+    "mp3": "c:\\projects\\Downloader-XBOX360-XEX-HDD-Games\\scratch\\xbox_one_tutorial\\audio\\21_outro.mp3",
+    "duration": 12.048,
+    "speech_start": 0.102,
+    "speech_end": 11.133,
+    "words": [
+      {
+        "text": "É",
+        "start": 0.102,
+        "end": 0.258
+      },
+      {
+        "text": "só",
+        "start": 0.271,
+        "end": 0.506
+      },
+      {
+        "text": "isso",
+        "start": 0.519,
+        "end": 0.922
+      },
+      {
+        "text": "Salve",
+        "start": 1.823,
+        "end": 2.24
+      },
+      {
+        "text": "o",
+        "start": 2.253,
+        "end": 2.292
+      },
+      {
+        "text": "site",
+        "start": 2.305,
+        "end": 2.734
+      },
+      {
+        "text": "nos",
+        "start": 2.747,
+        "end": 2.865
+      },
+      {
+        "text": "favoritos",
+        "start": 2.878,
+        "end": 3.49
+      },
+      {
+        "text": "do",
+        "start": 3.503,
+        "end": 3.594
+      },
+      {
+        "text": "navegador",
+        "start": 3.607,
+        "end": 4.245
+      },
+      {
+        "text": "do",
+        "start": 4.258,
+        "end": 4.453
+      },
+      {
+        "text": "Xbox",
+        "start": 4.466,
+        "end": 5.286
+      },
+      {
+        "text": "use",
+        "start": 5.664,
+        "end": 5.911
+      },
+      {
+        "text": "o",
+        "start": 5.925,
+        "end": 5.951
+      },
+      {
+        "text": "menu",
+        "start": 5.964,
+        "end": 6.276
+      },
+      {
+        "text": "de",
+        "start": 6.289,
+        "end": 6.38
+      },
+      {
+        "text": "controles",
+        "start": 6.393,
+        "end": 6.914
+      },
+      {
+        "text": "do",
+        "start": 6.927,
+        "end": 7.044
+      },
+      {
+        "text": "jogo",
+        "start": 7.057,
+        "end": 7.461
+      },
+      {
+        "text": "quando",
+        "start": 7.474,
+        "end": 7.721
+      },
+      {
+        "text": "precisar",
+        "start": 7.734,
+        "end": 8.268
+      },
+      {
+        "text": "e",
+        "start": 8.281,
+        "end": 8.32
+      },
+      {
+        "text": "aproveite",
+        "start": 8.333,
+        "end": 8.88
+      },
+      {
+        "text": "todos",
+        "start": 8.893,
+        "end": 9.206
+      },
+      {
+        "text": "os",
+        "start": 9.219,
+        "end": 9.388
+      },
+      {
+        "text": "clássicos",
+        "start": 9.401,
+        "end": 9.935
+      },
+      {
+        "text": "direto",
+        "start": 9.948,
+        "end": 10.352
+      },
+      {
+        "text": "na",
+        "start": 10.365,
+        "end": 10.482
+      },
+      {
+        "text": "sua",
+        "start": 10.495,
+        "end": 10.729
+      },
+      {
+        "text": "TV",
+        "start": 10.742,
+        "end": 11.133
+      }
+    ]
+  }
+]

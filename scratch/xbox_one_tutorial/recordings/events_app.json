@@ -1,0 +1,110 @@
+[
+  {
+    "event": "systems_ready",
+    "t": 9.822
+  },
+  {
+    "event": "click_snes",
+    "t": 14.861
+  },
+  {
+    "event": "snes_games_ready",
+    "t": 18.292
+  },
+  {
+    "event": "click_search",
+    "t": 20.697
+  },
+  {
+    "event": "typing_search",
+    "t": 24.384
+  },
+  {
+    "event": "search_results_ready",
+    "t": 29.165
+  },
+  {
+    "event": "click_game",
+    "t": 29.165
+  },
+  {
+    "event": "game_booted",
+    "t": 35.76
+  },
+  {
+    "event": "navigating_game_menus",
+    "t": 41.798
+  },
+  {
+    "event": "lakitu_countdown",
+    "t": 54.054
+  },
+  {
+    "event": "race_driving_start",
+    "t": 60.856
+  },
+  {
+    "event": "race_driving_saved_spot",
+    "t": 64.497
+  },
+  {
+    "event": "pause_menu_1",
+    "t": 65.969
+  },
+  {
+    "event": "click_save_states_1",
+    "t": 68.192
+  },
+  {
+    "event": "save_slot_empty_ready",
+    "t": 70.944
+  },
+  {
+    "event": "click_salvar",
+    "t": 72.75
+  },
+  {
+    "event": "resumed_after_save",
+    "t": 75.955
+  },
+  {
+    "event": "drove_off_track",
+    "t": 78.984
+  },
+  {
+    "event": "pause_menu_2",
+    "t": 80.852
+  },
+  {
+    "event": "save_slot_filled_ready",
+    "t": 83.385
+  },
+  {
+    "event": "click_carregar",
+    "t": 85.59
+  },
+  {
+    "event": "loaded_back_to_track",
+    "t": 88.326
+  },
+  {
+    "event": "pause_menu_3",
+    "t": 91.616
+  },
+  {
+    "event": "returned_to_catalog",
+    "t": 96.841
+  },
+  {
+    "event": "bottom_nav_visible",
+    "t": 101.835
+  },
+  {
+    "event": "recents_open",
+    "t": 107.352
+  },
+  {
+    "event": "end",
+    "t": 110.855
+  }
+]
