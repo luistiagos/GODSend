@@ -62,7 +62,18 @@ func (s *Service) resolveISOInstallType(gameName, isoPath, requested string) (st
 		probeInfo := *info
 		probeInfo.TitleID = compatTitleID
 		if err := utils.ProbeISOContentSource(isoPath, &probeInfo); err != nil {
-			return "", fmt.Errorf("disco de instalacao sem o conteudo que a tabela de compatibilidade espera (TitleID=%08X disco=%d): %w", compatTitleID, compatDiscNumber, err)
+			// The playable MGSV Disc 2 ships a Default.xex that declares disc 1, so the row
+			// for the install disc matched. When the disc in the name contradicts the XEX and
+			// the table does not call that disc an install disc, the name decides: a disc with
+			// an executable and no content tree is playable
+			// ([[pipeline-disc-layout-forca-content-em-disco-jogavel-mgsv-disc-2_2026-11-17T22-26]]).
+			nameDisc := models.DiscNumberFromName(gameName)
+			if execErr != nil || nameDisc == 0 || nameDisc == compatDiscNumber || models.DiscCompat(compatTitleID, nameDisc).InstallType == "content" {
+				return "", fmt.Errorf("disco de instalacao sem o conteudo que a tabela de compatibilidade espera (TitleID=%08X disco=%d): %w", compatTitleID, compatDiscNumber, err)
+			}
+			s.App.Logf("DISC LAYOUT [%s]: TitleID=%08X XEX declara disco=%d, nome diz disco=%d, a ISO nao tem content/ -> god",
+				gameName, compatTitleID, compatDiscNumber, nameDisc)
+			resolved = "god"
 		}
 	}
 	if execErr != nil && resolved != "content" {

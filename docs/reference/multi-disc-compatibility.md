@@ -92,6 +92,11 @@ Retail installers using `FFED2000/FFFFFFFF` are normalized to the same path.
 - Alien: Isolation, Battlefield 4, Grand Theft Auto V, Metal Gear Solid V, and
   the Saints Row editions above put installation data on Disc 1 and the
   playable game on Disc 2.
+- Metal Gear Solid V Disc 2 (the playable disc) ships a `Default.xex` that
+  declares disc 1, so the XEX alone matches the Disc 1 install row. When the
+  ISO has no `content/` tree and the catalog name says another disc that the
+  table does not call an install disc, the disc in the name decides: GOD
+  (`disc_layout.go::resolveISOInstallType`).
 - Splinter Cell Blacklist Disc 2 is mixed: it is playable as GOD and also has
   embedded content. The GOD path is retained to avoid losing the playable disc.
 - Assassin's Creed IV: Black Flag Disc 2 is explicitly No-GOD and is routed to

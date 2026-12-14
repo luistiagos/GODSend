@@ -288,6 +288,78 @@ func TestResolveISOInstallTypeKeepsTableContentWhenTheExtractionFindsATree(t *te
 	}
 }
 
+// buildMGSVPlayDiscISO lays out the root measured on the Metal Gear Solid V (Disc 2) ISO
+// (telemetria 16400): the playable disc, whose Default.xex declares 4B4E085E disc 1 of 2, and
+// no content/ tree.
+func buildMGSVPlayDiscISO(t *testing.T) string {
+	t.Helper()
+	const sectorSz = 2048
+	const rootSector = 0x21
+	image := make([]byte, 0x30*sectorSz)
+	descriptor := image[0x20*sectorSz:]
+	copy(descriptor, "MICROSOFT*XBOX*MEDIA")
+	binary.LittleEndian.PutUint32(descriptor[20:], rootSector)
+	binary.LittleEndian.PutUint32(descriptor[24:], sectorSz)
+
+	writeTestDirEntries(image, rootSector,
+		testISODirEntry{name: "master", sector: 0x22, size: sectorSz, directory: true},
+		testISODirEntry{name: "AvatarAssetPack", sector: 0x23, size: 4},
+		testISODirEntry{name: "$SystemUpdate", sector: 0x24, size: sectorSz, directory: true},
+		testISODirEntry{name: "Default.xex", sector: 0x25, size: 0x200},
+		testISODirEntry{name: "nxeart", sector: 0x26, size: 4},
+		testISODirEntry{name: "mgo_x360.xex", sector: 0x27, size: 0x200},
+	)
+	writeTestDirEntries(image, 0x22)
+	writeTestDirEntries(image, 0x24)
+	writeTestXEX2(image, 0x25, 0x4B4E085E, 1, 2)
+	writeTestXEX2(image, 0x27, 0x4B4E085E, 1, 2)
+
+	path := filepath.Join(t.TempDir(), "mgsv_disc2.iso")
+	if err := os.WriteFile(path, image, 0644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// [[pipeline-disc-layout-forca-content-em-disco-jogavel-mgsv-disc-2_2026-11-17T22-26]]: the
+// XEX of the playable MGSV disc says disc 1, the table calls disc 1 an install disc, the ISO
+// has no content/. The disc in the name (2) decides: GOD.
+func TestResolveISOInstallTypeMGSVPlayDiscWhoseXEXSaysDisc1GoesGODByTheNameDisc(t *testing.T) {
+	service := &Service{App: app.NewApp()}
+	isoPath := buildMGSVPlayDiscISO(t)
+	gameName := "Metal Gear Solid V - The Phantom Pain (USA, Europe) (En,Ja,Fr,De,Es,It,Pt,Ru) (Disc 2)"
+
+	resolved, err := service.resolveISOInstallType(gameName, isoPath, "god")
+	if err != nil {
+		t.Fatalf("disco jogavel do MGSV recusado: %v", err)
+	}
+	if resolved != "god" {
+		t.Fatalf("esperava god, veio %q", resolved)
+	}
+}
+
+// Without a name that contradicts the XEX (Disc 1, or no disc marker), nothing measured says
+// the XEX is wrong: the early failure stays.
+func TestResolveISOInstallTypeMGSVWithoutConflictingNameDiscStillFailsEarly(t *testing.T) {
+	service := &Service{App: app.NewApp()}
+	isoPath := buildMGSVPlayDiscISO(t)
+	for _, gameName := range []string{
+		"Metal Gear Solid V - The Phantom Pain (USA, Europe) (En,Ja,Fr,De,Es,It,Pt,Ru) (Disc 1)",
+		"Metal Gear Solid V The Phantom Pain",
+	} {
+		resolved, err := service.resolveISOInstallType(gameName, isoPath, "god")
+		if err == nil {
+			t.Fatalf("%s: esperava falha cedo, veio %q sem erro", gameName, resolved)
+		}
+		msg := err.Error()
+		for _, want := range []string{"disco de instalacao sem o conteudo", "4B4E085E", "no content/ dir in ISO", "Default.xex (512 B)", "master/"} {
+			if !strings.Contains(msg, want) {
+				t.Fatalf("%s: erro sem %q: %v", gameName, want, err)
+			}
+		}
+	}
+}
+
 func TestResolveISOInstallTypePromotesNoGodDiscToXex(t *testing.T) {
 	service := &Service{App: app.NewApp()}
 	isoPath := buildAc4Disc2XexISO(t)

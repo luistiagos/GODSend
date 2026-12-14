@@ -77,3 +77,40 @@ Mutacao a conferir: trocar a condicao por "sempre god quando ha executavel" tem 
   errada. Fica fora desta task.
 - `infrastructure/helpers/helpers.go::isInstallDiscFolder` tambem le o disco do `default.xex`; num rip XEX do MGSV o disco
   jogavel seria tido como "instalacao". Sem caso concreto reportado (com uma pasta so, `FindXEXFolder` devolve ela mesma).
+
+## Estado
+
+Analise do dev (2026-12-14, execucao 20261214-1244), antes da edicao de codigo:
+
+- Abertos: `src/server/services/pipeline/disc_layout.go::resolveISOInstallType` (devolve `(string, error)`; `info`,
+  `execErr`, `layout`, `compatTitleID`, `compatDiscNumber` no escopo; o erro de falha cedo e o `return` dentro de
+  `if resolved == "content" && !layout.HasInstallableContent`), `models/compat.go::DiscCompat` (sem linha -> `god`),
+  `models/compat.go::DiscNumberFromName` (`ExtractDiscInfo(name).DiscNumber`, 0 sem marcador), `utils/iso2god.go::
+  extractExecInfo`/`findInDir` (busca `default.xex` sem diferenciar caixa: o `Default.xex` do MGSV e achado),
+  `utils/iso2god.go::ProbeISOContentSource` (erro = o da extracao + a raiz).
+- Teste 1 (`TestResolveISOInstallTypeMGSVPlayDiscWhoseXEXSaysDisc1GoesGODByTheNameDisc`) contra o codigo anterior:
+  `go test -count=1 -run TestResolveISOInstallType ./services/pipeline` -> FAIL com `disco de instalacao sem o conteudo
+  que a tabela de compatibilidade espera (TitleID=4B4E085E disco=1): contentExtract: no content/ dir in ISO; raiz da
+  ISO: master/, AvatarAssetPack (4 B), $SystemUpdate/, Default.xex (512 B), nxeart (4 B), mgo_x360.xex (512 B)` (a
+  mesma forma do erro 16400). Teste 2/3 (`...MGSVWithoutConflictingNameDiscStillFailsEarly`) verde antes (deve seguir).
+- FEITO: fix, testes, CHANGELOG e doc de multidisco (secao `## Correcao` abaixo). Mutacao "sempre god quando ha
+  executavel" reprovou `TestResolveISOInstallTypeFailsEarlyNamingTheRootWhenTheTableSaysContentAndTheISOHasNoTree` e
+  `...MGSVWithoutConflictingNameDiscStillFailsEarly` (arquivo restaurado).
+- Proximo passo: `go test -count=1 ./...` em `src/server`, `build --bug TASK-0021` do helper, `## Validacao`, commit
+  `TASK-0021: validacao: ...` e `entregar --bug TASK-0021`.
+
+## Correcao (pipeline 20261214-1244, rodada 1)
+
+- `src/server/services/pipeline/disc_layout.go::resolveISOInstallType`: so no ramo `resolved == "content" &&
+  !layout.HasInstallableContent` com `utils.ProbeISOContentSource` em erro: se `execErr == nil`,
+  `nameDisc := models.DiscNumberFromName(gameName)` != 0, != `compatDiscNumber` e
+  `models.DiscCompat(compatTitleID, nameDisc).InstallType != "content"` -> `resolved = "god"` com a linha
+  `DISC LAYOUT [<jogo>]: TitleID=... XEX declara disco=N, nome diz disco=M, a ISO nao tem content/ -> god`; em qualquer
+  outro caso o erro de falha cedo segue igual (mensagem e conteudo).
+- `src/server/services/pipeline/disc_layout_test.go`: `buildMGSVPlayDiscISO` (raiz medida no erro 16400) +
+  `TestResolveISOInstallTypeMGSVPlayDiscWhoseXEXSaysDisc1GoesGODByTheNameDisc` (Disc 2 -> god) e
+  `TestResolveISOInstallTypeMGSVWithoutConflictingNameDiscStillFailsEarly` ((Disc 1) e nome sem disco -> erro com
+  `4B4E085E`, `no content/ dir in ISO` e a raiz).
+- `CHANGELOG.md` (`[Unreleased]` / `### Fixed`) e `docs/reference/multi-disc-compatibility.md` ("Playable continuation
+  and special cases").
+- Plano de teste: sem ajuste.
