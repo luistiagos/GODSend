@@ -1,6 +1,6 @@
 ---
 fecha_por: prova
-tasks: [TASK-0024, TASK-0025]
+tasks: [TASK-0024, TASK-0025, TASK-0030]
 ---
 # Bug: pipeline — jogo que não foi encontrado em nenhuma fonte mostra "Verifique se sua internet está funcionando, pause VPN ou antivírus", e cliente e suporte vão atrás da causa errada
 
