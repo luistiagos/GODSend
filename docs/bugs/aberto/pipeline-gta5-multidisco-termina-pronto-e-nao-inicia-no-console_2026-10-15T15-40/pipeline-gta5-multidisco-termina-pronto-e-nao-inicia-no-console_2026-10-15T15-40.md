@@ -1,6 +1,6 @@
 ---
 fecha_por: prova
-tasks: [TASK-0022, TASK-0023]
+tasks: [TASK-0022, TASK-0023, TASK-0029]
 ---
 # Bug: GTA V (2 discos) termina "Pronto" na fila e não inicia no console — reincidência depois da correção 2.12.102/2.12.105
 
