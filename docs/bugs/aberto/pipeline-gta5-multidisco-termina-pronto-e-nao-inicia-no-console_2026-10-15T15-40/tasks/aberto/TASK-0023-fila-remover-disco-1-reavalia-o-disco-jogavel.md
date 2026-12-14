@@ -59,3 +59,25 @@ Analise (dev, 2026-12-14), antes do codigo:
 
 Fazer: chamar `d.App.SettleInstallDiscWaits` nos dois ramos; teste novo
 `src/server/interfaces/http/queue_remove_install_disc_test.go` (os 2 casos da task) vermelho sem a chamada.
+
+Nota (2026-12-14, depois da mutacao M3): o risco de "ressuscitar" no limpar tudo com o assentamento dentro do laco nao
+existe: o disco jogavel tambem esta em `keys` e e apagado de `JobQueue`/fila duravel na sua vez (e, se vier antes, ja
+esta suprimido). Assentar depois do laco ficou por clareza (so descarta vinculos), nao por necessidade; o caso 2 do
+teste e guarda de regressao, nao reprova a base.
+
+Feito: codigo + teste + CHANGELOG (commit `TASK-0023: fix(fila): ...`). Falta: build do helper, `## Validacao`, `entregar`.
+
+## Correcao (pipeline 20261214-1244, rodada 1)
+
+- `src/server/interfaces/http/handlers.go::handleQueueRemove` — ramo de um jogo: `d.App.SettleInstallDiscWaits(game)`
+  logo depois do `SuppressedJobs.Store`; limpar tudo: `SettleInstallDiscWaits(k)` para cada chave depois do laco. Por
+  que: a tarefa do Disco 1 removida ainda `Queued` nunca chega a `ReleaseGameJob` (onde a TASK-0022 assenta), e o disco
+  jogavel ficava "Pronto" prometendo uma tarefa inexistente.
+- Teste: `src/server/interfaces/http/queue_remove_install_disc_test.go` (2 casos da task).
+- `CHANGELOG.md`: a entrada da TASK-0022 complementada.
+
+## Observacoes
+
+- `src/server/interfaces/http/handlers_test.go::TestHandleQueueRetry` falhou 1 vez em `go test ./interfaces/http`
+  com `TempDir RemoveAll cleanup: ... pending_queue: The directory is not empty` (escrita assincrona depois do fim do
+  teste); 0/10 isolado na base e com o fix, 5/5 verdes no pacote com o fix. Intermitente e anterior a esta task.

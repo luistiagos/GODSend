@@ -1102,6 +1102,12 @@ func (d *Deps) handleQueueRemove(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 				}
 			}
 		}
+		// Only now, with every job suppressed: a playable disc waiting on a removed install
+		// disc is removed too, so its link is dropped instead of being written back as Error.
+		// [[pipeline-gta5-multidisco-termina-pronto-e-nao-inicia-no-console_2026-10-15T15-40]]
+		for _, k := range keys {
+			d.App.SettleInstallDiscWaits(k)
+		}
 		d.App.Logf("QUEUE: cleared %d job(s)", len(keys))
 		jsonSuccess(w, map[string]string{"status": "cleared", "count": fmt.Sprintf("%d", len(keys))})
 		return
@@ -1111,6 +1117,10 @@ func (d *Deps) handleQueueRemove(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	d.App.DeleteQueueJob(game)
 	d.App.IncompleteRelease.Delete(game)
 	d.App.SuppressedJobs.Store(game, struct{}{})
+	// A playable disc delivered "Pronto" on the promise that this job writes its install
+	// content turns into an error now: a job removed while still queued never reaches
+	// ReleaseGameJob. [[pipeline-gta5-multidisco-termina-pronto-e-nao-inicia-no-console_2026-10-15T15-40]]
+	d.App.SettleInstallDiscWaits(game)
 	safeName := helpers.SanitizeFilename(game)
 	if safeName != "" {
 		os.RemoveAll(filepath.Join(d.App.GetReadyDir(), safeName))
