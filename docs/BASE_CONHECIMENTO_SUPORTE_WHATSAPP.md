@@ -218,9 +218,9 @@ Utilize as respostas prontas abaixo para enviar diretamente ao cliente quando el
 > 
 > **Como resolver:**
 > 1. Baixe a atualização offline oficial da versão **17559** neste link da Microsoft: https://www.xbox.com/system-update-usb (arquivo `SystemUpdate_17559_USB.zip`, cerca de 110 MB). O Xbox Companion também abre esse link em *Preparar dispositivo > Como corrigir os avatares cinzas*.
-> 2. Extraia o ZIP **direto na raiz** de um pendrive formatado em FAT32. A pasta **`$SystemUpdate`** (com um cifrão, sem renomear) precisa ficar na raiz, e não dentro de outra pasta como `SystemUpdate_17559_USB`.
+> 2. Use **outro pendrive**, não o do BadAvatar: formatar apaga os jogos e o BadAvatar (quem só tem esse pendrive copia antes para o computador o que quer guardar). Formate-o em FAT32 (o Windows só formata FAT32 em pendrive de até 32 GB; acima disso oferece exFAT/NTFS, que o Xbox mostra como "Não Formatado") e extraia o ZIP **direto na raiz** dele. A pasta **`$SystemUpdate`** (com um cifrão, sem renomear) precisa ficar na raiz, e não dentro de outra pasta como `SystemUpdate_17559_USB`.
 > 3. Desconecte a internet do Xbox, insira o pendrive e ligue o console. Ele pedirá para atualizar os avatares. Aceite a atualização.
-> 4. Assim que os avatares ficarem coloridos, execute o preparador do Xbox Companion novamente no pendrive!"*
+> 4. Assim que os avatares ficarem coloridos, execute o preparador do Xbox Companion novamente no pendrive do BadAvatar!"*
 
 ---
 
