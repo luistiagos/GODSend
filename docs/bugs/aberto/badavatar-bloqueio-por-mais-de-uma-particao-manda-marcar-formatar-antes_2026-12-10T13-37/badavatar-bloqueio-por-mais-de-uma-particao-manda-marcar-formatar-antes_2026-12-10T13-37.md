@@ -1,6 +1,6 @@
 ---
 fecha_por: prova
-tasks: [TASK-0016]
+tasks: [TASK-0016, TASK-0026]
 ---
 # Bug: dispositivo com mais de uma partição é bloqueado, e a mensagem manda marcar "Formatar antes", que o próprio bloqueio desabilita
 
