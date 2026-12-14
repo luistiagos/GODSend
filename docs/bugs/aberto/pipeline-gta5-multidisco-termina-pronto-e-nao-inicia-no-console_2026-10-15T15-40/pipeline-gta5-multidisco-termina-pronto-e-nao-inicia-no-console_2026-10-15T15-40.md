@@ -1,3 +1,7 @@
+---
+fecha_por: prova
+tasks: [TASK-0022, TASK-0023]
+---
 # Bug: GTA V (2 discos) termina "Pronto" na fila e não inicia no console — reincidência depois da correção 2.12.102/2.12.105
 
 - **Detectado em:** 2026-10-15 18:10 UTC (relato de cliente no WhatsApp, sessão `161091405496378@lid`)
@@ -389,3 +393,127 @@ errado: o doc do bug B registra a correção de 02–03/12, e os quatro commits 
    versão do app antes de qualquer outro passo.
 5. T2 (Disco 2 entregue "Pronto" com o Disco 1 falhando depois) continua aberto, mas nesta passada nenhum cliente do Companion atual caiu
    nele. Na versão atual o Disco 2 sem o Disco 1 no destino falha alto (15684, 16208).
+
+## Planejamento (pipeline 20261214-1244, 2026-12-14)
+
+**Veredito:** corrigir — duas tasks `implementacao` para o que sobra de código deste bug (T2: o disco jogável entregue
+"com aviso" continua "Pronto" quando a tarefa do Disco 1 termina sem gravar). T1, T3 e T4 já estão feitos (seções acima);
+T5 (Alien Isolation) saiu como achado lateral.
+**Complexidade:** alta — multidisco + `app.go::LogStatus`/lane de jobs (critério de `docs/bugs/aberto/README.md`).
+**Severidade:** medio — só atinge um subconjunto (o disco jogável roda antes do Disco 1 e o Disco 1 termina mal); há
+contorno (a tarefa do Disco 1 aparece em vermelho e pode ser repetida), mas a Fila diz "Pronto" para um jogo que não inicia.
+**Fecha por:** `prova` — a Aceitação reproduz a Fila do chamado #586 nesta máquina. Sem `casador`: o defeito é silencioso
+(não gera erro próprio na telemetria; o erro do Disco 1 já é reportado).
+**Arquivos a alterar (reserva, por task no JSON):**
+- `src/server/app/app.go` — vínculo "disco jogável → tarefa do Disco 1", assentado em `ReleaseGameJob`; `LogStatus` `Ready` com vínculo falho vira `Error`
+- `src/server/services/pipeline/companion_content.go` — `requireInstallContent` registra/esquece o vínculo
+- `src/server/services/pipeline/install_content_test.go`, `src/server/app/install_disc_wait_test.go` (novo) — testes
+- `AGENTS.md` — invariante do `IncompleteRelease`/`pendingInstallDiscJob` (doc-sync)
+- `src/server/interfaces/http/handlers.go` (`handleQueueRemove`) + `src/server/interfaces/http/queue_remove_install_disc_test.go` (novo) — 2ª task
+
+### Causa raiz (símbolos abertos nesta sessão)
+
+- `services/pipeline/companion_content.go::requireInstallContent` (L387-431) — conjunto no job ou no destino → apaga
+  `IncompleteRelease` e entrega; senão, com `pendingInstallDiscJob` achando a tarefa do Disco 1 em `Queued`/`Processing`/
+  `Pending FTP`, grava o aviso "ainda sera gravado pela tarefa %q" em `IncompleteRelease` e **entrega** (retorna `nil`);
+  destino lido e incompleto → erro `release incompleta`. Não guarda nada que ligue o disco jogável à tarefa citada.
+- `::pendingInstallDiscJob` (L570-597) — varre `JobQueue` pelo mesmo `ReleaseTitle` e número do disco; ignora suprimidos;
+  só casa `Queued`/`Processing`/`Pending FTP`.
+- `app/app.go::LogStatus` (L154-183) — `Error` → loga `[JOB ERROR]` e traduz com `FormatErrorForUser`; `Ready` → anexa o
+  texto de `IncompleteRelease`; grava em `JobQueue` e `persistJobState`. **Nenhuma** transição de um jogo reavalia outro.
+- `app/queue_store.go::persistJobState` (L169-193) — `Ready` apaga o registro durável; depois disso um `Error` do mesmo
+  jogo não é persistido (`loadQueueJobLocked` falha). A troca de `Ready` para `Error` fica só em memória: não ressuscita o job.
+- `app/app.go::AcquireGameJob`/`ReleaseGameJob` (L299-318) — um `sync.Mutex` serializa os jobs pesados; a ordem entre
+  jobs que esperam não é garantida (dois goroutines: o `/trigger` de cada disco e o `enqueueCompanions`). `ReleaseGameJob`
+  roda em `defer` depois do pipeline inteiro (`handlers.go:604`, `:833`, `queue_resume.go:88`) — é o fim real do job.
+  Job cancelado ainda `Queued`: `AcquireGameJob` devolve `false` e o launcher retorna **antes** do `defer ReleaseGameJob`.
+- `services/pipeline/digital.go::processContentInstallFromISO` (L77) e `pipeline.go`/`minerva.go` — `LogStatus(.., "Error")`
+  **no meio** da cadeia de fallback (IA falha, `ProcessGameWithFallback` tenta o minerva). Por isso a reavaliação não pode
+  ser em `LogStatus` a cada `Error`.
+- `app/user_error.go::FormatErrorForUser` (ramo 1, `installDiscNumberRE` = `do Disco (\d+) em Content/`) — texto bruto com
+  `release incompleta` vira "Esta versão do jogo só funciona com o conteúdo de instalação do Disco N … Baixe também o Disco
+  N … e tente novamente". A mensagem nova reaproveita esse ramo; `user_error.go` e o renderer não mudam.
+- `interfaces/http/handlers.go::handleQueueRemove` (L1070-1120) — cancela, apaga de `JobQueue`/fila durável/
+  `IncompleteRelease` e suprime o jogo; não olha os discos que esperavam por ele.
+
+### Provas (comando literal → resultado)
+
+- `grep -rn "IncompleteRelease\|pendingInstallDiscJob" src/server --include=*.go` → gravado só em `companion_content.go:89,429`
+  e `handlers.go:894,896`; lido só em `app.go:169` (anexo do `Ready`). Nada relê o aviso depois da entrega.
+- `grep -n 'LogStatus(gameName, "Error"' src/server/services/pipeline/*.go` → 30+ pontos, inclusive `digital.go:77` dentro
+  de provedor da cadeia de fallback (erro intermediário confirmado pelos erros 10005/10008: "ia: … | minerva: …").
+- `grep -rn "ReleaseGameJob(\|AcquireGameJob(" src/server` → 3 launchers, todos `defer ReleaseGameJob` após o `Acquire`.
+- Chamado #586 (seção acima): Disco 2 `Pronto` com o aviso "ainda sera gravado pela tarefa …" e Disco 1 em erro — o estado
+  que a correção elimina.
+
+### Hipóteses descartadas (e por quê)
+
+- **Reavaliar em `LogStatus` a cada `Error` da tarefa do Disco 1:** descartada — `Error` sai no meio do fallback
+  (`digital.go:77`); o disco jogável viraria erro e o minerva ainda poderia gravar o Disco 1.
+- **Forçar a ordem "instalador primeiro" na fila:** descartada — o lane é um `sync.Mutex` sem fila ordenada; mudar a ordem
+  mexe no agendamento de todos os jogos e ainda não cobre o Disco 1 que falha depois (espaço, rede, remoção).
+- **Estado novo na Fila (ex.: "Incompleto"):** descartada — exige renderer + IPC; `Error` com o texto de release incompleta
+  já existe, já tem tradução para leigo e já é o que o Disco 2 recebe quando roda depois do Disco 1 falhar.
+- **Telemetria nova para a troca:** desnecessária — a falha do Disco 1 já sai como report com o nome do jogo.
+- **Alien Isolation como variante irmã (T5):** não é previsível — o Alien não está em `mandatoryInstallDiscs` e o conserto
+  depende de medir o conjunto de pacotes do Disco 1 (download com login). Virou achado lateral:
+  `docs/bugs/aberto/pipeline-alien-isolation-disco-2-sem-conteudo-do-disco-1-pede-disco_2026-12-14T13-00/`.
+
+### Tarefas
+
+- [ ] `fila-disco-jogavel-vira-erro-se-o-disco-1-falha` (implementacao) — `app.go` (vínculo + assentar em `ReleaseGameJob`
+  + `LogStatus` `Ready` com vínculo falho) e `companion_content.go::requireInstallContent` (registra/esquece) — teste novo em
+  `install_content_test.go`/`app/install_disc_wait_test.go`: Disco 2 `Ready` com o Disco 1 `Queued`, Disco 1 termina `Error`
+  → Disco 2 `Error`; erro intermediário seguido de `Ready` não vira; falha contra o código atual.
+- [ ] `fila-remover-disco-1-reavalia-o-disco-jogavel` (implementacao, depende da anterior) — `handlers.go::handleQueueRemove`
+  assenta o vínculo do jogo removido — teste novo `queue_remove_install_disc_test.go`.
+
+Limitação aceita: depois de reiniciar o app o vínculo se perde (o `Ready` do disco jogável não é durável).
+
+### Plano de teste
+
+- **Offline (sem slot):** `go test -count=1 ./app ./services/pipeline ./interfaces/http` em `src/server` com os casos novos;
+  `TestPlayableDiscDefersToAQueuedInstallDisc` e os vizinhos de `install_content_test.go` seguem verdes.
+- **T2 reprodução como o usuário:** o roteiro E2E (gravado pelo motor como `## Roteiro E2E`). A ordem "Disco 2 antes do
+  Disco 1" não é controlável pela tela de Busca (ela enfileira os dois discos do grupo e a ordem do lane é corrida), então só
+  o enfileiramento do Disco 2 sozinho vai pela rota `/register` + `/trigger` do backend da lane (o mesmo que
+  `browse:queue-game` chama, como o T1 fez); o resto — Fila, remover, mensagens — pela UI.
+- **Controle positivo:** na base (`deploy --at-base`), o mesmo caminho termina com o Disco 2 `Pronto — ATENCAO: o conteudo de
+  instalacao do Disco 1 ainda sera gravado pela tarefa …` e o Disco 1 vermelho (ou removido), como no print do chamado #586.
+- **T3 regressão direcionada:** par na ordem boa (Disco 1 antes) termina com os dois `Pronto` e sem aviso; Disco 2 depois do
+  Disco 1 falhar continua `release incompleta` (já é assim); "limpar tudo" na Fila não ressuscita nenhum job; `go test
+  -count=1 ./...` em `src/server` e `npm --prefix src/electron-app run test:safety` sem falha nova.
+
+### Sessões seguintes
+
+- dev `fila-disco-jogavel-vira-erro-se-o-disco-1-falha`: effort high, ultrathink sim — estado compartilhado (`sync.Map`,
+  lane de jobs) num ponto por onde passam todas as transições; o caminho de erro intermediário é sutil.
+- dev `fila-remover-disco-1-reavalia-o-disco-jogavel`: effort medium, ultrathink não — chamada nova num handler com o
+  método da task anterior; cuidado só com o "limpar tudo".
+- Aceitação (lote): ~1 h de download do IA (Disco 2 ≈ 7,4 GB; Disco 1 ≈ 8,2 GB), com o pendrive de teste.
+
+## Roteiro E2E
+
+**Item:** o disco jogavel do GTA V (Redump `(Disc 2) (Play)`) entregue "Pronto" com o aviso "o conteudo de instalacao do Disco 1 ainda sera gravado pela tarefa ..." passa a `Erro` quando a tarefa do Disco 1 termina sem gravar (falha ou e removida da Fila). Chamado #586.
+
+**Preparo (as duas rodadas, base e lane):** app em modo dev (`npm start`) no slot; copiar `%APPDATA%\xbox-360-companion-electron\config.json` para a evidencia e devolver no fim; login do Internet Archive automatico (conta compartilhada) ativo; espaco livre no PC para ~16 GB de scratch. Nomes exatos do catalogo: `Grand Theft Auto V (World) (En,Fr,De,Es,It,Pt,Zh,Ko,Pl,Ru) (Disc 1) (Install)` e `... (Disc 2) (Play)`.
+
+**Por que o Disco 2 e enfileirado pela rota:** a tela de Busca enfileira os dois discos do grupo e a ordem de execucao no lane e corrida (no T1 de 15/10 o Disco 1 rodou primeiro). Para o Disco 2 rodar antes, enfileirar SO o Disco 2 com as mesmas chamadas do `browse:queue-game`: `GET /register?game=<Disco 2>&ip=&drive=Hdd1:&platform=xbox360&mode=local&install_type=god&local_root=<destino>` e `GET /trigger?game=<Disco 2>&platform=xbox360&install_type=god&priority=huggingface,ia,minerva` no backend da lane (porta `serverPort`). O `/trigger` auto-enfileira o Disco 1 (`TRIGGER MULTI-DISC: Auto-enqueuing companion disc`), que fica `Na fila` atras do Disco 2. Todo o resto e pela UI (tela Fila).
+
+**Caminho A (principal, pendrive de teste `USB DISK 2.0` serial `247700023090`, lock em `C:\projects\.pendrive-teste-247700023090.lock`):**
+1. Confirmar o disco pelo serial; esvaziar o pendrive (descartavel), deixando ~14,4 GB livres. Destino = raiz do pendrive.
+2. Enfileirar o Disco 2 como acima. Na Fila: Disco 2 `Processando`, Disco 1 `Na fila`.
+3. Esperar o Disco 2 (~30 min de IA). Sinal intermediario (igual na base e na lane): Disco 2 `Pronto` com "ATENCAO: o conteudo de instalacao do Disco 1 ainda sera gravado pela tarefa ..."; no console do backend `MULTI-DISC [... (Disc 2) (Play)]: ATENCAO ...`.
+4. O Disco 1 roda e falha por falta de espaco (GOD do Disco 2 = 7,89 GB gravados; o conjunto do Disco 1 = 7,69 GB; sobram ~6,5 GB). Disco 1 em vermelho com a mensagem de espaco.
+5. **Sinal do sintoma (base, controle positivo):** o Disco 2 continua `Pronto` com o aviso "ainda sera gravado pela tarefa ...", com a tarefa citada vermelha — a Fila do chamado #586.
+6. **Lane (correcao):** assim que o Disco 1 termina em erro, o Disco 2 deixa de ser `Pronto` e fica `Erro` com "Esta versao do jogo so funciona com o conteudo de instalacao do Disco 1 ... Baixe tambem o Disco 1 deste jogo ...". No console do backend: `[JOB ERROR] ... (Disc 2) (Play): release incompleta: ... do Disco 1 em Content/0000000000000000/545408A7/00000002 ...`. Print da Fila (PrintWindow/`page.screenshot`).
+
+**Caminho B (sem o pendrive, ou complemento barato):** destino = pasta local vazia (botao de pasta no computador). Passos 2-3 iguais. Com o Disco 1 `Processando` (baixando) ou ainda `Na fila`, remover a tarefa do Disco 1 na Fila (botao de remover). Base: o Disco 2 continua `Pronto` com o aviso que cita uma tarefa que nem existe mais. Lane: o Disco 2 vira `Erro` com a mesma mensagem do passo 6. Sem pendrive, o Caminho A vai para "falta para close" no `## Status`.
+
+**Regressao direcionada (T3):**
+- `go test -count=1 ./...` em `src/server` e `npm --prefix src/electron-app run test:safety` na lane: sem falha nova.
+- Testes novos das duas tasks (`install_content_test.go`, `app/install_disc_wait_test.go`, `interfaces/http/queue_remove_install_disc_test.go`) verdes.
+- Ordem boa coberta pelos testes de unidade (Disco 1 `Ready` antes/depois -> Disco 2 continua `Pronto`; erro intermediario de provedor seguido de sucesso nao vira o Disco 2). Se sobrar tempo no slot: par enfileirado pela Busca numa pasta local, Disco 1 primeiro -> os dois `Pronto`, sem aviso.
+- Fila: "limpar tudo" com o Disco 2 `Pronto` e o Disco 1 `Na fila` -> Fila vazia, nada volta depois de alguns segundos nem ao reabrir o app.
+
+**Falta para close (fora desta maquina):** boot no console (nao ha console de teste).

@@ -1,3 +1,7 @@
+---
+fecha_por: dono
+motivo: "O fatal crash ocorre no console (DashLaunch) durante o jogo; sem console de teste e sem o crashlog.txt do HD do cliente nao ha causa a corrigir. Destrava: suporte obter o crashlog.txt da raiz do HD (e Aurora/Data/Logs) do cliente do chamado #254, ou reproducao numa versao >= 2.12.128 com badavatar-1.3."
+---
 # Bug: Jogos pesados (`GTA V`, `Red Dead Redemption`) fecham com `"fatal interceptor crash"` em HD externo preparado no BadAvatar (jogos leves abrem)
 
 - **Detectado em:** 2026-11-17 22:26 (triagem do chamado `#254` do painel, sessao `268796283584649@lid`, `guilhermeportoexpress@gmail.com`)
@@ -50,3 +54,50 @@ Sem o `crashlog.txt` da raiz do HD externo do cliente (ou logs da Aurora na epoc
 
 - [ ] `crashlog.txt` coletado ou reproducao obtida em versao `>= 2.12.128` (`badavatar-1.3`)
 - [ ] Causa raiz isolada e corrigida (se defeito do app/payload) ou descartada com prova
+
+## Planejamento (pipeline 20261214-1244, 2026-12-14)
+
+**Veredito:** bloqueado — zero tasks: o crash acontece no console (DashLaunch `exchandler` durante o jogo), so o console ou o `crashlog.txt` do HD do cliente provam a causa, e nao ha console de teste nem o dump; destrava com o `crashlog.txt` da raiz do HD (ou reproducao do cliente numa versao `>= 2.12.128` com `badavatar-1.3`).
+**Complexidade:** alta — crash em runtime no console, causa nao isolada (criterio de `docs/bugs/aberto/README.md`: nenhuma faixa cobre "so o console reproduz"; manual: isso e `bloqueado`).
+**Severidade:** alto — jogos pesados (GTA V, Red Dead Redemption) nao abrem no HD externo do cliente; jogos leves abrem (subconjunto, sem contorno conhecido).
+**fecha_por:** `dono` — nem esta maquina (sem console) nem uma medida do app (o crash nao passa pelo Companion) provam a correcao.
+**Arquivos a alterar (reserva da onda):** nenhum.
+
+### Causa raiz (simbolos abertos)
+
+Nao isolada. O que o codigo do app faz, aberto nesta sessao (worktree em `3f8c9e0e`):
+
+- `src/electron-app/infrastructure/readyToPlayConfiguration.ts::generateReadyToPlayLaunchIni` — escreve o `launch.ini` com `Default = Usb:\Aurora\default.xex`, `Dumpfile = Usb:\crashlog.txt`, `noupdater`, `liveblock`, `livestrong = false`, `contpatch`, `xblapatch`, `licpatch`. **Nao carrega nenhum `plugin1..5`**: a causa classica de "fatal crash" em jogo pesado no RGH (plugin residente comendo memoria, ex. xbdm/JRPC) nao vem do app. Nada no `launch.ini` muda por tamanho de jogo.
+- `src/electron-app/infrastructure/consoleCrashArtifacts.ts::collectConsoleCrashArtifacts` — le `crashlog.txt` da raiz e `Aurora/Data/Logs` so de dispositivo preparado por este app; em erro de leitura poe o caminho em `unreadable` e segue (nunca lanca ao chamador).
+- Unico call-site: `src/electron-app/services/fixedBadAvatarPreparationService.ts::reportConsoleCrashArtifacts` (linha ~292), dentro de `prepareFixedBadAvatarDevice`; envia `badavatar-console-crash` a telemetria; em erro so registra `BADAVATAR_CRASH` no log e devolve 0. Ou seja: o dump so chega quando o cliente PREPARA o dispositivo de novo — o cliente do `#254` so abriu "Jogos Instalados" (`[156115]`), entao o dump (se existiu) nunca chegou. Registrado como achado lateral (abaixo).
+
+### Provas (comando literal -> resultado)
+
+- `grep -n "plugin\|Plugin\|exchandler\|Dumpfile" src/electron-app/infrastructure/readyToPlayConfiguration.ts` -> so a linha `Dumpfile = Usb:\\crashlog.txt` (nenhum plugin, nenhum ajuste de `exchandler`).
+- `grep -rn "consoleCrashArtifacts\|collectConsoleCrash\|badavatar-console-crash" src/electron-app --include=*.ts` (fora do proprio arquivo) -> so `services/fixedBadAvatarPreparationService.ts:6,8,292,300` e um comentario em `services/preparedDeviceState.ts:25`.
+- O doc ja registra: nenhum `badavatar-console-crash` deste cliente na telemetria `errors`; versao provada `v2.12.110` (erro `11367`).
+
+### Hipoteses descartadas (e por que)
+
+- **Plugin do `launch.ini` gerado pelo app consumindo memoria em jogo pesado** — descartada: `generateReadyToPlayLaunchIni` nao escreve `plugin*` (prova acima).
+- **H3 (duas entradas de GTA V)** — nao explica sozinha: o Red Dead Redemption (jogo de 1 disco) tem o mesmo sintoma (`[156136]`).
+- H1 (FAT32 sujo/gravacao parcial na `v2.12.110`) e H2 (I/O/alimentacao do HD mecanico ou payload `badavatar-1.1` sob leitura pesada) **seguem abertas**: as duas so se distinguem pelo `crashlog.txt` (modulo/endereco da excecao) ou pelo `chkdsk` do HD do cliente; nenhuma reproduz nesta maquina (sem console, sem o HD).
+
+### Tarefas
+
+Nenhuma (`bloqueado`). O que destrava, e quem faz:
+1. **Suporte/dono (com o cliente do `#254`):** pedir o `crashlog.txt` da raiz do HD e o print de `Aurora/Data/Logs/`, ANTES de qualquer novo preparo/reparo; e confirmar se o crash persiste apos atualizar para `>= 2.12.128` (`badavatar-1.3`, diagnostico `CHKDSK`). Se o cliente preparar o HD de novo numa versao atual, o `crashlog.txt` sobe sozinho como `badavatar-console-crash` (procurar pela conta/maquina dele em `errors`).
+2. Com o dump: identificar modulo/endereco, reabrir este bug para planning com a causa e o teste.
+
+Achado lateral registrado (fora desta execucao): `docs/bugs/aberto/badavatar-crashlog-do-console-so-e-coletado-no-proximo-preparo_2026-12-14T13-00/` — coletar o `crashlog.txt` tambem quando o dispositivo preparado e aberto em "Jogos Instalados", o que teria trazido o dump deste caso sem depender do cliente.
+
+### Plano de teste
+
+- **Offline (sem slot):** nada a provar: nao ha codigo a mudar.
+- **T2 reproducao como o usuario:** so no console Xbox 360 com HD externo preparado, abrindo GTA V / Red Dead Redemption pela Aurora; sinal: banner `Fatal Crash Intercepted!` e `crashlog.txt` na raiz do HD. Sem console de teste (manual, secao Teste) -> fica para o cliente.
+- **Controle positivo:** nao ha (sem console).
+- **T3 regressao direcionada:** nao se aplica (nenhuma mudanca).
+
+### Sessoes seguintes
+
+- Nenhuma nesta execucao (zero tasks).

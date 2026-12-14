@@ -1,3 +1,8 @@
+---
+fecha_por: prova
+casador: {texto: "disco de instalacao sem o conteudo que a tabela de compatibilidade espera (TitleID=4B4E085E disco=1)", componente: "xbox-360-companion/pipeline"}
+tasks: [TASK-0021]
+---
 # Bug: `resolveISOInstallType` classifica disco jogável (`Metal Gear Solid V: The Phantom Pain - Disc 2`) como `content` e falha com `no content/ dir in ISO`
 
 - **Detectado em:** 2026-11-17 22:26 (triagem do chamado `#232` do painel, sessao `161091405496378@lid`, `cfmota418@hotmail.com`)
@@ -80,3 +85,99 @@ medido, não só pela presença do executável.
 - [ ] Corrigir `resolveISOInstallType` para nao forcar `content` em disco jogavel sem `content/`
 - [ ] Teste unitario automatizado cobrindo o caso
 - [ ] `go test -count=1 ./...` aprovado em `src/server`
+
+## Planejamento (pipeline 20261214-1244, 2026-12-14)
+
+**Veredito:** corrigir — uma task `implementacao` (`mgsv-disc2-god-pelo-disco-do-nome`): no ramo de falha cedo de
+`resolveISOInstallType`, quando o disco do nome contradiz o do XEX e a linha da tabela pelo disco do nome nao e `content`,
+o disco jogavel sai GOD em vez de falhar.
+**Complexidade:** baixa — um simbolo (`disc_layout.go::resolveISOInstallType`, so o ramo que hoje ja falha) + teste com ISO
+sintetica que reaproveita os helpers existentes.
+**Severidade:** medio — o jogo (MGSV Disc 2, IA e Minerva) nao instala de jeito nenhum depois de ~7 GB de download, mas so
+esse subconjunto de titulos; o resto do pipeline nao e afetado.
+**Arquivos a alterar (reserva da onda):**
+- `src/server/services/pipeline/disc_layout.go` — a regra nova no ramo de falha cedo
+- `src/server/services/pipeline/disc_layout_test.go` — fixture `buildMGSVPlayDiscISO` e 3 casos
+- `docs/reference/multi-disc-compatibility.md` — uma linha em "special cases"
+
+### Causa raiz (simbolos abertos)
+
+- `services/pipeline/disc_layout.go::resolveISOInstallType` — `compatDiscNumber := info.DiscNumber` e so cai em
+  `models.DiscNumberFromName(gameName)` quando o XEX diz 0; `rec := models.DiscCompat(compatTitleID, compatDiscNumber)`; com
+  `rec.InstallType == "content"` e sem `layout.HasInstallableContent`, chama `utils.ProbeISOContentSource` e, em erro, devolve
+  `disco de instalacao sem o conteudo que a tabela de compatibilidade espera (TitleID=%08X disco=%d): ...` (falha cedo, desde
+  `95748a1`). Chamadores: `pipeline.go:58` (`ProcessLocalISO`), `pipeline.go:305`, `digital.go:195`, `minerva.go:150` — todos
+  propagam o erro e o job vai para `Error`.
+- `models/compat.go::DiscCompatTable` — `{0x4B4E085E, 1}: content` (MGSV Disco 1 = instalacao); nao ha linha para o disco 2
+  (`DiscCompat` devolve o default `god`). `models.GuessTitleIDFromMultiDiscName` conhece "phantom pain" -> `4B4E085E`.
+- `models/compat.go::DiscNumberFromName` — `ExtractDiscInfo(name).DiscNumber`; `(Disc 2)` e `[DVD2]` dao 2.
+- **Causa, agora medida:** o `Default.xex` do Disc 2 (o disco jogavel) declara `disco=1`. A tabela casa a linha do Disco 1
+  (`content`), a ISO nao tem `content/`, e o job falha. A hipotese do doc ("o XEX declara DiscNumber = 1") esta confirmada.
+- `requested` nao influi: `resolveISOInstallType` so respeita o pedido quando e `xex`; `ProcessLocalISO` com tipo `xex` nem
+  chama a funcao.
+
+### Provas (comando literal -> resultado)
+
+- Telemetria (somente leitura, `chamado.q` da skill `triagem-chamados` do `digitalstoregamesproject`, `/diag/query`):
+  `SELECT id, time, user_agent, LEFT(message,600) m FROM errors WHERE (message LIKE '%4B4E085E%' OR message LIKE '%Metal Gear Solid V%' OR message LIKE '%Phantom Pain%') ORDER BY id DESC`
+  -> 4 linhas; a nova, `16400` (`2026-12-12T12:35:09`, `pipeline v2.12.145`, ja com a falha cedo):
+  `ia: disco de instalacao sem o conteudo que a tabela de compatibilidade espera (TitleID=4B4E085E disco=1): contentExtract: no content/ dir in ISO; raiz da ISO: master/, AvatarAssetPack (13799424 B), $SystemUpdate/, Default.xex (36884480 B), nxeart (577536 B), mgo_x360.xex (27475968 B)`.
+  Raiz de disco jogavel (executavel de 36 MB + `mgo_x360.xex` do Metal Gear Online), sem `content/`. Os outros: `12520`/`11420`
+  (o sintoma antigo, `no content/ dir in ISO`) e `10668` (Disc 1, estagnacao no IA, outra causa).
+- `SELECT * FROM error_logs WHERE error_id=16400` -> 3 linhas: hf "nao encontrado", ia (a acima), minerva "sem fontes ativas
+  (seeders: 0)". O IA serve a ISO (o download completou e a sonda leu a raiz).
+- Catalogo: `cache/xbox360.json` tem o Disc 2 em `microsoft_xbox360_m_part2`; `cache/minerva_xbox360.json` tambem.
+
+### Hipoteses descartadas (e por que)
+
+- **Cair para GOD sempre que ha `default.xex` e nao ha `content/`:** ja descartada no doc de GTA V (T3): o Disco 1 de GTA V sem
+  `content/` tem `default.xex` (disco 1/2) e viraria o instalador entregue como jogo. A regra planejada exige o conflito
+  nome x XEX, que o GTA V Disco 1 nao tem.
+- **Acrescentar `{0x4B4E085E, 2}: god` na tabela:** nao muda nada — a busca usa o disco 1 que o XEX declara.
+- **Preferir sempre o disco do nome ao do XEX:** muda a classificacao de todo disco (inclusive os que hoje funcionam, e nomes
+  sem marcador ou com `[DVDn]` errado); a regra fica restrita ao ramo que hoje ja falha com certeza.
+- **Caso especial so para MGSV (como o do Blacklist):** funciona, mas a regra geral cobre do mesmo jeito qualquer disco jogavel
+  de Alien/BF4/Saints Row/GTA cujo XEX declare o disco errado, sem tocar nos que funcionam.
+
+### Tarefas
+
+- [ ] `mgsv-disc2-god-pelo-disco-do-nome` (`implementacao`) — `disc_layout.go::resolveISOInstallType`, ramo de falha cedo:
+  `nameDisc := models.DiscNumberFromName(gameName)`; com `execErr == nil`, `nameDisc != 0`, `nameDisc != compatDiscNumber` e
+  `models.DiscCompat(compatTitleID, nameDisc).InstallType != "content"` -> `god` + `Logf`; senao o erro de hoje — teste
+  `disc_layout_test.go` com ISO MGSV sintetica (XEX `4B4E085E` disco 1, raiz medida): `(Disc 2)` -> `god` (vermelho antes),
+  `(Disc 1)` e nome sem disco -> continua erro; teste do GTA V Disco 1 continua verde.
+
+Nao ha variante irma com task: `handlers.go::handleDiscInfo` (dica da tela do Catalogo) e `helpers.go::isInstallDiscFolder`
+(rip XEX) usam a mesma busca pelo disco do XEX, mas nenhum produz falha concreta (o pipeline reclassifica depois do download;
+com uma pasta so, `FindXEXFolder` a devolve) — anotados em `## Observacoes` da task.
+
+### Plano de teste
+
+- **Offline (sem slot):** `go test -count=1 ./services/pipeline ./models ./utils` e `./...` em `src/server`; o caso `(Disc 2)`
+  vermelho contra o codigo atual; mutacao "god sempre que ha executavel" reprova o teste do GTA V Disco 1.
+- **T2 reproducao como o usuario (E2E, no slot):** app da lane (`npm start`), Configuracoes com destino numa pasta local (o bug
+  nao depende de FAT32/USB); Catalogo `xbox360` -> `Metal Gear Solid V - The Phantom Pain (USA, Europe) (En,Ja,Fr,De,Es,It,Pt,Ru) (Disc 2)`
+  -> Instalar (metodo GOD); acompanhar na Fila. Sinal: com o fix a tarefa termina `Ready` e o destino tem
+  `Content/0000000000000000/4B4E085E/00007000/<hash>` (+ `<hash>.data/`); o console do backend mostra a linha
+  `DISC LAYOUT [...]` com XEX disco=1 x nome disco=2 -> god.
+- **Controle positivo:** `deploy --at-base` e o mesmo caminho na base: a tarefa vai para erro com
+  `disco de instalacao sem o conteudo que a tabela de compatibilidade espera (TitleID=4B4E085E disco=1)` e a raiz listada.
+- **T3 regressao direcionada:** os testes do `disc_layout_test.go` (GTA V Disco 1 com e sem arvore, AC4 Disc 2 -> xex,
+  Batman content sem `default.xex`), `models` (tabela/nomes) e `go test ./...`; `test:safety` do Electron.
+
+### Sessoes seguintes
+
+- dev: effort high, ultrathink nao — logica pequena e localizada, mas no pipeline de classificacao de disco (manual: `high`).
+- teste (Aceitacao): download de ~7 GB do IA nas duas arvores; IA fora do ar/estagnado = ambiente, nao reprovacao.
+
+## Roteiro E2E
+
+**Caminho do usuario (T2):** app da lane (`npm start`); Configuracoes com destino numa pasta local vazia (o bug nao depende de FAT32/USB). Catalogo, plataforma `xbox360`, `Metal Gear Solid V - The Phantom Pain (USA, Europe) (En,Ja,Fr,De,Es,It,Pt,Ru) (Disc 2)` -> Instalar com metodo GOD. Acompanhar na Fila ate terminar (download de ~7 GB pelo Internet Archive; Minerva costuma estar sem seeders).
+
+**Sinal do sintoma (controle positivo, `deploy --at-base`):** a tarefa vai para erro com `disco de instalacao sem o conteudo que a tabela de compatibilidade espera (TitleID=4B4E085E disco=1): contentExtract: no content/ dir in ISO; raiz da ISO: master/, ... Default.xex ..., mgo_x360.xex ...`; nada gravado no destino.
+
+**Com o fix:** a tarefa termina `Ready`; o destino tem `Content/0000000000000000/4B4E085E/00007000/<hash>` e `<hash>.data/`; o console do backend na Home mostra a linha `DISC LAYOUT [...]` dizendo XEX disco=1 x nome disco=2 -> god. Sem a mensagem de erro acima.
+
+**Regressao direcionada (T3):** `go test -count=1 ./...` em `src/server` (em especial `services/pipeline/disc_layout_test.go`: GTA V Disco 1 sem arvore continua falhando cedo, com arvore `00000001` continua content, AC4 Disc 2 continua xex) e `npm --prefix src/electron-app run test:safety`, sem fail novo.
+
+**Ambiente:** IA fora do ar, lento ou estagnado no download e ambiente, nao reprovacao; nesse caso o maximo e o teste offline.

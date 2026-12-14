@@ -1,3 +1,7 @@
+---
+fecha_por: dono
+motivo: "Depende do dono: a 2.12.150 publicada continua sem assinatura Authenticode porque nao ha certificado configurado; build-and-upload.ps1::Invoke-AuthenticodeSign ja assina backend e portatil quando SIGNING_CERT_PATH/SIGNING_CERT_PASSWORD estao no build.properties - destrava contratando o certificado de assinatura de codigo e configurando-o antes da proxima publicacao."
+---
 # Bug: o `xboxcompanion.exe` publicado é barrado no DOWNLOAD pelo SmartScreen do Edge ("fornecedor desconhecido") e o cliente não consegue nem começar
 
 - **Detectado em:** 2026-10-06 17:49 (chamado #148 do painel, sessão `12210927591471@lid`, telefone `554196336064`)
@@ -180,3 +184,54 @@ Sem mudança em relação ao planejamento de 2026-10-10 (acima): `src/electron-a
 
 - dev: não há (sem-codigo).
 - teste: não há (sem-codigo).
+
+## Planejamento (pipeline 20261214-1244, 2026-12-14)
+
+**Veredito:** bloqueado — zero tasks: o binário publicado hoje (2.12.150) continua sem assinatura Authenticode e o dono ainda não configurou certificado; a infraestrutura de assinatura já existe em `build-and-upload.ps1`, então o que destrava é o dono contratar o certificado de assinatura de código e pôr `SIGNING_CERT_PATH`/`SIGNING_CERT_PASSWORD` no `build.properties` (ou no ambiente) antes do próximo `build-and-upload.ps1`. Não há código que o pipeline possa mudar para fazer o aviso sumir sem o certificado.
+**Complexidade:** média — empacotamento/release (`build-and-upload.ps1`, `electron-builder`), pelo critério do `docs/bugs/aberto/README.md`.
+**Severidade:** medio — falha com contorno (▼ ao lado de "Excluir" → "Manter mesmo assim", provado em campo no #148; o guia do agente com esse contorno está `no-ar` no digitalstoregamesproject), atinge o subconjunto que baixa logo depois de cada release.
+**Fecha por:** `dono` (gravado no frontmatter) — o sintoma é o SmartScreen do navegador do cliente, que depende de reputação do arquivo/certificado na Microsoft: nem esta máquina nem uma medida do app (que ainda não existe na máquina do cliente no momento do aviso) provam que ele sumiu. O que a máquina prova (cabeçalho PE com `size > 0`) é condição necessária, não suficiente.
+**Arquivos a alterar (reserva da onda):** nenhum.
+
+### Causa raiz (simbolos abertos: `arquivo::simbolo` — faz X; em erro, Y)
+
+- `build-and-upload.ps1::Invoke-AuthenticodeSign` (linhas 151-190) — assina com `signtool sign /f $SIGNING_CERT_PATH ... /fd SHA256 /tr $TIMESTAMP_SERVER`; **sem `SIGNING_CERT_PATH` imprime `[SIGN] Aviso: Nenhum certificado ...` e retorna sem assinar**; certificado ausente no caminho, `signtool` não encontrado ou exit code ≠ 0 também só dão `Write-Warning` e seguem: a release sai sem assinatura, sem falhar. Chamado para `dist/godsend*.exe` logo depois do `npm run build:server` (linhas 334-336) e para cada portátil antes do upload (linha 356).
+- `build-and-upload.ps1` linhas 124-127 — `SIGNING_CERT_PATH`, `SIGNING_CERT_PASSWORD`, `SIGNTOOL_PATH` vêm do ambiente ou do `build.properties`. **No `build.properties` da árvore principal não há nenhuma chave `*SIGN*`** (prova abaixo): por isso a 2.12.150 saiu sem assinatura.
+- `src/electron-app/package.json::build.win` — continua `"forceCodeSigning": false` e `"signAndEditExecutable": false` (linhas 146-147). **Correção do registro de 2026-10-12:** a lista "Infraestrutura de código preparada (2.12.127)" acima diz que `signAndEditExecutable: false` foi removida; não foi (`git log -S signAndEditExecutable -- src/electron-app/package.json` só acha `55c94bb0`, a reestruturação do repo). Efeito: o `.exe` do Electron DENTRO do portátil não é assinado; o arquivo que o navegador baixa (o portátil NSIS) é assinado pelo `Invoke-AuthenticodeSign`, que é o que o SmartScreen do download avalia.
+
+### Provas (comando literal -> resultado)
+
+- `curl -sI https://versions.digitalstoregames.com/xboxcompanion.exe` → `200`, `application/x-msdownload`, `Content-Length: 589608397`, `Last-Modified: Mon, 14 Dec 2026 04:32:39 GMT`; `version.json` → `2.12.150`, `releaseDate 2026-12-14`.
+- `curl -s -r 0-4095 -o head.bin <url>` + leitura do `IMAGE_DIRECTORY_ENTRY_SECURITY` (índice 4, `magic 0x10b`) → **`SECURITY offset 0 size 0`**: a 2.12.150 também sai sem assinatura.
+- `grep -oE "^\s*\$?[A-Za-z_]*SIGN[A-Za-z_]*\s*=" C:/projects/Downloader-XBOX360-XEX-HDD-Games/build.properties` → nada (rc 1): nenhum certificado configurado (só os nomes de chave foram lidos, não valores).
+- `git log --oneline -S "Invoke-AuthenticodeSign" -- build-and-upload.ps1` → `900e9394`: a infraestrutura de assinatura já está no `main`.
+- `ls src/electron-app/tests/unit/ | grep -i authent` → `authenticodeSigning.test.cjs` existe.
+
+### Hipoteses descartadas (e por que)
+
+- **"Falta código para assinar"** (o que os planejamentos de 2026-10-10/12 previam como item `corrigir` futuro): descartada — `Invoke-AuthenticodeSign` já assina backend e portátil quando há certificado; o que falta é só o certificado e a configuração local do dono.
+- **"Ligar `signAndEditExecutable` resolve"**: descartada — sem certificado o electron-builder não assina nada; e o SmartScreen do download olha o portátil, que o script já cobre.
+- **Link/servidor**: continua descartado (planejamento de 2026-10-10).
+
+### Tarefas
+
+Nenhuma task (destino `bloqueado`). O que destrava, na ordem:
+
+- [ ] **Dono:** contratar o certificado de assinatura de código (OV/EV de uma CA, ou assinatura em nuvem — o `Invoke-AuthenticodeSign` atual só aceita `.pfx` por `/f`; certificado em token/HSM ou Azure Trusted Signing exige trocar os argumentos do `signtool`, e isso vira item `corrigir` novo).
+- [ ] **Dono:** pôr `SIGNING_CERT_PATH`, `SIGNING_CERT_PASSWORD` (e `SIGNTOOL_PATH`, se o Windows SDK não estiver no PATH) no `build.properties` da árvore principal (modelo em `build.properties.example`, linhas 13-15) e rodar o `build-and-upload.ps1` de sempre; conferir no log `[SIGN] OK` para os 3 backends e o portátil.
+- [ ] **Prova depois da release assinada:** o mesmo teste de cabeçalho PE no arquivo publicado com `size > 0`, e `Get-AuthenticodeSignature` = `Valid` no arquivo baixado; o `sha256` do `version.json` tem de bater com o arquivo assinado (o script assina antes do upload, então já sai certo).
+- [ ] **Depois:** reabrir esta demanda num pipeline só se aparecer código a mudar (certificado que não é `.pfx`, ou assinar também o `.exe` do Electron interno pelo electron-builder).
+
+**Observacoes (sem cenário concreto hoje, não viram achado):** (1) `Invoke-AuthenticodeSign` só avisa quando a assinatura falha (`Write-Warning`), então com certificado configurado e `signtool` quebrado a release sai sem assinatura e o `build-and-upload.ps1` termina verde — vale tornar fatal quando `SIGNING_CERT_PATH` está definido; (2) a variável local `$args` sobrescreve a automática do PowerShell dentro da função (funciona, mas é frágil).
+
+### Plano de teste
+
+- **Offline (sem slot):** o teste do cabeçalho PE contra o arquivo publicado: hoje (2.12.150) `size 0`; depois da release assinada, `size > 0` e `Get-AuthenticodeSignature` `Valid`.
+- **T2 reproducao como o usuario (E2E, no slot):** dispensada — bug de distribuição (download no navegador, antes de o app existir na máquina); o app da lane não participa. Receita para o dono quando houver release assinada: Edge pt-BR, abrir o link publicado; sinal = a segunda janela não diz mais "fornecedor desconhecido" (com certificado novo pode continuar o aviso de reputação por um tempo).
+- **Controle positivo:** o arquivo publicado hoje (2.12.150) sem bloco de assinatura.
+- **T3 regressao direcionada:** a do planejamento de 2026-10-10 (launcher do portátil ainda extrai e abre; backend assinado ainda é lançado; `sha256` do `version.json` gerado depois de assinar).
+
+### Sessoes seguintes
+
+- dev: não há (bloqueado no dono).
+- teste: não há (bloqueado no dono).

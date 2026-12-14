@@ -1,3 +1,7 @@
+---
+fecha_por: dono
+motivo: "Codigo ja corrigido (a108ebc, ae9cf2f) e publicado na 2.12.149, com teste do formato (root_content_test.go) e medicao de ponta a ponta em 2026-12-13 (Ready com os 4 PIRS do Disco 1); falta so o boot do GTA V Definitive 1.5.1 no console, que destrava com o teste do dono ou a confirmacao do cliente do chamado #473."
+---
 # Bug: rip XEX com `default.xex` na raiz do arquivo esconde o `Content/` ao lado e recusa o disco de instalação que veio junto
 
 - **Detectado em:** 2026-10-16 (T4 de [pipeline-gta5-multidisco-termina-pronto-e-nao-inicia-no-console-reincidencia_2026-10-15T15-40](../pipeline-gta5-multidisco-termina-pronto-e-nao-inicia-no-console_2026-10-15T15-40/pipeline-gta5-multidisco-termina-pronto-e-nao-inicia-no-console_2026-10-15T15-40.md))
@@ -178,3 +182,41 @@ do dono. O doc fica em `open/`.
   (327.680 bytes) no perfil zero. Não impede o boot.
 - **Falta:** boot no console (ação do dono). Teste automatizado do formato já existe (`ae9cf2f`/`a108ebc`); o segundo critério fica para
   quem fechar o doc conferir.
+
+## Planejamento (pipeline 20261214-1244, 2026-12-14)
+
+**Veredito:** bloqueado — zero tasks: o código já está corrigido e publicado (2.12.149) e medido de ponta a ponta nesta máquina em 2026-12-13; o único critério aberto é o boot do jogo no console, que só o dono (ou o cliente do chamado #473) faz.
+**Complexidade:** alta — pipeline de download/extração/gravação e multidisco (`src/server/services/pipeline/`, `infrastructure/helpers/multi_disc.go`), pelo critério de `docs/bugs/aberto/README.md`; nada a implementar nesta execução.
+**Severidade:** medio — a recusa atingia só as entradas com `default.xex` na raiz e `Content/` ao lado (Definitive 1.5.1), com contorno (outra entrada de GTA V); P2 no doc.
+**Arquivos a alterar (reserva da onda):** nenhum.
+
+### Causa raiz (símbolos abertos)
+A causa raiz e a correção estão nas seções acima ("Causa raiz", "Correção aplicada — 2026-12-02"). Conferido hoje no HEAD da worktree (`3f8c9e0`):
+- `src/server/infrastructure/helpers/multi_disc.go::FindCompanionContentPayloads` (L63-) — com `excludeDir` igual à raiz, calcula `gameContent = utils.GameRootContentDir(excludeDir)` e continua o walk dentro desse `Content/` e na própria raiz (`sameDir(p, excludeDir)`), em vez do `filepath.SkipDir` da raiz que escondia o Disco 1. Em erro de walk, o callback devolve `nil` e segue: um diretório ilegível não derruba a busca.
+- `src/server/services/pipeline/companion_content.go` L214-220 — o call-site único dos quatro caminhos (HF, IA, Minerva, digital): `FindCompanionContentPayloads(extDir, gameFolder)` e, quando a pasta do jogo fica fora do extraído (ISO → XEX), também `FindCompanionContentPayloads(gameFolder, gameFolder)`.
+- Teste do formato (critério 2): `src/server/infrastructure/helpers/root_content_test.go::TestFindCompanionContentPayloadsFindsTheContentBesideTheRootGame` (raiz com `default.xex` GTA V disco 2/2 + `Content/0000000000000000/545408A7/00000002/545408A70000000[0-3]` → 1 payload `545408A7/00000002`), mais `...RootGameStillIgnoresOtherFolders` e `...FindsTheContentBesideAGameInASubfolder`; e `services/pipeline/iso_root_content_test.go` para o caminho ISO → XEX.
+
+### Provas (comando literal -> resultado)
+- `git merge-base --is-ancestor <c> HEAD` para `a108ebc`, `d9ebfc7`, `a0d1a09`, `ae9cf2f` → os quatro estão no HEAD.
+- `git merge-base --is-ancestor a108ebc ecb0e05` → verdadeiro: o fix está na 2.12.149 publicada (`ecb0e05`, 2026-12-10). `src/server/main.go` já diz `appVersion = "2.12.150"`.
+- `cd src/server && go test -count=1 -run 'RootGame|RootContent|ISO' ./infrastructure/helpers ./services/pipeline` → `ok godsend/infrastructure/helpers 2.117s`, `ok godsend/services/pipeline 1.362s`.
+- Ponta a ponta (seção "Medição de ponta a ponta no código da 2.12.149", 2026-12-13): destino vazio → `Ready — Gravado no dispositivo!`, com os 4 PIRS `gtav - part0..3` em `Content/0000000000000000/545408A7/00000002/`.
+
+### Hipóteses descartadas (e por quê)
+- **Reabrir para implementar T1-T3:** descartada. Os três estão no código (`a108ebc`, `ae9cf2f`), com teste e mutação registrados no doc, e no binário publicado.
+- **A reincidência de 2026-12-04 seria falha da correção:** descartada no próprio doc: o backend que rodou era a v2.12.134, anterior a `a108ebc`.
+- **Criar uma task `prova` para a Aceitação:** não cabe. A prova que a máquina pode dar (T2 pelo caminho do cliente) já foi feita em 2026-12-13 e não mudou nada no caminho desde então; o que falta (boot no console) esta máquina não prova: não há console de teste (manual, seção Teste).
+
+### Tarefas
+- Nenhuma. Destino `bloqueado`: destrava com o **boot do GTA V Definitive 1.5.1 no console**, a partir de um destino gravado pela 2.12.149+ (dono), ou a confirmação do cliente do chamado #473 depois de atualizar. Com o boot confirmado, o lugar certo do doc é `no-ar/` → `concluido/` (o fix já está publicado); quem move é o dono.
+
+### Plano de teste
+- **Offline (sem slot):** os testes acima (`go test` em `infrastructure/helpers` e `services/pipeline`), já verdes hoje.
+- **T2 reprodução como o usuário:** feita em 2026-12-13 (seção da medição): Fila/registro do HF com destino local vazio até `Ready`, com os 4 PIRS no destino. Não se repete nesta execução: não há task.
+- **Controle positivo:** v2.12.134 (log do dono de 2026-12-04, `release incompleta ... faltam 545408A70000000[0-3]`) e telemetria 15109/15137 do cliente.
+- **T3 regressão direcionada:** coberta pelos testes de `nested_disc_test.go`, `multi_disc_test.go` e `iso_root_content_test.go`.
+- **Falta para close:** boot no console (dono). Atenção já registrada: o save de terceiro `00000001/SGTA50001` vai para o perfil zero do destino.
+
+### Sessões seguintes
+- dev: nenhuma (sem task).
+- teste: nenhuma (sem task).

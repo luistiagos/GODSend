@@ -1,3 +1,8 @@
+---
+fecha_por: dono
+casador: {texto: "release incompleta: GTA V MOD DARK V25", componente: "xbox-360-companion/pipeline"}
+tasks: [TASK-0020]
+---
 # Bug: conjunto de instalação do Disco 1 é conferido pelo nome do arquivo e recusa os mesmos pacotes com nome de hash
 
 - **Detectado em:** 2026-10-16 (T4 de [pipeline-gta5-multidisco-termina-pronto-e-nao-inicia-no-console-reincidencia_2026-10-15T15-40](../pipeline-gta5-multidisco-termina-pronto-e-nao-inicia-no-console_2026-10-15T15-40/pipeline-gta5-multidisco-termina-pronto-e-nao-inicia-no-console_2026-10-15T15-40.md))
@@ -171,3 +176,71 @@ na origem muda um ponto só; (3) aceitar nomes de hash no conjunto (T2a): depend
 
 **Frase de abertura da sessão anterior:** "Leia a seção 'Passagem para a próxima sessão (2026-12-13)' de
 `docs/bugs/aberto/pipeline-conjunto-de-instalacao-do-disco-1-conferido-pelo-nome-recusa_2026-10-16T06-24/` e execute os passos 1 e 2."
+
+## Planejamento (pipeline 20261214-1244, 2026-12-14)
+
+**Veredito:** corrigir, já corrigido em código — o T2b está no `origin/main` (`ebad21d`, 2.12.150, ancestral do HEAD `3f8c9e0`;
+nenhum commit em `src/server` depois dele). Resta **uma task `analise`**, `medir-dark-v25-ponta-a-ponta`: medir a DARK de ponta a
+ponta com o arquivo real e registrar aqui. Sem task de código: não há o que implementar (ver T3 abaixo).
+**Complexidade:** média — medição do pipeline de download/extração/gravação (16,6 GiB), sem mudar código.
+**Severidade:** médio — release válida recusada depois de ~16 GB de download, só nesta entrada do catálogo; não entrega jogo quebrado.
+**Arquivos a alterar (reserva da onda):** nenhum (a task não muda código; escreve só este doc e a evidência).
+**fecha_por:** `dono` — o último critério ("dá boot") só o console prova, e não há console de teste. A medição desta execução cobre o
+"instala num destino vazio". `casador`: `release incompleta: GTA V MOD DARK V25` em `xbox-360-companion/pipeline` (a mensagem que
+`fallback.go::ProcessGameWithFallback` reporta com o erro de `requireInstallContent`); a recusa da DARK numa versão com o fix reabre.
+
+### Causa raiz (símbolos abertos no HEAD `3f8c9e0`)
+
+- `pipeline/companion_content.go::installCompanionDiscContent` (L213): L229 chama `s.nameInstallSet` antes de
+  `mandatoryPayloadProblem` (L230); com problema, `continue` (L236) e o payload inteiro é pulado; no fim, `requireInstallContent`
+  (L398) → `release incompleta` (L425) se o destino lido não tem o conjunto.
+- `::nameInstallSet` (L328) → `helpers/multi_disc.go::NameInstallSet` (L270): renomeia no scratch o único candidato por parte, pelo
+  cabeçalho (identidade + nome STFS `titles[i]`); nome canônico presente não é tocado; dois candidatos = não renomeia. Em erro de
+  `os.Rename`, devolve o erro e o chamador só loga: a conferência seguinte dá `faltam` (o comportamento antigo, sem jogo quebrado).
+- `models/compat.go::mandatoryInstallDiscs` (L446): `Packages` + `Titles` (`gtav - part0..3`).
+- Chamadores de `InstallSetProblem`/`LocalPackageProbe` (grep em `src/`): só `mandatoryPayloadProblem` (após o rename) e
+  `destinationInstallContentProblem`/`ftpInstallSetProblem` (o destino, de propósito pelo nome canônico, que é o que o job grava).
+  `helpers.go::isInstallDiscFolder` (L368) usa só `RequiresMandatoryInstallDisc` por TitleID/disco: não depende de nome. Nenhuma
+  variante irmã a ampliar.
+- O erro chega à telemetria: `fallback.go::recordError` marca `reportable` (não é ausência de catálogo) e L290 reporta
+  `Download falhou em todas as fontes para <jogo> ...: <erro>`.
+
+### Provas (comando literal -> resultado)
+
+- `git merge-base --is-ancestor ebad21d HEAD` → ancestral; `git log --oneline ebad21d..HEAD -- src/server` → vazio.
+- `grep -rn "InstallSetProblem\|LocalPackageProbe\|mandatoryPayloadProblem\|nameInstallSet\|RequiresMandatoryInstallDisc" src --include=*.go`
+  → os chamadores listados acima, nada mais.
+- `df -h /c` → 641 GB livres (a medição precisa de ~35 GB: zip + extração + destino).
+
+### Hipóteses descartadas (e por que)
+
+- **T3 geral como task de código** (conjunto de fato incompleto + DLC na mesma pasta → as DLC são puladas junto): não há release
+  conhecida nesse formato (a DARK era o único caso, e o T2b o resolve; a PT-BR saiu em `2d58c66`), e o `continue` é de propósito
+  (gravar um conjunto incompleto sobrescreveria uma instalação completa no destino). Sem cenário concreto: fica em `## Observações` da task.
+- **Aceitar nomes de hash no destino** (`destinationInstallContentProblem`): depende de T1 no console; o app nunca gravou nome de hash.
+- **Repetir o controle positivo baixando de novo na base:** a mutação do teste unitário (seção "Correção aplicada") já mostra o erro de
+  campo sem o fix; outro download de 16,6 GiB não acrescenta.
+
+### Tarefas
+
+- [ ] `medir-dark-v25-ponta-a-ponta` (`analise`) — backend da lane isolado (`GODSEND_HOME`/`GODSEND_PORT`/`GODSEND_BIND_HOST`/
+  `GODSEND_ERROR_REPORTING=0`), destino local vazio, `/register` + `/trigger` da DARK pelo HuggingFace → `Ready`, 4 PIRS
+  `545408A70000000[0-3]` + 12 DLC `LIVE` no destino, 4 linhas `renomeado pelo cabeçalho` no log; registra a seção
+  "Medição de ponta a ponta da DARK V25" neste doc.
+
+### Plano de teste
+
+- **Offline (sem slot):** `go test ./models ./infrastructure/helpers ./services/pipeline` (já verde em `ebad21d`, com mutação).
+- **T2 reprodução como o usuário:** o caminho do cliente é baixar a DARK pela fila para um destino; a task o executa pelas rotas que o
+  Electron chama (`/register` local + `/trigger` HuggingFace), com backend isolado, porque a task é `analise` (sem Aceitação nem slot) e o
+  sinal é do backend (log, `/status`, arquivos no destino), não da UI. Sinal do sintoma: `release incompleta: GTA V MOD DARK V25 ...`
+  no `/status`/log; sinal corrigido: `Ready` com os pacotes canônicos.
+- **Controle positivo:** a mutação do teste unitário (sem `nameInstallSet`, o teste reprova com a mensagem de campo).
+- **T3 regressão direcionada:** a Definitive 1.5.1 (nomes já canônicos) foi medida em 13/12 com `Ready`; o rename não toca nome
+  canônico presente (`NameInstallSet` pula `present[...]`), coberto pelo teste existente.
+- **Falta para fechar (dono):** publicar a 2.12.150 e o boot da DARK no console (T1).
+
+### Sessões seguintes
+
+- dev (`analise`): effort medium, ultrathink sim — execução de receita conhecida, mas uma falha num job de 16,6 GiB pede classificar
+  a causa pelo log sem corrigir.

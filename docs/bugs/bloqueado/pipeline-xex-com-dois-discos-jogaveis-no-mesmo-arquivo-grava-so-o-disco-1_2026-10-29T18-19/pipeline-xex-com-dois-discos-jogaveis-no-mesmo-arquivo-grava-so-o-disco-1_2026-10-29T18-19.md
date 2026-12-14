@@ -1,3 +1,7 @@
+---
+fecha_por: dono
+motivo: "Correcao ja no ar (2.12.119/2.12.120, installSiblingDiscs nos 5 ramos XEX) e rip real gravado inteiro no destino local (T4); falta so o cliente ou o dono confirmar no console que o Disco 2 do Mass Effect 2 + PT-BR + DLC segue apos a troca de disco."
+---
 # Bug: rip XEX com dois discos jogáveis no mesmo arquivo grava só o Disco 1 e o console pede o Disco 2
 
 - **Detectado em:** 2026-10-29 (chamado de suporte por WhatsApp, cliente +55 34 8874-5759, print relatado pelo dono)
@@ -291,3 +295,61 @@ o `dest/` acima) trocar para o Disco 2 e o jogo seguir. Com isso, marcar o últi
 - [x] Teste automatizado com árvore sintética de dois discos irmãos (`sibling_discs_test.go`)
 - [x] Rip real em destino local de teste grava as duas pastas de jogo + DLC (T4, 2.12.120)
 - [ ] Cliente (ou o dono no console) troca para o Disco 2 do rip PT-BR e o jogo segue
+
+## Planejamento (pipeline 20261214-1244, 2026-12-14)
+
+**Veredito:** bloqueado — zero tasks: a correcao ja esta no `origin/main` e no ar (T1+T2 `5e4b242f` na 2.12.119, T3
+`9e734eed` na 2.12.120; o codigo atual e a 2.12.150), o rip real foi gravado inteiro num destino local na T4; o unico
+criterio aberto e o Disco 2 rodar no console, que so o console prova. Destrava: o cliente (ou o dono, com um Xbox 360)
+instalar "Mass Effect 2 + PT-BR + DLC" numa versao >= 2.12.120 (ou copiar `C:\godsend-t4\dest\Games` + `Content` da
+T4 para a raiz do HD/pendrive), trocar para o Disco 2 no jogo e confirmar que segue.
+**Complexidade:** alta — pipeline multidisco (ja implementado; nada a implementar nesta execucao).
+**Severidade:** alto — P1 do doc (jogo nao passa da troca de disco), mas ja corrigido no codigo publicado.
+**Arquivos a alterar (reserva da onda):** nenhum.
+**fecha_por:** `dono` — o sinal que falta (o jogo seguir no Disco 2) e do console; o app nao sabe se o disco trocou,
+entao nao ha medida (`evento`) possivel, e esta maquina nao tem console (`prova` impossivel).
+
+### Causa raiz (simbolos abertos nesta sessao, codigo de `3f8c9e0e`)
+- `services/pipeline/companion_content.go::installSiblingDiscs` — presente; lista as irmas por `siblingDiscs` ->
+  `helpers.SiblingDiscFolders`, confere espaco/FAT32 somados em modo local (`ensureXEXDiscsFitLocal`) e grava cada
+  disco por FTP (`TransferXEX`) ou local (`InstallXEXLocal`); em erro devolve erro e o job falha; sem destino grava
+  aviso em `IncompleteRelease`.
+- Chamada nos 5 ramos XEX, logo depois de `installCompanionDiscContent`: `huggingface.go` L79, `minerva.go` L91 e
+  L226, `digital.go` L223, `pipeline.go` L246 (`grep -rn installSiblingDiscs src/server --include=*.go`).
+- `infrastructure/helpers/helpers.go::SiblingDiscFolders` (L379) e `::XEXDiscFolderName` (L454) — presentes.
+
+### Provas (comando literal -> resultado)
+- `grep -rn "SiblingDiscFolders\|installSiblingDiscs\|ensureXEXDiscsFitLocal\|XEXDiscFolderName" src/server --include=*.go | grep -v _test`
+  -> definicoes em `helpers.go`/`companion_content.go` e 5 call-sites.
+- `git log --oneline -- src/server/services/pipeline/companion_content.go` -> `5e4b242f` (2.12.119), `9e734eed` (2.12.120)
+  e mudancas posteriores de outros bugs (`d9ebfc7e`, `a0d1a09d`, `ae9cf2f1`, `ebad21d2`) que mantiveram a chamada.
+- `grep -n appVersion src/server/main.go` -> `2.12.150`; `git log --grep "chore(release)"` -> 2.12.131 publicada depois
+  da 2.12.120.
+- T4 (2026-10-29, registro acima): rip real gravou `Games/Mass Effect 2 + PT-BR + DLC - 454108CE` (CRC `9984da4e`, disco
+  1/2) e `Games/Mass Effect 2 + PT-BR - Disco 2 - 454108CE` (CRC `276796d9`, disco 2/2) + DLC.
+
+### Hipoteses descartadas (e por que)
+- **Planejar nova implementacao:** nada falta no codigo; os 4 primeiros criterios estao marcados com prova.
+- **Aceitacao nesta maquina (`fecha_por: prova`):** a T4 ja provou o que a maquina prova (as duas pastas no destino);
+  repetir custa 15 GB de download e nao prova o criterio aberto (console).
+- **Ramo ISO com duas ISOs no mesmo arquivo** (`huggingface.go`, `FindFileByExt`): segue sem entrada real que o
+  comprove; observacao, nao task.
+- **Pacote manual (sem destino) sem o Disco 2:** limite conhecido do manifesto XEX do Aurora (uma pasta); o app ja
+  avisa em `IncompleteRelease`. Nao e defeito desta causa.
+
+### Tarefas
+- nenhuma (bloqueado: falta so a prova no console).
+- Achado lateral registrado (outra causa): `docs/bugs/aberto/multidisco-release-com-disque-n-frances-nao-agrupa-os-discos_2026-12-14T13-10/`
+  — `(Disque N)` nao e reconhecido por `models/compat.go::discTagPattern`.
+
+### Plano de teste
+- **Offline (sem slot):** `go test ./infrastructure/helpers/ ./services/pipeline/` em `src/server`
+  (`TestSiblingDiscFolders*`, `TestInstallSiblingDiscs*`, `TestXEXDiscFolderName*`) — ja verdes na 2.12.120.
+- **T2 reproducao como o usuario:** so no console: instalar "Mass Effect 2 + PT-BR + DLC" (HD interno, XEX), abrir o
+  Disco 1 na Aurora, chegar a troca de disco, abrir `Mass Effect 2 + PT-BR - Disco 2 - 454108CE` e o jogo seguir.
+- **Controle positivo:** versao < 2.12.119 grava so `Games/Mass Effect 2 + PT-BR + DLC - 454108CE` (sem a pasta do Disco 2).
+- **T3 regressao direcionada:** coberta pelos testes de `sibling_discs_test.go`/`nested_disc_test.go` e pelo `go test ./...`
+  de cada execucao.
+
+### Sessoes seguintes
+- nenhuma (sem task).
