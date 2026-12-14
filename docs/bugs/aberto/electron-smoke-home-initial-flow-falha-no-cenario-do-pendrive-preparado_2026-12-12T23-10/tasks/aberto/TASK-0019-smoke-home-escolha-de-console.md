@@ -47,3 +47,13 @@ slot nem do backend.
 - Antes do fix (controle): o comando acima sai 1 com `TimeoutError` no título do `prepared-detected`.
 - Depois: exit 0, 3 `PASS`.
 - Sanidade: `npm --prefix src/electron-app run test:safety` sem `fail` novo.
+
+## Validacao
+
+- `cd src/electron-app && env -u ELECTRON_RUN_AS_NODE node tests/electron/home-initial-flow-smoke.cjs` → exit 0, 3 linhas `PASS` (cenarios 2 e 3 agora passam por "Qual é o seu videogame Xbox?" → "Se quer para Xbox 360"), `pageErrors` vazio.
+- `npm --prefix src/electron-app run test:safety` → 552 testes, 551 pass, 1 fail: `verify-go-binaries expand('windows-all') expands to all present windows targets`. Nao e desta task (o diff so toca o smoke e o CHANGELOG): o teste depende dos binarios Go presentes em `bin/`, que a lane nao tem antes do build do helper.
+
+## Estado
+
+- Feito: smoke atualizado e CHANGELOG (commit a71d6eda); validacao acima.
+- Proximo passo: `entregar --bug TASK-0019`.
