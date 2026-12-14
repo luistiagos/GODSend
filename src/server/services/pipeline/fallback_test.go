@@ -3,6 +3,7 @@ package pipeline
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"godsend/app"
@@ -53,5 +54,45 @@ func TestIsDownloadTooSlowErrorNilSafe(t *testing.T) {
 	}
 	if !isDownloadStalledError(app.ErrDownloadStalled) {
 		t.Fatal("expected ErrDownloadStalled to match isDownloadStalledError")
+	}
+}
+
+// [[pipeline-jogo-nao-encontrado-em-nenhuma-fonte-mostra-mensagem-de-internet_2026-11-24T21-07]]
+func TestFallbackUserMessage(t *testing.T) {
+	const internetMsg = "Não foi possível baixar o jogo pela internet agora. Verifique se sua internet está funcionando, pause VPN ou antivírus se estiver usando, e clique em tentar novamente."
+	hfUnsupported := errors.New("plataforma xbox nao suportada no HuggingFace")
+	iaNotFound := errors.New("IA search failed: not found in Internet Archive: Crash Nitro Kart (USA)")
+	minervaNoSeeders := fmt.Errorf("Minerva torrent failed: Minerva sem fontes ativas (peers: 52, seeders: 0) por 45s: %w", app.ErrDownloadStalled)
+	minervaMiss := errors.New("jogo nao encontrado no catalogo")
+
+	cases := []struct {
+		name string
+		errs []error
+		want string
+	}{
+		{"todas indisponiveis (chamado #437)", []error{hfUnsupported, iaNotFound, minervaNoSeeders}, noSourceHasGameMessage},
+		{"IA nao achou + Minerva sem resposta", []error{iaNotFound, fmt.Errorf("Minerva torrent failed: Minerva torrent sem resposta por 45s: %w", app.ErrDownloadStalled)}, internetMsg},
+		{"IA nao achou + Minerva dial tcp", []error{iaNotFound, errors.New("Minerva torrent failed: dial tcp 1.2.3.4:443: i/o timeout")}, internetMsg},
+		{"colecao IA indisponivel + Minerva catalogo", []error{errors.New("IA search failed: not found in Internet Archive: X (coleção IA indisponível: microsoft_xbox_c)"), minervaMiss}, internetMsg},
+		{"so catalogo ausente", []error{hfUnsupported, minervaMiss}, noSourceHasGameMessage},
+	}
+	for _, c := range cases {
+		got := fallbackUserMessage(c.errs)
+		if got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+
+	for _, banned := range []string{"internet", "VPN", "antivírus"} {
+		if strings.Contains(noSourceHasGameMessage, banned) {
+			t.Errorf("frase de nenhuma fonte cita %q", banned)
+		}
+	}
+	// LogStatus("Error") passa a mensagem por FormatErrorForUser de novo.
+	if got := app.FormatErrorForUser(noSourceHasGameMessage); got != noSourceHasGameMessage {
+		t.Errorf("FormatErrorForUser nao e idempotente na frase nova: %q", got)
+	}
+	if got := fallbackUserMessage(nil); got == noSourceHasGameMessage {
+		t.Errorf("sem erro registrado deve manter o texto antigo, veio %q", got)
 	}
 }

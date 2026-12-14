@@ -81,6 +81,48 @@ func isCatalogMissError(err error) bool {
 		strings.Contains(err.Error(), "nao suportada no HuggingFace")
 }
 
+// noSourceHasGameMessage is the queue text when every provider only reported
+// that it does not have the title. It must survive FormatErrorForUser again
+// (LogStatus) and the renderer's formatErrorForUser(area: "queue") unchanged.
+// [[pipeline-jogo-nao-encontrado-em-nenhuma-fonte-mostra-mensagem-de-internet_2026-11-24T21-07]]
+const noSourceHasGameMessage = "Este jogo não foi encontrado em nenhuma das fontes de download agora (nenhuma delas tem o arquivo disponível). Escolha outra versão do jogo na lista ou tente novamente mais tarde."
+
+// isSourceUnavailableError reports whether err only says the provider has no
+// usable copy of the title: catalog miss, IA search without a match (but not
+// when every IA collection failed, which includes network failure) or a
+// Minerva torrent without seeders. Used only for the user's message; telemetry
+// keeps using isCatalogMissError.
+func isSourceUnavailableError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if isCatalogMissError(err) {
+		return true
+	}
+	lower := strings.ToLower(err.Error())
+	if strings.Contains(lower, "not found in internet archive") && !strings.Contains(lower, "coleção ia indisponível") {
+		return true
+	}
+	return strings.Contains(lower, "minerva sem fontes ativas")
+}
+
+// fallbackUserMessage picks the queue text for a chain where every provider
+// failed: the first error that is not mere unavailability explains the failure
+// (the first reportable one may be "IA did not find it" while Minerva failed on
+// the network); when all of them are unavailability, no source has the game.
+// [[pipeline-jogo-nao-encontrado-em-nenhuma-fonte-mostra-mensagem-de-internet_2026-11-24T21-07]]
+func fallbackUserMessage(errs []error) string {
+	if len(errs) == 0 {
+		return "Este jogo não pôde ser baixado em nenhuma das fontes disponíveis. Verifique sua internet e tente novamente mais tarde."
+	}
+	for _, err := range errs {
+		if !isSourceUnavailableError(err) {
+			return app.FormatErrorForUser(err.Error())
+		}
+	}
+	return noSourceHasGameMessage
+}
+
 // ProcessGameWithFallback sequentially tries the given providers in priority order for the game download and installation.
 func (s *Service) ProcessGameWithFallback(gameName, platform string, providers []string) {
 	s.App.Logf("=== Fallback Pipeline: %s (%s) ===", gameName, platform)
@@ -88,13 +130,12 @@ func (s *Service) ProcessGameWithFallback(gameName, platform string, providers [
 		s.App.Logf("[WARN] Working scratch volume %s was unavailable; reverted to %s for fallback pipeline of %s", failed, s.App.TempDir, gameName)
 	}
 
-	var lastErr error
 	var providerErrors []string
 	var slowProviders []string
 	// Fica verdadeiro quando ao menos um provedor falhou por algo que nao seja
 	// "o catalogo nao tem este jogo" — ou seja, quando ha defeito a reportar.
 	reportable := false
-	// O titulo do reporte e o que agrupa a triagem, e lastErr e quase sempre o
+	// O titulo do reporte e o que agrupa a triagem, e o ultimo erro e quase sempre o
 	// ultimo provedor da cadeia (minerva) dizendo "jogo nao encontrado no
 	// catalogo". Isso escondia a falha real de um provedor anterior — quatro
 	// ocorrencias de extracao corrompida no HuggingFace foram arquivadas sob a
@@ -102,12 +143,14 @@ func (s *Service) ProcessGameWithFallback(gameName, platform string, providers [
 	// catalogo, que e o defeito de fato.
 	var reportedProvider string
 	var reportedErr error
+	// Erros na ordem dos provedores, so para escolher a mensagem da fila.
+	var attemptErrs []error
 
 	recordError := func(provider string, err error) {
 		if err == nil {
 			return
 		}
-		lastErr = err
+		attemptErrs = append(attemptErrs, err)
 		providerErrors = append(providerErrors, fmt.Sprintf("%s: %v", provider, err))
 		if isDownloadTooSlowError(err) {
 			slowProviders = append(slowProviders, provider)
@@ -263,7 +306,6 @@ func (s *Service) ProcessGameWithFallback(gameName, platform string, providers [
 			haltOnLocalStorageFailure(chosen+" (retry)", retryErr)
 			return
 		}
-		lastErr = retryErr
 		recordError(chosen+" (retry)", retryErr)
 	}
 
@@ -271,14 +313,7 @@ func (s *Service) ProcessGameWithFallback(gameName, platform string, providers [
 	if len(providerErrors) > 0 {
 		s.App.Logf("FALLBACK FAILED [%s]: %s", gameName, strings.Join(providerErrors, " | "))
 	}
-	summaryErr := lastErr
-	if reportedErr != nil {
-		summaryErr = reportedErr
-	}
-	userMsg := "Este jogo não pôde ser baixado em nenhuma das fontes disponíveis. Verifique sua internet e tente novamente mais tarde."
-	if summaryErr != nil {
-		userMsg = app.FormatErrorForUser(summaryErr.Error())
-	}
+	userMsg := fallbackUserMessage(attemptErrs)
 	s.App.LogStatus(gameName, "Error", userMsg)
 
 	// Sem isto a causa real (ex.: "GOD convert failed: ...") existe apenas no log

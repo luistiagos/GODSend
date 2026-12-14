@@ -70,3 +70,22 @@ Regra nova, **só para `userMsg`**:
 - Offline: `go test -count=1 ./services/pipeline/ ./app/` em `src/server` verde; `go test -count=1 ./...` sem
   `fail` novo; `node --test tests/unit/userFriendlyError.test.cjs` (depois do `tsc` do build do helper) verde.
 - E2E: no roteiro da Aceitação da demanda (a frase nova na Fila para um título que nenhuma fonte tem).
+
+## Correção (pipeline 20261214-1244, rodada 1)
+
+- `src/server/services/pipeline/fallback.go`:
+  - `isSourceUnavailableError` (novo): `isCatalogMissError`, ou `not found in internet archive` sem `coleção ia indisponível`
+    (comparação em minúsculas), ou `minerva sem fontes ativas` (texto de `infrastructure/torrent/torrent.go:590`).
+  - `noSourceHasGameMessage` (const) e `fallbackUserMessage(errs []error) string` (pura): sem erro → texto antigo; senão
+    `FormatErrorForUser` do 1º erro que não é indisponibilidade; todos indisponíveis → frase nova.
+  - `ProcessGameWithFallback`: `recordError` acumula `attemptErrs` (também no retry irrestrito); `userMsg =
+    fallbackUserMessage(attemptErrs)`. `lastErr`/`summaryErr` saíram (só alimentavam `userMsg`; o Go recusaria `lastErr` não
+    lido). **Intocados:** `reportable`, `reportedErr`, `reportedProvider`, `isCatalogMissError`, `telemetry.Report`,
+    `haltOnLocalStorageFailure` (o diff só muda um comentário que citava `lastErr`).
+- `src/server/services/pipeline/fallback_test.go::TestFallbackUserMessage`: os 5 casos do plano (o 2 em duas variantes:
+  Minerva `sem resposta`+`ErrDownloadStalled` e `dial tcp ... i/o timeout`), frase sem internet/VPN/antivírus, idempotência
+  do `FormatErrorForUser`, e lista vazia mantém o texto antigo.
+- `src/electron-app/tests/unit/userFriendlyError.test.cjs`: frase nova intacta em `formatErrorForUser(area: "queue")` e sem
+  `hasTechnicalErrorLeak`.
+- `CHANGELOG.md` `[Unreleased]/### Fixed`.
+- Telemetria: sem teste de `ProcessGameWithFallback` (precisa de `Service` com provedores reais/rede); a prova é o diff (acima).

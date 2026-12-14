@@ -117,6 +117,14 @@ test("a frase leiga do Go para 'release incompleta' chega intacta na Fila", () =
   }
 });
 
+test("a frase leiga do Go para 'nenhuma fonte tem o jogo' chega intacta na Fila", () => {
+  // Literal espelha src/server/services/pipeline/fallback.go::noSourceHasGameMessage.
+  // [[pipeline-jogo-nao-encontrado-em-nenhuma-fonte-mostra-mensagem-de-internet_2026-11-24T21-07]]
+  const frase = "Este jogo não foi encontrado em nenhuma das fontes de download agora (nenhuma delas tem o arquivo disponível). Escolha outra versão do jogo na lista ou tente novamente mais tarde.";
+  assert.equal(hasTechnicalErrorLeak(frase), false);
+  assert.equal(formatErrorForUser(frase, { area: "queue" }), frase);
+});
+
 test("401/403 do archive.org nunca manda o cliente criar conta ou entrar em Configuracoes (chamado #541)", () => {
   // O app loga sozinho com a conta compartilhada; pedir conta ao cliente nao procede.
   const raws = [
