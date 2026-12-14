@@ -139,8 +139,36 @@ intermediario.
 - Testes: `install_content_test.go` (5 casos novos de ponta a ponta com o lane real) e `app/install_disc_wait_test.go` (5).
 
 
+## Validacao
+
+- **Contra a base** (testes novos de `install_content_test.go` commitados antes do codigo, so com API existente):
+  `go test -count=1 -run 'TestPlayableDiscTurnsError|TestProviderErrorMid|TestInstallDiscReadyKeeps|TestPlayableDiscPendingFTP|TestRemovedPlayableDisc|TestPlayableDiscDefers' ./services/pipeline`
+  -> FAIL em `TestPlayableDiscTurnsErrorWhenTheInstallDiscJobFails` e `TestPlayableDiscPendingFTPTurnsErrorOnItsDelivery`
+  com `{State:Ready Message:Gravado no dispositivo! — ATENCAO: o conteudo de instalacao do Disco 1 ainda sera gravado pela
+  tarefa "Grand Theft Auto V (World) (Disc 1) (Install)"; ...}` (a Fila do chamado #586); os 3 guardas passam (esperado).
+- **Com o fix**, em `src/server`: `go test -count=1 ./app ./services/pipeline ./interfaces/http` -> `ok` x3;
+  `go test -count=1 ./...` -> 12 pacotes `ok`, nenhum FAIL.
+- **Mutacoes** (copia do `app.go`, restaurada e conferida com `cmp`; `go test -count=1 -timeout 120s ./app ./services/pipeline`):
+  - M1 settle a cada `Error` no `LogStatus` em vez do `ReleaseGameJob` -> FAIL `TestProviderErrorMidFallbackDoesNotTurnThePlayableDisc`,
+    `TestInstallDiscReadyKeepsThePlayableDiscReady`, `TestInstallDiscRemovedWhileRunningTurnsThePlayableDisc`.
+  - M2 sem settle no `ReleaseGameJob` -> FAIL casos 1 e Pending FTP (pipeline) + 3 de `app`.
+  - M3 sem `ForgetInstallDiscWait` no `RegisterGameJob` -> FAIL `TestRelaunchedPlayableDiscDecidesAgain`.
+  - M4 sem o vinculo falho no `Ready` -> FAIL `TestPlayableDiscPendingFTPTurnsErrorOnItsDelivery`.
+  - M5 Disco 1 removido (suprimido) contado como "ainda vai gravar" -> FAIL `TestInstallDiscRemovedWhileRunningTurnsThePlayableDisc`.
+  - (Uma 1a versao da M1, com settle sincrono reentrante, travou por deadlock da propria mutacao: processo parado pelo id,
+    `app.go` restaurado.)
+- **Build do helper:** `python pipeline.py --projeto ... build --bug TASK-0022` -> rc 0 (godsend x64/ia32, `tsc`,
+  `renderer:typecheck`).
+
+## Observacoes
+
+- Tarefa do Disco 1 que termina em `Pending FTP` nao passa de novo por `ReleaseGameJob` quando o reenvio FTP acaba
+  (`infrastructure/ftp/client.go`): o vinculo fica sem assentar e, se o reenvio falhar de vez, o disco jogavel segue
+  "Pronto" com o aviso (comportamento anterior, nao piorado). Sem cenario observado em campo; so anotado.
+- Vinculo so em memoria: some ao reiniciar o app (limitacao aceita no Planejamento).
+
 ## Estado
 
-- Feito: analise; codigo; testes; AGENTS.md; CHANGELOG; mutacoes M1-M5 reprovam (ver Validacao).
-- Falta: validacao final (`go test` dos 3 pacotes + `./...`), build do helper, `## Validacao`, `entregar --bug TASK-0022`.
-- Proximo passo: `python <helper> build --bug TASK-0022` em background.
+- Feito: analise, codigo, testes, AGENTS.md, CHANGELOG, validacao (acima), build rc 0.
+- Falta: `entregar --bug TASK-0022` (abre a revisao xhigh).
+- Proximo passo: se a revisao reprovar, ler `## Revisao (rodada N)` neste arquivo.
