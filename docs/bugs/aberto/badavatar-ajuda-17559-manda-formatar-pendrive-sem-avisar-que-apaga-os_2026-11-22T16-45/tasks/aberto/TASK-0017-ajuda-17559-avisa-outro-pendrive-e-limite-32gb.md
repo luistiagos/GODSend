@@ -55,3 +55,33 @@ Vermelho na base, verde com o fix.
   `npm --prefix src/electron-app run test:safety` sem `fail` novo (inclui `renderer:typecheck`); build do helper verde.
 - E2E (Aceitação): roteiro do doc da demanda (tela de preparo, Xbox Bloqueado ou LT, abrir o `<details>` dos avatares
   cinzas, ler o passo 3).
+
+## Correcao (pipeline 20261214-1244, rodada 1)
+
+- `src/electron-app/renderer/components/BadAvatarUsbPage.tsx::BadAvatarUsbPage`, `<li>` "Prepare o pendrive" do
+  `<details>` "Como corrigir os avatares cinzas": troca "Formate um pendrive em FAT32 e extraia..." por tres partes
+  (separadas por `<br />`): (1) use **outro pendrive**, nao o do BadAvatar; **formatar apaga tudo** (jogos baixados e
+  arquivos do BadAvatar); se so tem o do BadAvatar, nao formate antes de copiar para o computador o que quer guardar;
+  (2) o Windows so formata **FAT32** ate **32 GB** (caminho no Explorador); acima so exFAT/NTFS, que o Xbox mostra
+  como "Nao Formatado": use um de ate 32 GB; (3) depois extraia o ZIP na raiz, `$SystemUpdate` na raiz, um cifrao
+  (texto anterior mantido). Comentario JSX cita `[[badavatar-ajuda-17559-...]]`. Nada sobre usar o pendrive do
+  BadAvatar sem formatar, "Formatar antes" do Companion ou formatar pelo Xbox (Hipoteses descartadas).
+- Teste novo `src/electron-app/tests/unit/badAvatarGreyAvatarHelp.test.cjs` (isola o trecho do summary ate o
+  `</details>` seguinte; 4 asserções do plano).
+- `docs/features.md` ("Grey avatars on a stock/LT console") e `CHANGELOG.md` (`[Unreleased]` > `### Fixed`).
+- Commit: `15cb2902`. Plano de teste da task inalterado.
+
+## Validacao
+
+- `node --test src/electron-app/tests/unit/badAvatarGreyAvatarHelp.test.cjs` -> com o fix: 4 pass / 0 fail.
+  Na base (`f20bd542`, componente via `git show` numa pasta temporaria, mesmo teste): 1 pass / 3 fail (outro
+  pendrive+apaga+jogos, 32 GB, "Formate um pendrive em"; o de `$SystemUpdate`/raiz passa nos dois, e regressao).
+- `python <helper> build --bug TASK-0017` -> rc 0 (3 binarios Go verificados, `tsc`, `renderer:typecheck`).
+- `npm --prefix src/electron-app run test:safety` -> rc 0, 556 tests / 556 pass / 0 fail. (Rodado antes do build,
+  com `dist/` so com `tools/`: 1 fail em `verify-go-binaries expand('windows-all')`, que precisa dos binarios em
+  `dist/`; ambiente, sumiu depois do build.)
+
+## Estado
+
+- Feito: fix, teste, features.md, CHANGELOG (`15cb2902`); validacao verde.
+- Falta: `entregar --bug TASK-0017`.
