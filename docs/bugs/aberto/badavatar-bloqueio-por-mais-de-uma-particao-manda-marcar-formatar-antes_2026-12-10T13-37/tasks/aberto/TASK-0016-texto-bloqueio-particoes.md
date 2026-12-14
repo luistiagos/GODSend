@@ -61,3 +61,23 @@ controle positivo.
   (Electron com `ELECTRON_RUN_AS_NODE` removido do env, como o proprio script ja faz; o `goto` tem 180 s de prazo).
 - Regressao: `node --test src/electron-app/tests/unit/*.test.cjs` sem `fail` novo (inclui `deviceSafetyPolicy.test.cjs`,
   que continua exigindo `MULTIPLE_MOUNTED_PARTITIONS` com 2 particoes).
+
+## Correcao (pipeline 20261214-1244, rodada 1)
+
+- `src/electron-app/renderer/components/BadAvatarUsbPage.tsx::BLOCK_REASONS.MULTIPLE_MOUNTED_PARTITIONS`: texto novo, sem
+  "Formatar antes" (caixa desabilitada nesse caso); diz que por seguranca o app nao mexe no disco, da as saidas (outro
+  pendrive/HD ou Gerenciamento de Disco do Windows: excluir as unidades e criar uma nova, avisando que apaga tudo) e manda
+  clicar em Atualizar. Politica de seguranca intacta.
+- `src/electron-app/tests/electron/badavatar-prepare-e2e.cjs`: cenario 6 (texto com "Gerenciamento de Disco", sem
+  `Marque “Formatar antes”`, checkbox "Formatar antes" e botao "Preparar pendrive/HD" desabilitados).
+- `CHANGELOG.md` `[Unreleased]/### Fixed`.
+
+## Validacao
+
+- `python pipeline.py ... build --bug TASK-0016` -> rc 0 (tsc + renderer:typecheck).
+- `node src/electron-app/tests/electron/badavatar-prepare-e2e.cjs` -> "E2E BadAvatar prepare flow verified across all 6 scenarios.", exit 0.
+- `node --test src/electron-app/tests/unit/*.test.cjs` -> tests 556, pass 556, fail 0.
+
+## Estado
+
+Feito: fix, teste, CHANGELOG, validacao. Falta: `entregar --bug TASK-0016`.
