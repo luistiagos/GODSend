@@ -428,6 +428,9 @@ type MandatoryInstallDiscInfo struct {
 	ContentType uint32
 	DiscNumber  byte
 	Packages    []string
+	// Titles is the display name each of Packages carries in its STFS header, in the same
+	// order. It finds a package a release ships under another file name.
+	Titles []string
 }
 
 // TitleIDHex is the Title ID as the console names its content folder.
@@ -443,6 +446,8 @@ func (m MandatoryInstallDiscInfo) TypeDir() string { return fmt.Sprintf("%08X", 
 var mandatoryInstallDiscs = map[uint32]MandatoryInstallDiscInfo{
 	0x545408A7: {TitleID: 0x545408A7, ContentType: 0x00000002, DiscNumber: 1, Packages: []string{
 		"545408A700000000", "545408A700000001", "545408A700000002", "545408A700000003",
+	}, Titles: []string{
+		"gtav - part0", "gtav - part1", "gtav - part2", "gtav - part3",
 	}},
 }
 

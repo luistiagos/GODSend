@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode/utf16"
 
 	"godsend/utils"
 )
@@ -201,17 +202,8 @@ const InstallPackageHeaderLen = 0x3AD
 // Homebrew and CON containers leave it zero; for those only the allocated blocks bound the
 // length, and a cut shorter than the interleaved hash tables goes unseen.
 func InstallPackageProblem(header []byte, size int64, titleID string, contentType uint32) string {
-	if len(header) < InstallPackageHeaderLen {
-		return "cabeçalho ilegível"
-	}
-	if magic := string(header[:4]); magic != "LIVE" && magic != "PIRS" && magic != "CON " {
-		return "não é um pacote do Xbox 360"
-	}
-	if got := strings.ToUpper(hex.EncodeToString(header[0x360:0x364])); !strings.EqualFold(got, titleID) {
-		return "pertence ao TitleID " + got
-	}
-	if got := binary.BigEndian.Uint32(header[0x344:0x348]); got != contentType {
-		return fmt.Sprintf("tem o tipo de conteúdo %08X", got)
+	if problem := installPackageIdentityProblem(header, titleID, contentType); problem != "" {
+		return problem
 	}
 	if binary.BigEndian.Uint32(header[0x3A9:0x3AD]) != 0 {
 		// SVOD keeps its data in a ".data" folder beside the header, so the file size of the
@@ -227,6 +219,98 @@ func InstallPackageProblem(header []byte, size int64, titleID string, contentTyp
 		return fmt.Sprintf("truncado (%d de %d bytes)", size, need)
 	}
 	return ""
+}
+
+// installPackageIdentityProblem says why header is not a package of titleID with contentType.
+func installPackageIdentityProblem(header []byte, titleID string, contentType uint32) string {
+	if len(header) < InstallPackageHeaderLen {
+		return "cabeçalho ilegível"
+	}
+	if magic := string(header[:4]); magic != "LIVE" && magic != "PIRS" && magic != "CON " {
+		return "não é um pacote do Xbox 360"
+	}
+	if got := strings.ToUpper(hex.EncodeToString(header[0x360:0x364])); !strings.EqualFold(got, titleID) {
+		return "pertence ao TitleID " + got
+	}
+	if got := binary.BigEndian.Uint32(header[0x344:0x348]); got != contentType {
+		return fmt.Sprintf("tem o tipo de conteúdo %08X", got)
+	}
+	return ""
+}
+
+// The display name an STFS header carries in its first language: UTF-16BE, zero padded.
+const (
+	packageTitleOffset = 0x411
+	packageTitleLen    = 0x80
+)
+
+// installPackageTitle is the display name in header ("gtav - part0"), "" when header is shorter.
+func installPackageTitle(header []byte) string {
+	if len(header) < packageTitleOffset+packageTitleLen {
+		return ""
+	}
+	raw := header[packageTitleOffset : packageTitleOffset+packageTitleLen]
+	units := make([]uint16, 0, packageTitleLen/2)
+	for i := 0; i+1 < len(raw); i += 2 {
+		u := binary.BigEndian.Uint16(raw[i:])
+		if u == 0 {
+			break
+		}
+		units = append(units, u)
+	}
+	return strings.TrimSpace(string(utf16.Decode(units)))
+}
+
+// NameInstallSet gives each package of an install set the file name the install disc writes
+// (packages[i]) when dir holds it under another name. Some releases ship the four packages of
+// Grand Theft Auto V's Disc 1 under 42-digit hash names; the console's own installer writes
+// 545408A70000000N. The package is picked by its header — title, content type and the display
+// name titles[i] ("gtav - partN") — never by size. A name already present is left alone, and a
+// part with two candidates is not renamed. It returns each rename as "old -> new".
+func NameInstallSet(dir, titleID string, contentType uint32, packages, titles []string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, nil
+	}
+	canonical := func(name string) bool {
+		for _, p := range packages {
+			if strings.EqualFold(p, name) {
+				return true
+			}
+		}
+		return false
+	}
+	present := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		present[strings.ToUpper(entry.Name())] = true
+	}
+	var renamed []string
+	for i, name := range packages {
+		if i >= len(titles) || present[strings.ToUpper(name)] {
+			continue
+		}
+		var matches []string
+		for _, entry := range entries {
+			if entry.IsDir() || canonical(entry.Name()) {
+				continue
+			}
+			head := readFileHead(filepath.Join(dir, entry.Name()), packageTitleOffset+packageTitleLen)
+			if installPackageIdentityProblem(head, titleID, contentType) != "" ||
+				!strings.EqualFold(installPackageTitle(head), titles[i]) {
+				continue
+			}
+			matches = append(matches, entry.Name())
+		}
+		if len(matches) != 1 {
+			continue
+		}
+		if err := os.Rename(filepath.Join(dir, matches[0]), filepath.Join(dir, name)); err != nil {
+			return renamed, err
+		}
+		present[strings.ToUpper(name)] = true
+		renamed = append(renamed, matches[0]+" -> "+name)
+	}
+	return renamed, nil
 }
 
 // PackageProbe reads one package of an install set: the start of the file, the size of the

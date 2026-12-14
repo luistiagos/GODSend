@@ -80,8 +80,8 @@ endereçado por nome.
 | # | task | commit | estado | modelo | revisao |
 |---|---|---|---|---|---|
 | T1 | medir no console os PIRS com nome de hash | -- | -- | -- | -- |
-| T2 | conjunto pelo cabeçalho (a) ou nome canônico na gravação (b) | -- | -- | -- | -- |
-| T3 | DLC da pasta do conjunto recusado | -- | -- | -- | -- |
+| T2 | conjunto pelo cabeçalho (a) ou nome canônico na gravação (b) | (ver "Correção aplicada") | feito (T2b), 2.12.150 | opus 5.5 | -- |
+| T3 | DLC da pasta do conjunto recusado | -- | caso DARK resolvido por T2b; geral em aberto | -- | -- |
 
 ## Critérios para fechar
 - [ ] T1 medido no console
@@ -122,6 +122,50 @@ seção "Análise da reincidência", item 2 do "O que deve ser feito". O dono pe
    - T3 (DLC da pasta recusada) entra junto se sair barato. Se não, fica registrado.
 3. Regras do repo para a parte operacional: bump de versão nos 4 lugares + `CHANGELOG.md` `[Unreleased]`; checklist doc-sync; commit
    por pathspec (nunca `git add`); `graphify update .` depois de mexer no código.
+
+## Análise T2b (2026-12-13, HEAD `d962383`)
+
+**Símbolos abertos:**
+
+- `models/compat.go::mandatoryInstallDiscs` (L443): o conjunto continua descrito só por nome de arquivo (`Packages`).
+- `helpers/multi_disc.go::InstallSetProblem` (L238) / `::LocalPackageProbe` (L259): probe por nome (`EqualFold`); sem achar, `faltam`.
+  `::InstallPackageProblem` (L203) lê até `0x3AD` (magia, TitleID `0x360`, tipo `0x344`, tamanhos). O nome STFS fica em `0x411`
+  (UTF-16BE, 0x80 bytes; mesmo offset que T4 usou para ler `gtav - partN` da DARK). Nada no repo lê esse campo hoje.
+- `pipeline/companion_content.go::installCompanionDiscContent` (L213): para cada payload, `mandatoryPayloadProblem` (L302); com problema,
+  `continue` (o payload inteiro, DLC inclusive, é ignorado); no fim `requireInstallContent` (L370) → `release incompleta` se o destino
+  local/FTP também não tem o conjunto **pelo nome**.
+- Gravadores: `local_install.go::InstallContentLocal` (L171) → `copyTreeLocal` pelo caminho relativo; `ftp/client.go::TransferContent`
+  (L430) → `filepath.Walk` + nome relativo. Os dois gravam o nome que o arquivo tem na origem.
+- Caminho da DARK (só `Content/`, sem `default.xex`): `huggingface.go` L188-197 → `FindGODPackage(extDir)` acha o GOD em `00007000`,
+  `installCompanionDiscContent(gameName, extDir, godDir, "", conn)` → o `00000002` vira payload (fora do `godDir`) e cai no item acima.
+- Todo `extDir`/`gameFolder` que chega a `installCompanionDiscContent` é scratch de extração (HF/IA/Minerva/digital: `extDir` do arquivo
+  baixado; ISO → XEX: `outputRoot/<safe>_xex`). Nenhum chamador passa pasta do usuário.
+
+**Desenho:** renomear no scratch, antes da conferência, cada pacote do conjunto que esteja com outro nome para o nome canônico, escolhido
+pelo cabeçalho (magia `LIVE`/`PIRS`/`CON `, TitleID, tipo e **nome STFS** `gtav - partN`). Os dois gravadores, `requireInstallContent` e a
+deduplicação passam a ver `545408A70000000N` sem mudar. Pacote canônico já presente não é tocado; dois candidatos para a mesma parte não
+são renomeados (fica `faltam`, como hoje). As 12 DLC `LIVE` da mesma pasta seguem com o payload, que deixa de ser recusado: o caso da
+DARK de T3 sai junto. T3 no geral (conjunto de fato incompleto + DLC) fica como está.
+
+**Hipóteses descartadas:** (1) mapear por tamanho: os tamanhos batem com o retail, mas não são chave (uma DLC poderia coincidir);
+(2) mapear no gravador (renomear no destino): exigiria o mapa em `copyTreeLocal`, `TransferContent` e `requireInstallContent`; renomear
+na origem muda um ponto só; (3) aceitar nomes de hash no conjunto (T2a): depende de T1 no console.
+
+**Teste que prova:** `services/pipeline`: pasta GOD sintética da DARK (`00007000` + `00000002` com 4 PIRS de nome de hash, nome STFS
+`gtav - partN`, e uma DLC LIVE) → destino recebe `545408A70000000[0-3]` e a DLC, sem erro; contra o código atual, `faltam`.
+
+## Correção aplicada — T2b (2026-12-13, 2.12.150, sem versão publicada)
+
+- `helpers/multi_disc.go::NameInstallSet` (novo) + `installPackageIdentityProblem` (identidade extraída de `InstallPackageProblem`, sem
+  mudar o comportamento) + `installPackageTitle` (nome STFS em `0x411`). `models/compat.go`: campo `Titles` (`gtav - part0..3`).
+  `pipeline/companion_content.go::nameInstallSet` roda antes de `mandatoryPayloadProblem`; `mandatorySpec` é o lookup que os dois usam.
+- Testes (`services/pipeline/install_set_names_test.go`): `TestInstallSetUnderHashNamesIsWrittenUnderTheInstallerNames` (GOD + 4 PIRS
+  com os nomes de hash reais da DARK + 1 DLC LIVE → destino com `545408A70000000[0-3]` e a DLC, sem os nomes de hash) e
+  `TestTwoCandidatesForOnePartAreNotGuessed`. **Mutação** (chamada de `nameInstallSet` comentada): o primeiro reprova com o erro de campo,
+  `release incompleta: GTA V MOD DARK V25 exige ... (faltam 545408A700000000, ..., 545408A700000003)`. Restaurado: verde.
+  `go test ./models ./infrastructure/helpers ./services/pipeline` verde; `go build ./...` ok.
+- **Não medido:** a DARK de ponta a ponta (16,6 GiB) e o boot no console (T1). O destino que já tem os pacotes com nome de hash
+  (`destinationInstallContentProblem`) continua conferido só pelo nome canônico, de propósito: o job grava o conjunto com o nome canônico.
 
 **Frase de abertura da próxima sessão:** "Leia a seção 'Passagem para a próxima sessão (2026-12-13)' de
 `docs/bugs/aberto/pipeline-conjunto-de-instalacao-do-disco-1-conferido-pelo-nome-recusa_2026-10-16T06-24/` e execute os passos 1 e 2."

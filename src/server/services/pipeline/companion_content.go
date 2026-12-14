@@ -226,6 +226,7 @@ func (s *Service) installCompanionDiscContent(gameName, extDir, gameFolder, fold
 
 	var selected []helpers.CompanionContent
 	for _, payload := range payloads {
+		s.nameInstallSet(gameName, payload)
 		mandatory, problem := mandatoryPayloadProblem(payload)
 		if problem != "" {
 			// Writing an incomplete set would overwrite an install the destination may already
@@ -300,15 +301,42 @@ func (s *Service) installCompanionDiscContent(gameName, extDir, gameFolder, fold
 // mandatoryPayloadProblem reports whether a payload is a title's mandatory install set and,
 // if so, why it cannot be written — "" for a complete set.
 func mandatoryPayloadProblem(payload helpers.CompanionContent) (mandatory bool, problem string) {
-	titleID, err := strconv.ParseUint(payload.TitleID, 16, 32)
-	if err != nil {
-		return false, ""
-	}
-	spec, ok := models.RequiresMandatoryInstallDisc(uint32(titleID))
-	if !ok || !strings.EqualFold(payload.TypeDir, spec.TypeDir()) {
+	spec, ok := mandatorySpec(payload)
+	if !ok {
 		return false, ""
 	}
 	return true, helpers.InstallSetProblem(spec.TitleIDHex(), spec.ContentType, spec.Packages, helpers.LocalPackageProbe(payload.Dir))
+}
+
+// mandatorySpec is the mandatory install set payload holds, if any.
+func mandatorySpec(payload helpers.CompanionContent) (models.MandatoryInstallDiscInfo, bool) {
+	titleID, err := strconv.ParseUint(payload.TitleID, 16, 32)
+	if err != nil {
+		return models.MandatoryInstallDiscInfo{}, false
+	}
+	spec, ok := models.RequiresMandatoryInstallDisc(uint32(titleID))
+	if !ok || !strings.EqualFold(payload.TypeDir, spec.TypeDir()) {
+		return models.MandatoryInstallDiscInfo{}, false
+	}
+	return spec, true
+}
+
+// nameInstallSet renames, in the extraction scratch, the packages of a mandatory install set
+// that the release ships under other file names (GTA V MOD DARK V25: 42-digit hash names) to
+// the names the console's installer writes, so the set is checked and written as the install
+// disc would leave it. payload.Dir is always scratch: every caller passes an extraction.
+func (s *Service) nameInstallSet(gameName string, payload helpers.CompanionContent) {
+	spec, ok := mandatorySpec(payload)
+	if !ok {
+		return
+	}
+	renamed, err := helpers.NameInstallSet(payload.Dir, spec.TitleIDHex(), spec.ContentType, spec.Packages, spec.Titles)
+	for _, r := range renamed {
+		s.App.Logf("MULTI-DISC [%s]: pacote do disco de instalação renomeado pelo cabeçalho: %s", gameName, r)
+	}
+	if err != nil {
+		s.App.Logf("MULTI-DISC [%s]: não foi possível renomear o pacote do disco de instalação: %v", gameName, err)
+	}
 }
 
 func containsInstallSet(payloads []helpers.CompanionContent, titleID, typeDir string) bool {
