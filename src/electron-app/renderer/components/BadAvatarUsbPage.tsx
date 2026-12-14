@@ -857,7 +857,12 @@ export default function BadAvatarUsbPage({
                     (abre no navegador). O arquivo se chama <code>SystemUpdate_17559_USB.zip</code> e tem cerca de 110 MB; se o seu tiver bem menos, o download parou no meio — baixe de novo.
                   </li>
                   <li>
-                    <strong>Prepare o pendrive:</strong> Formate um pendrive em <strong>FAT32</strong> e extraia o ZIP <strong>direto na raiz</strong> dele. A pasta <code>$SystemUpdate</code> precisa ficar na raiz (ex.: <code>E:\$SystemUpdate</code>), e não dentro de outra pasta como <code>SystemUpdate_17559_USB</code>. Mantenha o nome <code>$SystemUpdate</code>, com um cifrão — não renomeie.
+                    {/* [[badavatar-ajuda-17559-manda-formatar-pendrive-sem-avisar-que-apaga-os_2026-11-22T16-45]]: um cliente formatou o único pendrive (o do BadAvatar) e perdeu os jogos; o Windows não oferece FAT32 acima de 32 GB. */}
+                    <strong>Prepare o pendrive:</strong> Use <strong>outro pendrive</strong>, não o que você preparou para o BadAvatar. <strong>Atenção: formatar um pendrive apaga tudo o que está nele</strong> — no pendrive do BadAvatar, isso apaga os jogos baixados e os arquivos do BadAvatar. Se você só tem o pendrive do BadAvatar, não o formate antes de copiar para o computador o que quer guardar.
+                    <br />
+                    O Windows só formata em <strong>FAT32</strong> pendrives de <strong>até 32 GB</strong> (Explorador de Arquivos &gt; botão direito no pendrive &gt; Formatar &gt; Sistema de arquivos: FAT32). Em pendrives maiores ele só oferece exFAT ou NTFS, que o Xbox 360 não lê (aparece como &quot;Não Formatado&quot;): use um pendrive de até 32 GB.
+                    <br />
+                    Depois de formatar, extraia o ZIP <strong>direto na raiz</strong> do pendrive. A pasta <code>$SystemUpdate</code> precisa ficar na raiz (ex.: <code>E:\$SystemUpdate</code>), e não dentro de outra pasta como <code>SystemUpdate_17559_USB</code>. Mantenha o nome <code>$SystemUpdate</code>, com um cifrão — não renomeie.
                   </li>
                   <li>
                     <strong>Instale no console:</strong> Com o Xbox 360 desligado, conecte o pendrive na entrada USB. Ligue o console e selecione <strong>Sim</strong> na mensagem que aparecerá na tela inicial pedindo para aplicar a atualização de recursos de avatar/Kinect.
