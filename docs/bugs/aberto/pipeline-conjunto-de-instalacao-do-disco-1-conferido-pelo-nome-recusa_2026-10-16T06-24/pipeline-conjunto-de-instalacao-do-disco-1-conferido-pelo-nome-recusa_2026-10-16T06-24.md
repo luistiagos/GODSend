@@ -244,3 +244,51 @@ ponta com o arquivo real e registrar aqui. Sem task de código: não há o que i
 
 - dev (`analise`): effort medium, ultrathink sim — execução de receita conhecida, mas uma falha num job de 16,6 GiB pede classificar
   a causa pelo log sem corrigir.
+
+## Medição de ponta a ponta da DARK V25 (2026-12-14, TASK-0020)
+
+**Resultado: a DARK V25 instala num destino local vazio e termina `Ready — Gravado no dispositivo!`. Os 4 PIRS do Disco 1 chegam
+com o nome canônico `545408A70000000[0-3]`, sem `release incompleta`.**
+
+- **Backend:** `dist/godsend-windows-x64.exe` da lane wt-4, gerado pelo `build --bug TASK-0020` do helper (rc 0, v2.12.150) sobre
+  `6c6e5a8c`. `git merge-base --is-ancestor ebad21d HEAD` → ancestral. Depois de `ebad21d`, o `src/server` só recebeu `de39eb98`
+  (TASK-0021, MGSV Disc 2, fora deste caminho). Isolado: `GODSEND_HOME=<scratch>\home` com cópia do `cache/` da lane,
+  `GODSEND_PORT=18433`, `GODSEND_BIND_HOST=127.0.0.1`, `GODSEND_ERROR_REPORTING=0`. Destino: pasta local vazia em C:.
+- **Catálogo:** `/browse?platform=xbox360&source=huggingface` lista `GTA V MOD DARK V25 ( XBOX 360 RGH _ XPLOIT )` (1824 jogos HF).
+- **Chamadas (as do `ipc/browseHandlers.ts`):** `/register?game=<DARK>&ip=&drive=Hdd1:&platform=xbox360&mode=local&install_type=god&local_root=<dest>`
+  → `registered`; `/trigger?game=<DARK>&platform=xbox360&install_type=god&source=huggingface&priority=huggingface,ia,minerva` →
+  `triggered` às 14:15:31.
+- **Tempos (log):** download HF 17006,4 MB em 8m50,9s (32,0 MiB/s, 4 conexões, 0 retries) → verificação 37s → extração
+  73 arquivos / 17965,0 MiB em 5m15s (14:25:01-14:30:16) → gravação 14:30:37-14:35:22 (~4m45s: `00000002`, `000B0000`, GOD) →
+  `=== Complete (HuggingFace GOD) ===` às 14:35:22, **~19m50s** do trigger.
+- **Linhas de log (sinais):**
+  ```
+  MULTI-DISC [...]: 2 payload(s) de disco de instalação encontrados junto da pasta jogável _god_prepared
+  MULTI-DISC [...]: pacote do disco de instalação renomeado pelo cabeçalho: 2EFC46BF02E0B126A64A81D0C915514661A2D5CD54 -> 545408A700000000
+  MULTI-DISC [...]: pacote do disco de instalação renomeado pelo cabeçalho: 03C98730D46C8F9CE6A79F6BA75802AC3C6DA21E54 -> 545408A700000001
+  MULTI-DISC [...]: pacote do disco de instalação renomeado pelo cabeçalho: 96CC1A6939BCD6EF4F0522A1E039EEBC294E354454 -> 545408A700000002
+  MULTI-DISC [...]: pacote do disco de instalação renomeado pelo cabeçalho: 85C21A6E9328BAB01B957E8FBD1C6A3B64E83FBA54 -> 545408A700000003
+  LOCAL Content: 17 arquivos (9.45 GB) -> <dest>\Content\0000000000000000\545408A7\00000002
+  LOCAL Content: 1 arquivos (0.12 GB) -> <dest>\Content\0000000000000000\545408A7\000B0000
+  MULTI-DISC [...]: conteúdo de instalação do Disco 1 gravado neste job (Content/0000000000000000/545408A7/00000002)
+  LOCAL GOD: 52 arquivos (7.97 GB) -> <dest>\Games\GTA V - 545408A7
+  ```
+  `grep -E "incompleta|ignorado|WARN|ERRO"` no log → nenhuma linha. `backend.err.log` vazio.
+- **`/status` final:** `{"state":"Ready","message":"Gravado no dispositivo!"}`.
+- **Destino (18 GB), cabeçalho lido (magia, TitleID `0x360`, tipo `0x344`, nome STFS `0x411`):**
+  - `Content/0000000000000000/545408A7/00000002/` (17 arquivos, 10.148.450.304 bytes):
+    `545408A700000000` 2.146.643.968 / `...01` 2.147.262.464 / `...02` 2.146.807.808 / `...03` 1.817.518.080, todos
+    `PIRS 545408A7 0x2 "gtav - part0..3"`; **13** DLC `LIVE 545408A7 0x2` com nome de hash (GTA Online: High Life, Festive Surprise,
+    Business, Ill-Gotten Gains 1 e 2, Hipster, Heists, Valentines, Holiday Gift, Beach Bum, Flight School, Last Team Standing,
+    Independence). Nenhum PIRS com nome de hash sobrou.
+  - `Content/0000000000000000/545408A7/000B0000/tu00000009_00000000` (131.493.888 bytes, `LIVE 0xB0000`, Title Update).
+  - GOD: `Games/GTA V - 545408A7/00007000/7AA7931FF6863459F017` (`LIVE 545408A7 0x7000 "Grand Theft Auto V DARK V25"`) + `.data`
+    com 51 partes; 8.555.905.024 bytes.
+- **Diferenças em relação aos sinais da task (não são falha):** (1) são 13 DLC, não 12: a contagem de T4 por Range errou por uma;
+  todas foram gravadas. (2) O GOD fica em `Games/<nome> - 545408A7/00007000/`, não em `Content/.../00007000`: é o layout do gravador
+  local de GOD (`LOCAL GOD`) para qualquer jogo, e o mesmo da Definitive em 13/12 (`Games/...`).
+- **Evidência:** `C:\projects\.pg-xbox360\evidencia\20261214-1435-TASK-0020-medir-dark-v25-ponta-a-ponta\` (`backend.out.log`,
+  `destino-listagem.txt`, `status-final.json`, `lsdest.py` que leu os cabeçalhos). Scratch (`GODSEND_HOME` + destino) apagado; backend
+  (PID 24460, `Path` na lane) encerrado.
+- **Falta (dono):** publicar a 2.12.150 e o boot da DARK no console (T1 / critério "dá boot"). O critério "instala num destino vazio"
+  está medido.

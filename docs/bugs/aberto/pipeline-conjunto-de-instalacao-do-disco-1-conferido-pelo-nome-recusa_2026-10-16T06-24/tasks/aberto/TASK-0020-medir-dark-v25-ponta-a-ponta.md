@@ -47,6 +47,18 @@ gravacao), linhas de log acima, listagem do destino com tamanhos e cabecalho, `/
 acao do dono). Evidencia (log do backend, listagem) em `C:\projects\.pg-xbox360\evidencia\<AAAAMMDD-HHMM>-<slug>\`. Apague o
 scratch (`GODSEND_HOME`, destino) no fim: sao ~35 GB.
 
+## Registro
+
+Medido em 2026-12-14 (lane wt-4, `6c6e5a8c`, v2.12.150 com `ebad21d`): **verde**. DARK V25 pelo HuggingFace num destino local
+vazio → `/status` `Ready — Gravado no dispositivo!` em ~19m50s (download 8m51s, verificação 37s, extração 5m15s, gravação ~4m45s).
+Log com as 4 linhas `renomeado pelo cabeçalho: <hash> -> 545408A70000000N` e `conteúdo de instalação do Disco 1 gravado neste job`;
+nenhum `release incompleta`/`ignorado`. Destino: `545408A70000000[0-3]` = `PIRS 545408A7 0x2 "gtav - part0..3"` com os tamanhos
+esperados, 13 DLC `LIVE` (não 12: T4 contou uma a menos) com nome de hash, TU em `000B0000`, GOD em
+`Games/GTA V - 545408A7/00007000/` (layout do gravador local de GOD, não `Content/.../00007000` como a receita dizia).
+Detalhes na seção "Medição de ponta a ponta da DARK V25 (2026-12-14, TASK-0020)" do doc do bug; evidência em
+`C:\projects\.pg-xbox360\evidencia\20261214-1435-TASK-0020-medir-dark-v25-ponta-a-ponta\`. Scratch apagado; backend encerrado.
+Falta (dono): publicar a 2.12.150 e o boot no console.
+
 ## Observacoes
 
 - T3 geral do doc (payload com conjunto de fato incompleto + DLC: as DLC da pasta sao descartadas junto,
