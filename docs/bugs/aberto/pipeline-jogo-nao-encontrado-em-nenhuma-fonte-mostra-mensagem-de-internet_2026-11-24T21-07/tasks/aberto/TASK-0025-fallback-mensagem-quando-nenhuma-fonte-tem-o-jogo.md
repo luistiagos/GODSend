@@ -89,3 +89,20 @@ Regra nova, **só para `userMsg`**:
   `hasTechnicalErrorLeak`.
 - `CHANGELOG.md` `[Unreleased]/### Fixed`.
 - Telemetria: sem teste de `ProcessGameWithFallback` (precisa de `Service` com provedores reais/rede); a prova é o diff (acima).
+
+## Validacao
+
+- `go test -count=1 ./services/pipeline/ ./app/` (em `src/server`) → `ok godsend/services/pipeline`, `ok godsend/app`.
+- Mutação: `fallbackUserMessage` com a regra antiga (1º erro não `isCatalogMissError`, senão o último, via
+  `FormatErrorForUser`) → `TestFallbackUserMessage` FAIL nos casos "todas indisponiveis (chamado #437)" (veio a mensagem de
+  internet) e "so catalogo ausente"; restaurado → ok.
+- `go test -count=1 ./...` (em `src/server`) → rc 0, 12 pacotes `ok`, nenhum FAIL.
+- `npm --prefix src/electron-app run test:safety` → rc 0, 557 pass / 0 fail (inclui "a frase leiga do Go para 'nenhuma
+  fonte tem o jogo' chega intacta na Fila").
+- `git diff` de `fallback.go`: nenhuma linha de `reportable`, `reportedErr`, `reportedProvider`, `isCatalogMissError` ou
+  `telemetry.Report` alterada (só o comentário que citava `lastErr`).
+
+## Estado
+
+Feito: correção, testes, CHANGELOG e validação individual. Falta: `entregar --bug TASK-0025` (integração) e o E2E da
+Aceitação da demanda (frase nova na Fila para um título que nenhuma fonte tem).
