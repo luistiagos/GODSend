@@ -166,9 +166,93 @@ intermediario.
   (`infrastructure/ftp/client.go`): o vinculo fica sem assentar e, se o reenvio falhar de vez, o disco jogavel segue
   "Pronto" com o aviso (comportamento anterior, nao piorado). Sem cenario observado em campo; so anotado.
 - Vinculo so em memoria: some ao reiniciar o app (limitacao aceita no Planejamento).
+- (revisao, rodada 1) Quando o job do Disco 1 termina `Ready`, o disco jogavel segue com o texto "ATENCAO: o conteudo de
+  instalacao do Disco 1 ainda sera gravado pela tarefa ...; o jogo so inicia depois que ela terminar" (o
+  `IncompleteRelease` nao e limpo). Verdade depois do fato e comportamento anterior; nao e deste item.
 
 ## Estado
 
 - Feito: analise, codigo, testes, AGENTS.md, CHANGELOG, validacao (acima), build rc 0.
 - Falta: `entregar --bug TASK-0022` (abre a revisao xhigh).
 - Proximo passo: se a revisao reprovar, ler `## Revisao (rodada N)` neste arquivo.
+
+## Revisao (rodada 1)
+
+**Resultado:** aprovada — o disco jogavel entregue "Pronto" a espera do Disco 1 vira `Error` traduzido quando o job do
+Disco 1 termina sem gravar (fallback real, panico, remocao durante o job, `Pending FTP`); o `Error` intermediario do
+fallback nao vira; as mesmas sondas contra a base reproduzem a Fila do chamado #586.
+
+### Achados
+- **menor** `src/server/app/app.go:392` — `SettleInstallDiscWaits` conta o `installJob` ausente de `JobQueue` como
+  "terminou sem gravar". `relaunchGame` (`src/server/interfaces/http/queue_resume.go:79`) apaga o jogo de `JobQueue` antes do
+  `RegisterGameJob`. Se o usuario clicar "Tentar novamente" no Disco 1 entre o `LogStatus(.., "Error")` final do run velho e
+  o `ReleaseGameJob` dele (no `ProcessGameWithFallback`, microssegundos: so o `telemetry.Report` assincrono fica no meio), e
+  se o settle cair entre o `Delete` e o `Queued`, o disco jogavel vira `Error` mesmo que o run novo grave o Disco 1. E
+  hipotese, sem cenario observado. O efeito seria "Baixe tambem o Disco 1 ... e tente novamente", que se resolve repetindo
+  o Disco 2. Fora dessa janela a sonda `TestProbeRetryBetweenErrorAndRelease` mostra o certo: o run velho ve `Queued` e
+  nao assenta; quem decide e o run novo. Nao reprova.
+
+### O que rodou
+- `go test -count=1 ./app ./services/pipeline ./interfaces/http` (em `src/server`, na lane) -> `ok` x3 (a validacao da
+  task). Saida: `C:\projects\.pg-xbox360\reports\TASK-0022-revisao\validacao-3pkgs.txt`.
+- `go test -count=1 ./...` (em `src/server`, na lane) -> 12 pacotes `ok`, nenhum FAIL (`...\go-test-all.txt`).
+- `python pipeline.py --projeto C:\projects\Downloader-XBOX360-XEX-HDD-Games build --bug TASK-0022` -> rc 0 (godsend
+  x64/ia32 + `tsc` + `renderer:typecheck`) (`...\build.txt`).
+- `go vet ./app ./services/pipeline` -> rc 0. `gofmt -l` nos 4 `.go`: o blob commitado esta limpo (`git show HEAD:` tem 0
+  CR); a copia de trabalho de `install_content_test.go` tem CRLF da conversao do checkout, nada a corrigir. `-race` nao
+  roda nesta maquina (sem gcc/cgo); a sonda de concorrencia abaixo cobre a corrida.
+- **Base** (`...\base-src`: copia da lane com `app.go` e `companion_content.go` de `git show origin/main:`, sem
+  `install_disc_wait_test.go`):
+  `go test -count=1 -v -run 'TestPlayableDiscTurnsError|TestProviderErrorMid|TestInstallDiscReadyKeeps|TestPlayableDiscPendingFTP|TestRemovedPlayableDisc|TestPlayableDiscDefers' ./services/pipeline`
+  -> FAIL em `TestPlayableDiscTurnsErrorWhenTheInstallDiscJobFails` e `TestPlayableDiscPendingFTPTurnsErrorOnItsDelivery`
+  com `{State:Ready Message:Gravado no dispositivo! — ATENCAO: o conteudo de instalacao do Disco 1 ainda sera gravado pela
+  tarefa "Grand Theft Auto V (World) (Disc 1) (Install)"; ...}`; os guardas passam, como esperado (`...\base-run.txt`).
+- **Sonda de fluxo** `C:\projects\.pg-xbox360\reports\TASK-0022-revisao\lane-src\server\services\pipeline\zz_revisao_probe_test.go`.
+  O launcher e igual ao de `handlers.go:599-620` (Register; go { Acquire; defer Release; defer recover->Error; fn }). O
+  Disco 2 pega o lane e chama o `requireInstallContent` real com o Disco 1 `Queued`, depois o `LogLocalComplete` real;
+  `QueueDir` ligado:
+  - lane, `TestProbeRealFallbackFailureTurnsPlayable`: `ProcessGameWithFallback` real com provedores que falham -> Disco 1
+    `Error: provedor desconhecido`; Disco 2 `Error: "Esta versão do jogo só funciona com o conteúdo de instalação do Disco 1
+    ... Baixe também o Disco 1 ..."`, sem registro duravel (nao volta no boot) -> PASS;
+  - lane, `TestProbePanicInInstallDiscTurnsPlayable`: panico no job do Disco 1. O recover loga `Error` antes do Release
+    deferido, e o resultado e o mesmo -> PASS;
+  - lane, `TestProbeRetryBetweenErrorAndRelease`: "Tentar novamente" no Disco 1 antes do Release do run velho. O run velho
+    nao assenta; se o run novo fica `Ready`, o Disco 2 continua `Ready`; se o run novo da `Error`, o Disco 2 vira `Error`
+    -> PASS (`...\probe-run.txt`);
+  - base (mesma sonda em `base-src`): as 3 FAIL com o Disco 2 `Ready` + "ainda sera gravado pela tarefa ..."
+    (`...\probe-base-run.txt`).
+- **Sonda de concorrencia** `C:\projects\.pg-xbox360\reports\TASK-0022-revisao\lane-src\server\app\zz_revisao_concurrency_test.go`:
+  - `TestProbeSettleRacesFTPReady`: 3000 voltas de `SettleInstallDiscWaits` em paralelo com `LogStatus(Processing)` +
+    `LogFTPComplete` do reenvio FTP, com o Disco 2 em `Pending FTP` -> o Disco 2 termina sempre `Error`, o vinculo nunca
+    sobra e nada trava;
+  - `TestProbeLockOrderStress`: 4 s misturando o lane real (Register/Acquire/Release com settle), `Ready`/`Pending FTP`
+    fora do lane, `RegisterGameJob` e `SaveQueueJob`/`LoadQueueJobs` com `QueueDir` -> sem deadlock. PASS.
+- **Mutacao M1** (`...\mut-src`: settle a cada `Error` no `LogStatus` e nenhum no `ReleaseGameJob`) ->
+  `go test -count=1 -timeout 120s ./app ./services/pipeline` da FAIL em `TestProviderErrorMidFallbackDoesNotTurnThePlayableDisc`,
+  `TestInstallDiscReadyKeepsThePlayableDiscReady` e `TestInstallDiscRemovedWhileRunningTurnsThePlayableDisc`. Confere a M1
+  do dev (`...\mut-m1-run.txt`).
+
+### Regressao conferida
+- Ordem de locks `gameProcessingMu -> installDiscWaitMu -> queueStoreMu`: as funcoes de `app/queue_store.go` que travam
+  `queueStoreMu` (`SaveQueueJob`, `SetQueueJobDownload`, `DeleteQueueJob`, `LoadQueueJobs`, `persistJobState`) nao chamam
+  `LogStatus` nem travam outro mutex. O settle so chama `LogStatus(.., "Error")`, que nao trava `installDiscWaitMu`, e
+  nada nele trava `gameProcessingMu`. Na sonda de estresse, sem deadlock.
+- Os 3 launchers (`handlers.go:599-604`, `:828-833`, `queue_resume.go:83-88`) registram `defer ReleaseGameJob` antes do
+  `defer recover`, entao o `Error` do panico sai antes do settle (sonda de panico). Fora desses launchers nao ha chamada
+  `Pipeline.Process*` (grep sem ocorrencia fora de `launcher(func`/`cLauncher(func`).
+- Estado do Disco 1 no Release:
+  - `ProcessGameWithFallback` termina em `Ready`/`Pending FTP` (sucesso) ou em `Error` (todas as fontes falharam, ou
+    `haltOnLocalStorageFailure`). So retorna sem status em `ErrJobCancelled`, e isso exige jogo suprimido (todo
+    `CancelGameJob` dos handlers vem com `SuppressedJobs.Store`) ou relancado (`Queued`).
+  - `infrastructure/ftp/client.go` nunca grava `Error`, so `Processing`/`Pending FTP`: o Disco 1 que cai no reenvio FTP
+    chega ao Release em `Processing`/`Pending FTP`, o settle nao faz nada e o Disco 2 nao vira por engano.
+- `app/queue_store.go::persistJobState` nunca cria registro. O `Error` do Disco 2 depois de `Ready`/`Pending FTP` fica so
+  em memoria: a sonda confere `LoadQueueJobs` sem o Disco 2.
+- O ramo 1 de `app/user_error.go::FormatErrorForUser` traduz o texto novo
+  (`TestIncompleteReleaseTextReachesTheInstallDiscBranch` e as sondas mostram o texto leigo).
+- Disco 2 sem destino (`xboxConn == nil`) cai no ramo "pacote manual", antes do ramo `sibling`, e nunca registra vinculo.
+  O `Ready to Install` de `handleTrigger`/`IsGameReadyLocally` so existe nesse caso.
+- `go test ./...` (a T3 do plano) verde; `TestPlayableDiscDefersToAQueuedInstallDisc` e os vizinhos de
+  `install_content_test.go` verdes.
+- Escopo do diff (`git diff origin/main...HEAD --stat`): os 5 arquivos reservados, `CHANGELOG.md` (fora da reserva pela
+  regra do manual) e o corpo da task. Versao nao subiu; os comentarios citam `[[...]]`; nenhuma `## Correções incidentais`.
