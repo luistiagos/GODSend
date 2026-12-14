@@ -87,3 +87,41 @@ endereçado por nome.
 - [ ] T1 medido no console
 - [ ] DARK V25 instala num destino vazio e dá boot (ou sai do catálogo, se T1 mostrar que não há como)
 - [ ] Teste automatizado com os nomes de hash reais
+
+## Passagem para a próxima sessão (2026-12-13)
+
+Origem: a análise da reincidência "GTA V não funciona" de 13/12, no
+[doc do GTA V multidisco](../pipeline-gta5-multidisco-termina-pronto-e-nao-inicia-no-console_2026-10-15T15-40/pipeline-gta5-multidisco-termina-pronto-e-nao-inicia-no-console_2026-10-15T15-40.md),
+seção "Análise da reincidência", item 2 do "O que deve ser feito". O dono pediu para passar esse item a uma sessão nova.
+
+**Estado em 13/12 (HEAD `7245e3d` + esta edição):**
+
+- Este bug não tem nenhum commit. A DARK V25 continua no catálogo do app (`api/rom/list?system=xbox360rgh`, 13/12) e é um dos
+  quatro "GTA V" entre os quais os clientes ficam em dúvida (conversas 236497, 231661).
+- O bug irmão da Definitive (`default.xex` na raiz esconde o `Content/` ao lado) **já está corrigido e publicado** (`a108ebc`, `d9ebfc7`,
+  `a0d1a09` e `ae9cf2f` são ancestrais de `ecb0e05`, a 2.12.149). Não refazer esse trabalho e não filtrar a Definitive.
+- Na janela de 20/11 a 13/12 a telemetria não tem nenhum erro da DARK "release incompleta". Só há 15315 (espaço, build sem versão) e
+  14402 (USB, build sem versão). O defeito continua previsto pelo código, sem reprodução de campo.
+
+**Próximo passo exato, em ordem:**
+
+1. **Definitive, medição (sem código):** fazer o passo que falta no fim do doc
+   [pipeline-xex-com-default-xex-na-raiz...](../pipeline-xex-com-default-xex-na-raiz-do-arquivo-nao-ve-o-content-ao-lado_2026-10-16T06-24/pipeline-xex-com-default-xex-na-raiz-do-arquivo-nao-ve-o-content-ao-lado_2026-10-16T06-24.md):
+   backend do HEAD isolado (mesma receita da seção T1 do doc do GTA V: `GODSEND_HOME` no scratchpad, porta própria,
+   `GODSEND_ERROR_REPORTING=0`), job da Definitive até `Ready`, com os 4 PIRS em `Content/0000000000000000/545408A7/00000002/` no
+   destino. São ~16,3 GiB de download e ~17,3 GB livres no destino. Registrar o resultado naquele doc.
+2. **DARK, T2b (código), sem depender de T1:** o nome canônico `545408A70000000N` é o que o instalador retail grava (Redump em T1,
+   ZTM, Definitive). Gravar com ele funciona qualquer que seja a resposta de T1, então T2b pode entrar antes da medição no console.
+   Abrir antes de desenhar: `models/compat.go::mandatoryInstallDiscs`, `helpers/multi_disc.go::InstallSetProblem` /
+   `::LocalPackageProbe` / `::InstallPackageProblem`, `pipeline/companion_content.go::installCompanionDiscContent` /
+   `::mandatoryPayloadProblem` / `::requireInstallContent` / `::destinationInstallContentProblem`, e os gravadores (`InstallContentLocal`,
+   FTP `TransferContent`). As linhas citadas acima são de `2d58c66` e podem ter mudado. Conferir também o caminho GOD da DARK (só
+   `Content/`, sem `default.xex`), que é diferente do da Definitive.
+   - Teste que prova: pasta sintética com os 4 PIRS com nomes de hash (cabeçalho real: `PIRS`, TitleID `545408A7`, tipo `0x2`, nome STFS
+     `gtav - partN`) → o destino recebe `545408A70000000[0-3]` e o job não dá "release incompleta". Contra o código atual dá `faltam`.
+   - T3 (DLC da pasta recusada) entra junto se sair barato. Se não, fica registrado.
+3. Regras do repo para a parte operacional: bump de versão nos 4 lugares + `CHANGELOG.md` `[Unreleased]`; checklist doc-sync; commit
+   por pathspec (nunca `git add`); `graphify update .` depois de mexer no código.
+
+**Frase de abertura da próxima sessão:** "Leia a seção 'Passagem para a próxima sessão (2026-12-13)' de
+`docs/bugs/aberto/pipeline-conjunto-de-instalacao-do-disco-1-conferido-pelo-nome-recusa_2026-10-16T06-24/` e execute os passos 1 e 2."

@@ -328,8 +328,8 @@ seções "Análise T11" e "Execução T11").
 
 Pedido do dono: clientes voltaram a reclamar que o GTA V não funciona. Varredura de 01/12 a 13/12 na telemetria (`errors`,
 `user_agent LIKE 'pipeline%'`) e nas conversas (`Wpp_proccess`, `role='customer'`, texto com `gta`/`grand theft`), via `/diag/query`
-(script `chamado.py` da skill `triagem-chamados`). **Conclusão: não é um bug só. São cinco caminhos diferentes, e só um deles é
-código do Companion ainda sem correção na versão atual.**
+(script `chamado.py` da skill `triagem-chamados`). **Conclusão: não é um bug só. São cinco caminhos diferentes, e nenhum é falha
+de código da versão atual comprovada pela telemetria** (ver a correção de B logo abaixo da tabela).
 
 ### O que foi provado
 
@@ -351,7 +351,7 @@ código do Companion ainda sem correção na versão atual.**
 | # | caminho | quem (lid / evidência) | dono | situação |
 |---|---|---|---|---|
 | A | **`GTA 5 (7.61).7z` (só o Disco 2) baixado pela planilha da área de membros** ("Jogos Xbox 360 (iso)" → listagem do dataset HF `luistiagos/xbx`). O jogo trava na tela de carregamento ou "sai direto" | `243349307031761` (233868/233887), `244237710917700` (223972), `...24@lid` (215411/215437) | dono — conteúdo | A API `rom/list?system=xbox360rgh` (1.914 itens em 13/12) **já não lista** essa entrada, nem OG ONLINE e PT-BR (o T4 do lado do dono foi feito). **O arquivo continua no dataset HF e na planilha**, e é por lá que esses clientes o encontram |
-| B | **`Grand Theft Auto V + MOD Definitive Edition 1.5.1` sempre falha** com "release incompleta" (`default.xex` na raiz esconde o `Content/` ao lado) | telemetria 14241, 14906, 15094, 15109, 15137, 15560, 15581, 15602, 15625 (v2.12.134); chamado de `47352836567142` (217590) | código | bug [pipeline-xex-com-default-xex-na-raiz-do-arquivo-nao-ve-o-content-ao-lado](../pipeline-xex-com-default-xex-na-raiz-do-arquivo-nao-ve-o-content-ao-lado_2026-10-16T06-24/pipeline-xex-com-default-xex-na-raiz-do-arquivo-nao-ve-o-content-ao-lado_2026-10-16T06-24.md) **ainda aberto, sem correção**. É a única falha de código do Companion na versão atual que se repete |
+| B | **`Grand Theft Auto V + MOD Definitive Edition 1.5.1` sempre falha** com "release incompleta" (`default.xex` na raiz esconde o `Content/` ao lado) | telemetria 14241, 14906, 15094, 15109, 15137, 15560, 15581, 15602, 15625 (v2.12.134); chamado de `47352836567142` (217590) | código | bug [pipeline-xex-com-default-xex-na-raiz-do-arquivo-nao-ve-o-content-ao-lado](../pipeline-xex-com-default-xex-na-raiz-do-arquivo-nao-ve-o-content-ao-lado_2026-10-16T06-24/pipeline-xex-com-default-xex-na-raiz-do-arquivo-nao-ve-o-content-ao-lado_2026-10-16T06-24.md) **corrigido em `a108ebc`/`d9ebfc7`/`a0d1a09`/`ae9cf2f` (02–03/12), que já estão na 2.12.143 e na 2.12.149** (`git merge-base --is-ancestor`). Todos os erros listados são da v2.12.134. Na v2.12.139+ só aparece falta de espaço (15634, 16422), e isso já conta o Disco 1 como payload. Falta a medição de ponta a ponta e o boot |
 | C | Cliente com **build antigo** (Disco 1 Redump "no content/ dir") | chamado #586 e os reports sem versão | suporte | corrigido em `0230c7d` (2.12.110). O agente deve pedir a versão e mandar reinstalar pelo `.exe` |
 | D | **Espaço insuficiente** no PC (`C:\godsend-temp`, 14,4 GB do rar ZTM) ou no pendrive (7,69 GB do Disco 1) | 16248, 16252, 16269, 16206, 16422, 15683, 15686... | — | erro certo e claro. Não é bug |
 | E | GTA V no **Xbox One/Series (Xenia UWP)**: Disco 1 com IA 401 e Disco 2 `Pronto`, e o jogo trava | `80136254836810` (227390, 228519) | outro produto | fora deste repo. O 401 foi corrigido em 2.12.145 (`7840c4a`) só no Companion |
@@ -361,6 +361,12 @@ Há também casos de **rar ZTM** que não fecham: `rardecode: bad file checksum`
 ainda aberto). Um report isolado no período. Além disso, o catálogo do Companion mostra **quatro "GTA V"** ("Grand Theft Auto 5" com 2
 Discos, "GTA 5", "Definitive", "DARK V25"), e os clientes perguntam qual é o certo (236497, 231661). Dois deles falham (B e o
 conjunto com nome de hash do DARK).
+
+**Correção da análise (mesma data, segunda passada):** a primeira versão desta seção dizia que B estava "sem correção". Estava
+errado: o doc do bug B registra a correção de 02–03/12, e os quatro commits são ancestrais de `03e7f18` (2.12.143) e de `ecb0e05`
+(2.12.149). O único defeito de código de GTA V que continua **sem nenhum commit** é o da DARK V25:
+[pipeline-conjunto-de-instalacao-do-disco-1-conferido-pelo-nome-recusa](../pipeline-conjunto-de-instalacao-do-disco-1-conferido-pelo-nome-recusa_2026-10-16T06-24/pipeline-conjunto-de-instalacao-do-disco-1-conferido-pelo-nome-recusa_2026-10-16T06-24.md)
+(os 4 PIRS com nome de hash são recusados porque o conjunto é conferido pelo nome do arquivo).
 
 ### Hipóteses descartadas nesta passada
 
@@ -373,9 +379,10 @@ conjunto com nome de hash do DARK).
 
 1. **Dono, sem código:** tirar `GTA 5 (7.61).7z` do dataset HF `luistiagos/xbx` (ou renomear para "GTA 5 - SÓ DISCO 2 (NÃO USE)")
    e da planilha "Jogos Xbox 360 (iso)". Conferir também se a planilha não aponta para os zips OG ONLINE e PT-BR.
-2. **Código:** corrigir o bug B (`default.xex` na raiz esconde o `Content/` ao lado), que faz a Definitive falhar sempre. Até lá, filtrar
-   a Definitive no app em `services/cache/huggingface.go::isKnownIncompleteHuggingFaceURL` (mesma solução do T4). Teste: o caso de
-   `cache/refresh_safety_test.go` com a URL real.
+2. **Próxima sessão (passada ao dono em 13/12):** (a) medir a Definitive de ponta a ponta no código atual: é o passo que falta, descrito
+   no fim do doc do bug B. **Não filtrar a Definitive**, porque a correção já está publicada. (b) Bug da DARK: T2b (gravar cada parte com o
+   nome canônico `545408A70000000N`) não depende da medição no console. O nome canônico é o que o instalador retail grava, e serve
+   tanto se o console aceitar nomes de hash quanto se não aceitar. Detalhes em "Passagem para a próxima sessão" no doc da DARK.
 3. **Catálogo do Companion:** deixar um GTA V só (o par "Grand Theft Auto 5 / 2 Discos") ou rotular os outros. Precisa de decisão do
    dono.
 4. **Agente/suporte:** diante de "GTA não abre" ou "trava no carregamento", perguntar de onde veio o arquivo (planilha × Companion) e a
