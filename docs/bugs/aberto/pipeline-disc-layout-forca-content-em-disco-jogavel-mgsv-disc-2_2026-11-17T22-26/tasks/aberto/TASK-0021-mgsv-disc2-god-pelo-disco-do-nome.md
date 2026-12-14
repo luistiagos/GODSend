@@ -96,8 +96,7 @@ Analise do dev (2026-12-14, execucao 20261214-1244), antes da edicao de codigo:
 - FEITO: fix, testes, CHANGELOG e doc de multidisco (secao `## Correcao` abaixo). Mutacao "sempre god quando ha
   executavel" reprovou `TestResolveISOInstallTypeFailsEarlyNamingTheRootWhenTheTableSaysContentAndTheISOHasNoTree` e
   `...MGSVWithoutConflictingNameDiscStillFailsEarly` (arquivo restaurado).
-- Proximo passo: `go test -count=1 ./...` em `src/server`, `build --bug TASK-0021` do helper, `## Validacao`, commit
-  `TASK-0021: validacao: ...` e `entregar --bug TASK-0021`.
+- FEITO: validacao (secao `## Validacao`). Proximo passo: `entregar --bug TASK-0021`.
 
 ## Correcao (pipeline 20261214-1244, rodada 1)
 
@@ -114,3 +113,21 @@ Analise do dev (2026-12-14, execucao 20261214-1244), antes da edicao de codigo:
 - `CHANGELOG.md` (`[Unreleased]` / `### Fixed`) e `docs/reference/multi-disc-compatibility.md` ("Playable continuation
   and special cases").
 - Plano de teste: sem ajuste.
+
+## Validacao
+
+Rodada 1, commit do fix 31ef3276, 2026-12-14:
+
+- Antes do fix: `go test -count=1 -run TestResolveISOInstallType ./services/pipeline` (em `src/server`) -> FAIL em
+  `TestResolveISOInstallTypeMGSVPlayDiscWhoseXEXSaysDisc1GoesGODByTheNameDisc` com `disco de instalacao sem o conteudo
+  ... (TitleID=4B4E085E disco=1): contentExtract: no content/ dir in ISO; raiz da ISO: master/, ...`; os demais verdes.
+- Depois: `go test -count=1 ./services/pipeline ./models ./utils` -> `ok` x3 (pipeline 85.6s, models 2.3s, utils 7.6s),
+  incluindo `TestResolveISOInstallTypeFailsEarlyNamingTheRootWhenTheTableSaysContentAndTheISOHasNoTree`,
+  `TestResolveISOInstallTypeKeepsTableContentWhenTheExtractionFindsATree` e `...MGSVWithoutConflictingNameDiscStillFailsEarly`.
+- Mutacao (condicao trocada por `if execErr != nil`, i.e. sempre god com executavel):
+  `go test -count=1 -run TestResolveISOInstallType ./services/pipeline` -> FAIL em
+  `TestResolveISOInstallTypeFailsEarlyNamingTheRootWhenTheTableSaysContentAndTheISOHasNoTree` e
+  `TestResolveISOInstallTypeMGSVWithoutConflictingNameDiscStillFailsEarly`; arquivo restaurado.
+- `go test -count=1 ./...` em `src/server` -> rc 0, 12 pacotes `ok`, nenhum `FAIL`.
+- `python pipeline.py build --bug TASK-0021 --projeto C:\projects\Downloader-XBOX360-XEX-HDD-Games` -> rc 0
+  (build-server x64/ia32 verificados, `tsc` e `renderer:typecheck` ok).
