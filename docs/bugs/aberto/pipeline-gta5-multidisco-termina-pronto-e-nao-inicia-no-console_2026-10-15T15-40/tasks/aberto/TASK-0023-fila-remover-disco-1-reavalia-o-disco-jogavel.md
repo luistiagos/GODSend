@@ -41,3 +41,21 @@ removida durante o processamento so liberaria o lane quando o pipeline perceber 
 
 - Offline: `go test -count=1 ./interfaces/http ./app ./services/pipeline` em `src/server` e o build do helper.
 - E2E: fica para a Aceitacao (roteiro E2E do doc da demanda, caminho "sem pendrive").
+
+## Estado
+
+Analise (dev, 2026-12-14), antes do codigo:
+- `src/server/interfaces/http/handlers.go::handleQueueRemove` — ramo de um jogo: `CancelGameJob`, `JobQueue.Delete`,
+  `DeleteQueueJob`, `IncompleteRelease.Delete`, `SuppressedJobs.Store`, apaga `Ready/<jogo>` e os FTP pendentes. Ramo
+  "limpar tudo": o mesmo para cada chave de `JobQueue` + fila duravel. Nenhum dos dois toca o vinculo da TASK-0022.
+- `src/server/app/app.go::SettleInstallDiscWaits(installJob)` (TASK-0022) — com `installJob` suprimido trata como
+  promessa quebrada: disco jogavel `Ready` e nao suprimido -> `LogStatus(Error, incompleteRelease)`; suprimido, ausente
+  ou ja `Error` -> so descarta o vinculo; a caminho (`Pending FTP`) -> `failed`, o `Ready` seguinte vira Error. Nao
+  precisa de metodo novo: o handler chama este depois do `SuppressedJobs.Store`.
+- "Limpar tudo": assentar DEPOIS do laco (todas as chaves ja suprimidas). Assentar dentro do laco, com o Disco 1 antes
+  do Disco 2 na ordem do `Range`, faria `LogStatus` gravar o Disco 2 como Error em `JobQueue`/fila duravel antes de ele
+  ser removido; depois do laco o Disco 2 esta suprimido e o vinculo so e descartado.
+- `ftp.Service.LoadAllPendingFTPJobs` le `App.PendingFTPDir`: o teste monta `&ftp.Service{App: a}` com `SetupPaths`.
+
+Fazer: chamar `d.App.SettleInstallDiscWaits` nos dois ramos; teste novo
+`src/server/interfaces/http/queue_remove_install_disc_test.go` (os 2 casos da task) vermelho sem a chamada.
