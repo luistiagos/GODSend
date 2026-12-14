@@ -75,3 +75,56 @@ quando essa tarefa termina sem gravar; e a frase do `app.go`/`LogStatus` no bloc
 - Offline: `go test -count=1 ./app ./services/pipeline ./interfaces/http` em `src/server` (verde, com os casos novos)
   e o build do helper.
 - E2E: fica para a Aceitacao (roteiro E2E do doc da demanda).
+
+## Analise do dev (2026-12-14, antes da primeira edicao)
+
+Simbolos abertos nesta sessao (confirmam o Planejamento):
+
+- `app/app.go::LogStatus` — suprimido sai cedo; `Error` loga `[JOB ERROR]` e traduz; `Ready` anexa `IncompleteRelease`;
+  grava `JobQueue` e `persistJobState`. Unico escritor de `JobQueue` fora de `queue_resume.go:201` (restauracao no boot).
+- `app/app.go::AcquireGameJob`/`ReleaseGameJob` — `gameProcessingMu` e o lane; `ReleaseGameJob` faz `Unlock`. Launchers
+  (`handlers.go:599-604`, `:828-833`, `queue_resume.go:83-88`): `defer ReleaseGameJob` registrado ANTES do `defer recover`,
+  entao o `LogStatus(.., "Error")` do panico roda antes do release (LIFO): o settle ve o estado final.
+- `app/queue_store.go::persistJobState` — `Ready`/`Pending FTP` apagam o registro duravel; `Error` depois disso nao acha
+  registro e nao grava: a troca Ready->Error do disco jogavel fica so em memoria (nao ressuscita no boot).
+- `services/pipeline/companion_content.go::requireInstallContent` — ramo `sibling != ""` grava o aviso e entrega;
+  `::pendingInstallDiscJob` so casa `Queued`/`Processing`/`Pending FTP`, ignora suprimido.
+- `app/user_error.go::FormatErrorForUser` ramo 1 — `release incompleta` + `do Disco (\d+) em Content/` -> texto leigo do Disco N.
+- `infrastructure/ftp/client.go:620,639` — `Pending FTP` e o reenvio rodam FORA do lane: o `LogStatus(P, "Ready")` do
+  reenvio pode correr junto com o settle de outro job.
+- Estados de job usados (`grep LogStatus(..., "<estado>"`): Error 51, Processing 87, Ready 25, Queued 3, Pending FTP 3.
+
+Decisoes de desenho (desvios do texto do Planejamento, com o porque):
+
+1. Vinculo em `map[string]installDiscWait` + `installDiscWaitMu` (nao `sync.Map`): o settle precisa ler o estado do
+   disco jogavel e marcar/virar ATOMICAMENTE contra o `LogStatus(P, "Ready")` do reenvio FTP (fora do lane). Com `sync.Map`
+   sobra a janela "settle le P=Pending FTP; LogStatus le vinculo nao-falho e grava Ready; settle marca falho" -> P fica
+   Ready para sempre. O ramo `Ready` do `LogStatus` segura o mesmo mutex ate o `Store`. Ordem de locks:
+   `installDiscWaitMu` -> `queueStoreMu` (persistJobState); nada que segura `queueStoreMu` chama `LogStatus`.
+2. `requireInstallContent` esquece o vinculo no INICIO (todo ramo) e so o ramo `sibling` registra de novo — cobre os dois
+   ramos de sucesso do plano e tambem os ramos `pacote manual`/`ilegivel`/erro, onde um vinculo de uma entrega anterior
+   ficaria velho. Nao muda a decisao de entregar ou falhar.
+3. `RegisterGameJob` esquece o vinculo do jogo: uma nova execucao do disco jogavel decide de novo; sem isso um vinculo
+   marcado falho viraria o `Ready` de uma reexecucao que nem passa pelo ramo `sibling` (ex.:
+   `requireInstallContentForISO` com `ProbeISODiscInfo` falho retorna `nil` sem tocar no vinculo).
+4. Settle de X: suprimido ou ausente em `JobQueue` ou `Error` -> falhou; `Ready` -> cumpriu (apaga); qualquer outro
+   (`Queued`/`Processing`/`Pending FTP`) -> nada. Para cada P vinculado a X que falhou: P suprimido ou `Error` -> so apaga o
+   vinculo (nada a reavaliar; `Error` ja nao diz "Pronto"); P `Ready` -> `LogStatus(P, "Error", <release incompleta>)`;
+   outro estado -> marca falho (o `Ready` seguinte vira `Error`, item 3 do plano).
+5. Settle chamado em `ReleaseGameJob` ANTES do `Unlock`: o pipeline de P (que registra o vinculo) roda no lane, entao
+   nao corre com o settle; nada no settle trava `gameProcessingMu`.
+
+Limitacoes (vao no comentario e em Observacoes): vinculo some ao reiniciar o app; X que termina em `Pending FTP` nao
+passa de novo por `ReleaseGameJob` quando o reenvio acaba (o settle nao roda para ele).
+
+Testes (falham contra a base): `src/server/app/install_disc_wait_test.go` (settle/LogStatus com lane real:
+Register/Acquire/Release) e um caso de ponta a ponta em `install_content_test.go` (`requireInstallContent` registra ->
+Disco 1 falha -> Disco 2 `Error`). Mutacao: settle em `LogStatus` a cada `Error` deve reprovar o caso do erro
+intermediario.
+
+## Estado
+
+- Feito: analise (acima).
+- Falta: codigo (`app.go`, `companion_content.go`), testes, AGENTS.md, CHANGELOG, validacao, `entregar`.
+- Proximo passo: `app/app.go` — tipo `installDiscWait`, campos no `App`, `AwaitInstallDisc`/`ForgetInstallDiscWait`/
+  `settleInstallDiscWaits`, ramo `Ready` do `LogStatus`, `RegisterGameJob`, `ReleaseGameJob`.
