@@ -56,3 +56,19 @@ Estragar de propósito (tirar a condição nova) deve reprovar o caso 1.
 - A frase de catálogo já passa intacta pelo `formatErrorForUser(area: "queue")` do renderer (já é a frase do
   Minerva em produção): nada a mudar no Electron.
 - E2E: no roteiro da Aceitação da demanda.
+
+## Correção (pipeline 20261214-1244, rodada 1)
+
+- `src/server/app/user_error.go::FormatErrorForUser`: bloco "1. ... online catalog" ganhou `not found in internet archive` && !`coleção ia indisponível` → frase de catálogo. Sem a exceção, cai no bloco 5 (internet) como antes.
+- `src/server/app/user_error_test.go::TestFormatErrorForUserIANotFoundIsCatalogMessage`: casos 1-4 do plano.
+- `CHANGELOG.md` `[Unreleased]/### Fixed`.
+
+## Validacao
+
+- `go test -count=1 ./app/` (src/server): `ok godsend/app`.
+- Mutação (condição nova trocada por `false`): `--- FAIL: TestFormatErrorForUserIANotFoundIsCatalogMessage`; restaurado.
+- `go test -count=1 ./... | grep -E "^(FAIL|---)"`: vazio (sem fail).
+
+## Estado
+
+Feito e validado; próximo: `entregar --bug TASK-0024`.
