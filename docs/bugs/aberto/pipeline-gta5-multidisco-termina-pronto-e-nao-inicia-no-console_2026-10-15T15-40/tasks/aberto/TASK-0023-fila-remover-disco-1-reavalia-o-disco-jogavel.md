@@ -81,3 +81,20 @@ Feito: codigo + teste + CHANGELOG (commit `TASK-0023: fix(fila): ...`). Falta: b
 - `src/server/interfaces/http/handlers_test.go::TestHandleQueueRetry` falhou 1 vez em `go test ./interfaces/http`
   com `TempDir RemoveAll cleanup: ... pending_queue: The directory is not empty` (escrita assincrona depois do fim do
   teste); 0/10 isolado na base e com o fix, 5/5 verdes no pacote com o fix. Intermitente e anterior a esta task.
+- `src/server/services/pipeline::TestWaitForLocalDeviceIgnoresWrongReplacementAndResumesSameDevice` estourou 60 s uma
+  vez, rodando em paralelo com o build do helper; sozinho, o pacote passa (18 s). Pacote nao tocado por esta task.
+
+## Validacao
+
+Em `src/server` (commit 85d68513):
+- `go test -count=1 ./interfaces/http ./app ./services/pipeline` -> `ok` nos 3 pacotes (http 1.5 s, app 2.7 s,
+  pipeline 18.3 s na execucao sem build concorrente).
+- `go test -count=1 -run 'TestRemovingQueuedInstallDisc|TestClearingTheQueue' -v ./interfaces/http` -> 2 PASS.
+- Mutacao M1 (sem `d.App.SettleInstallDiscWaits(game)` no ramo de um jogo, = base) -> `TestRemovingQueuedInstallDisc...`
+  FAIL: `obtido {State:Ready Message:Gravado no dispositivo! — o conteudo de instalacao do Disco 1 ainda sera gravado
+  pela tarefa}`.
+- Mutacoes M2/M3 (assentar dentro do laco do limpar tudo, antes/depois de suprimir) -> caso 2 segue verde (20x): ver a
+  nota no `## Estado`; o caso 2 e guarda, nao reprova a base.
+- `python pipeline.py ... build --bug TASK-0023` -> rc 0 (`build:server` + `tsc` + `renderer:typecheck`).
+
+Estado: validacao concluida; proximo passo `entregar --bug TASK-0023`.
