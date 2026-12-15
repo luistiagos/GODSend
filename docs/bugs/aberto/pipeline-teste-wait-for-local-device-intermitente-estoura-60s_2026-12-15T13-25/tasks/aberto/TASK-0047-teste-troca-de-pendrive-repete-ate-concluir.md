@@ -64,3 +64,50 @@ muda). T2 pela UI dispensada por isso. A validacao do dev e a lista acima; a Ace
 `TASK-NNNN: fix(pipeline): teste da troca de pendrive repete a troca e falha rapido no Windows (bug:
 pipeline-teste-wait-for-local-device-intermitente-estoura-60s_2026-12-15T13-25)`. Entrada no `CHANGELOG.md`
 `[Unreleased]` / `### Fixed` (teste intermitente, sem efeito para o cliente), sem subir versao (manual do projeto).
+
+## Correcao (pipeline 20261215-1901, rodada 1)
+
+`src/server/services/pipeline/local_resilient_test.go::TestWaitForLocalDeviceIgnoresWrongReplacementAndResumesSameDevice`
+(so o teste; `local_resilient.go` intacto):
+
+- A troca (`RemoveAll(root)` e, se der certo, `Rename(parked, root)`) repete a cada 10 ms ate 5 s; o erro final vai
+  num canal com buffer 1; a goroutine nao chama `t.Fatal`. Um `t.Cleanup` espera a goroutine terminar antes do
+  `t.TempDir` apagar a pasta.
+- `localDeviceWaitTimeout` = 10 s no teste (restaurado no `defer` com `localDevicePollInterval`). Se o
+  `waitForLocalDevice` devolve erro e a troca falhou: `t.Fatalf("a troca de pendrive do teste falhou: %v", ...)`.
+- `os.Open` no marcador do substituto antes da goroutine; fechado logo depois da 1a tentativa: no Windows a 1a
+  tentativa falha sempre e o teste so passa pela repeticao.
+- **Desvio do plano (2 ajustes, achados na mutacao 2):** (a) `service := &Service{App: app.NewApp()}` passou para
+  ANTES da goroutine (antes vinha depois); (b) a espera da goroutine antes da troca passou de 40 ms para 200 ms. Com os
+  40 ms originais a mutacao 2 passou 1 de 3 e depois 1 de 10 vezes: quando o processo para por mais de 40 ms entre soltar
+  a goroutine e checar o id, a troca ja terminou e o `waitForLocalDevice` mutado acerta por acaso. Com os dois ajustes:
+  30/30 FAIL. O teste continua levando ~0,3 s.
+
+## Validacao
+
+Em `src/server` (Windows, Go da maquina):
+
+- `go test -count=50 -run 'TestWaitForLocalDeviceIgnoresWrongReplacementAndResumesSameDevice$' -v ./services/pipeline/`
+  -> rc 0, **50 `--- PASS` / 0 `--- FAIL`**, cada uma entre 0,26 s e 0,34 s; `ok godsend/services/pipeline 14.599s`.
+- **Mutacao 1** (condicao do laco trocada por `false && ...` = troca em tentativa unica), `-count=3` -> 3/3 `--- FAIL`
+  em 10,05-10,10 s com `a troca de pendrive do teste falhou: unlinkat ...\usb\.xbox-downloader\xbox-companion-device-id:
+  The process cannot access the file because it is being used by another process.` Desfeita.
+- **Mutacao 2** (`local_resilient.go` L300: `if true || localDeviceMatches(...)` em `waitForLocalDevice`), `-count=30`
+  -> 30/30 `--- FAIL` com `a retomada ocorreu antes do dispositivo original voltar`. Desfeita (`git checkout --`;
+  `local_resilient.go` fora do commit).
+- `go test -count=1 ./...` -> **rc 1**: 11 pacotes `ok` (`services/pipeline` incluso, sem estouro) e `FAIL godsend/app`
+  com 3 testes de `app/scratch_test.go` (`TestEnsureWorkingVolumeFallbackWhenUnavailable`,
+  `TestAcquireGameJobTriggersEnsureWorkingVolume`, `TestEnsureWorkingVolumeRevertsReadyDir`). Causa de ambiente, nao
+  desta task: esta maquina tem uma unidade `Z:` montada (`Win32_LogicalDisk` `DriveType 3`) e esses testes usam
+  `Z:\godsend-temp-unmounted*` como caminho "indisponivel". Esta task nao toca `src/server/app/`. Virou achado C
+  `teste-go-scratch-falha-com-unidade-z-montada_2026-12-15T19-35` (commit `1b671c62`).
+- `build --bug TASK-0047` do helper -> rc 0.
+
+## Estado
+
+Feito: correcao do teste, CHANGELOG, validacao acima, achado C commitado. Falta: `entregar --bug TASK-0047`.
+
+## Observacoes
+
+- A rodada de `go test ./...` criou `Z:\godsend-temp-unmounted` e `Z:\godsend-temp-unmounted-device` (pastas vazias de
+  teste) no disco Z: da maquina; a sessao nao conseguiu remove-las (checagem de seguranca). Detalhe no achado C.
