@@ -63,10 +63,13 @@ func DiscCompat(titleID uint32, discNumber byte) DiscCompatRec {
 }
 
 var (
-	// Matches (Disc 1), [Disc 2], (DVD 1), (CD 2), (Disk 1), (Disco 1), (Disc 1 of 2), (Disco 1 de 2), etc.
-	discTagPattern = regexp.MustCompile(`(?i)\s*[\(\[]\s*(?:disco|disc|disk|dvd|cd)\s*([0-9]+)(?:\s*(?:of|de|\/)\s*([0-9]+))?\s*[\)\]]`)
-	// Matches trailing Disc 1, DVD 2, CD 3, Disco 1 without parens (e.g. "Game Disc 1")
-	discTrailingPattern = regexp.MustCompile(`(?i)\s+[-_]?\s*\b(?:disco|disc|disk|dvd|cd)\s*([0-9]+)\b`)
+	// Matches (Disc 1), [Disc 2], (DVD 1), (CD 2), (Disk 1), (Disco 1), (Disque 1), (Disc 1 of 2), (Disco 1 de 2), etc.
+	// "Disque" is the French marker of the catalog's French/Canadian releases; without it their two
+	// discs never grouped [[multidisco-release-com-disque-n-frances-nao-agrupa-os-discos_2026-12-14T13-10]].
+	// "(Disque de Jeu)" has no number, so it never matches here and stays a discSubtitlePattern role.
+	discTagPattern = regexp.MustCompile(`(?i)\s*[\(\[]\s*(?:disco|disque|disc|disk|dvd|cd)\s*([0-9]+)(?:\s*(?:of|de|\/)\s*([0-9]+))?\s*[\)\]]`)
+	// Matches trailing Disc 1, DVD 2, CD 3, Disco 1, Disque 1 without parens (e.g. "Game Disc 1")
+	discTrailingPattern = regexp.MustCompile(`(?i)\s+[-_]?\s*\b(?:disco|disque|disc|disk|dvd|cd)\s*([0-9]+)\b`)
 	// discSubtitlePattern matches a bracketed group that names the ROLE of a disc inside one
 	// release — "(Play Disc)", "(Single-Player Campaign)", "(Install-Multiplayer)", "[DLC]" —
 	// as opposed to the region, language and edition groups that tell two releases apart. The

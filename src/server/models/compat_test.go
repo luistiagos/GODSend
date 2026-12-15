@@ -167,6 +167,7 @@ func TestDiscNumberFromName(t *testing.T) {
 		"Game CD 4":        4,
 		"Game Disc 1":      1,
 		"Game (Disc 1)":    1,
+		"Game Disque 3":    3,
 		"Single Disc Game": 0,
 	} {
 		if got := DiscNumberFromName(name); got != want {
@@ -229,6 +230,34 @@ func TestExtractDiscInfoAndReleaseTitle(t *testing.T) {
 			wantDisc:  1,
 			wantCount: 2,
 			wantMulti: true,
+		},
+		// French "(Disque N)" marks the disc number like "(Disc N)" and "(Disco N)" do
+		// [[multidisco-release-com-disque-n-frances-nao-agrupa-os-discos_2026-12-14T13-10]].
+		{
+			name:      "Mass Effect 2 (Canada) (Disque 1)",
+			wantRel:   "Mass Effect 2 (Canada)",
+			wantDisc:  1,
+			wantMulti: true,
+		},
+		{
+			name:      "Dragon Age - Inquisition (France) (En,Fr,De,Es,It,Pl,Ru) (Disque 2)",
+			wantRel:   "Dragon Age - Inquisition (France) (En,Fr,De,Es,It,Pl,Ru)",
+			wantDisc:  2,
+			wantMulti: true,
+		},
+		{
+			name:      "Call of Duty - Ghosts (France) (Disc 1) (Disque de Jeu)",
+			wantRel:   "Call of Duty - Ghosts (France)",
+			wantDisc:  1,
+			wantSub:   "Disque de Jeu",
+			wantMulti: true,
+		},
+		{
+			// "(Disque de Jeu)" carries no number: it stays a role subtitle, not a disc.
+			name:      "Call of Duty - Advanced Warfare (France) (Disque de Jeu)",
+			wantRel:   "Call of Duty - Advanced Warfare (France)",
+			wantDisc:  0,
+			wantMulti: false,
 		},
 		{
 			name:      "Halo 3 (USA)",
@@ -300,6 +329,25 @@ func TestFindCompanionDiscs(t *testing.T) {
 	single := FindCompanionDiscs("Halo 3 (USA)", catalog)
 	if len(single) != 1 || single[0] != "Halo 3 (USA)" {
 		t.Errorf("Halo 3: unexpected companions %v", single)
+	}
+}
+
+// TestFindCompanionDiscsGroupsFrenchDisqueN pins the French "(Disque N)" release of the
+// catalog: both discs group under one release and a lone "(Disque 2)" reports disc 1 missing
+// [[multidisco-release-com-disque-n-frances-nao-agrupa-os-discos_2026-12-14T13-10]].
+func TestFindCompanionDiscsGroupsFrenchDisqueN(t *testing.T) {
+	catalog := []string{
+		"Halo 3 (USA)",
+		"Mass Effect 2 (Canada) (Disque 2)",
+		"Mass Effect 2 (Canada) (Disque 1)",
+	}
+	got := FindCompanionDiscs("Mass Effect 2 (Canada) (Disque 2)", catalog)
+	if len(got) != 2 || got[0] != "Mass Effect 2 (Canada) (Disque 1)" || got[1] != "Mass Effect 2 (Canada) (Disque 2)" {
+		t.Errorf("Mass Effect 2 (Canada): companions = %v; esperado Disque 1 e Disque 2", got)
+	}
+	lone := "Fallout - New Vegas - Ultimate Edition (France) (Disque 2)"
+	if missing := MissingDiscNumbers(lone, []string{lone}); len(missing) != 1 || missing[0] != 1 {
+		t.Errorf("MissingDiscNumbers(%q) = %v; esperado [1]", lone, missing)
 	}
 }
 
