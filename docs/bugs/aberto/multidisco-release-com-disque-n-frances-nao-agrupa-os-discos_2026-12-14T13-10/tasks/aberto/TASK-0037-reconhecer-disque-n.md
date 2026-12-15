@@ -76,7 +76,7 @@ Disco 1 duplicado), nem `sur` no "of N" (nenhuma linha do catalogo usa).
 - Depois do regex: `go test -count=1 ./models/ ./interfaces/http/ ./services/cache/` -> `ok` nos tres (inclui
   `TestBrowseReleasesGroupsTheSameDiscsTheQueueEnqueues` e `release_completeness_test.go`).
 - `go test -count=1 ./...` em `src/server` -> rc 0, 12 pacotes `ok`, nenhum `FAIL`.
-- `build --bug TASK-0037` do helper: BUILD_RC
+- `build --bug TASK-0037` do helper: rc 0 (`build:server` + `tsc` + `renderer:typecheck`).
 
 ## Estado
 
