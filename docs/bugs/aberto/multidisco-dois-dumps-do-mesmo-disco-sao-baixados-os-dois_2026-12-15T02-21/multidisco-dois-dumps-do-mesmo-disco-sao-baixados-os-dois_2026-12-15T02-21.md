@@ -1,6 +1,6 @@
 ---
 fecha_por: prova
-tasks: [TASK-0048, TASK-0049, TASK-0050]
+tasks: [TASK-0048, TASK-0049, TASK-0050, TASK-0052]
 ---
 # Release multidisco com dois dumps do mesmo disco no catalogo enfileira os dois (download dobrado do mesmo disco)
 
