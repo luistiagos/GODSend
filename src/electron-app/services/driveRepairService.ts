@@ -261,6 +261,17 @@ export async function findBrokenEntries(rootPath: string, limit = 5): Promise<st
     try {
       names = await fsPromises.readdir(directory);
     } catch (error: any) {
+      // A FAT32 root has no "."/".." entries, so listing an EMPTY root fails with ENOENT
+      // (STATUS_NO_SUCH_FILE). That is an empty volume, not damage — as long as the root still
+      // lstats as a directory. A subfolder has "."/"..", so ENOENT there stays a suspect.
+      // [[badavatar-preparo-com-formatar-para-em-22-scandir-da-raiz-enoent-depois-do-fat32_2026-12-13T13-50]]
+      if (
+        directory === rootPath &&
+        error?.code === "ENOENT" &&
+        (await fsPromises.lstat(rootPath).then((stats) => stats.isDirectory(), () => false))
+      ) {
+        continue;
+      }
       if (DAMAGED_ENTRY_CODES.has(error?.code)) {
         suspects.push({ entry: directory, open: () => fsPromises.readdir(directory) });
       }

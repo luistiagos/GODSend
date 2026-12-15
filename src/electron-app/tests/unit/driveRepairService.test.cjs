@@ -154,6 +154,31 @@ test("findBrokenEntries: entrada que falha uma vez e abre na reconferência não
   assert.equal(calls, 2);
 });
 
+// [[badavatar-preparo-com-formatar-para-em-22-scandir-da-raiz-enoent-depois-do-fat32_2026-12-13T13-50]]
+// A FAT32 root has no "."/"..": listing an EMPTY root gives ENOENT. That is a clean volume.
+const enoent = () => Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+
+test("findBrokenEntries: raiz FAT32 vazia (readdir ENOENT, lstat diretório) não é dano", async (t) => {
+  t.mock.method(fs.promises, "readdir", async () => { throw enoent(); });
+  t.mock.method(fs.promises, "lstat", async () => ({ isDirectory: () => true }));
+  assert.deepEqual(await findBrokenEntries("E:\\"), []);
+});
+
+test("findBrokenEntries: subpasta com readdir ENOENT continua acusada", async (t) => {
+  t.mock.method(fs.promises, "readdir", async (dir) => {
+    if (dir === "E:\\Content") throw enoent();
+    return ["Content"];
+  });
+  t.mock.method(fs.promises, "lstat", async () => ({ isDirectory: () => true }));
+  assert.deepEqual(await findBrokenEntries("E:\\"), ["E:\\Content (ENOENT)"]);
+});
+
+test("findBrokenEntries: raiz com readdir e lstat falhando continua acusada", async (t) => {
+  t.mock.method(fs.promises, "readdir", async () => { throw enoent(); });
+  t.mock.method(fs.promises, "lstat", async () => { throw enoent(); });
+  assert.deepEqual(await findBrokenEntries("E:\\"), ["E:\\ (ENOENT)"]);
+});
+
 test("findBrokenEntries: para no limite", async (t) => {
   t.mock.method(fs.promises, "readdir", async () => ["a", "b", "c"]);
   t.mock.method(fs.promises, "lstat", async () => { throw Object.assign(new Error("x"), { code: "UNKNOWN" }); });
