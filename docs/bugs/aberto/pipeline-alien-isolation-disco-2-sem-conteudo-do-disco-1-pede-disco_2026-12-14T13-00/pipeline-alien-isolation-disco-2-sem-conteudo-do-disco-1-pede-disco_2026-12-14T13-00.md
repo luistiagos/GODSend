@@ -1,6 +1,6 @@
 ---
 fecha_por: prova
-tasks: [TASK-0038, TASK-0043]
+tasks: [TASK-0038, TASK-0043, TASK-0044]
 ---
 # Alien: Isolation: o disco jogavel e entregue sem conferir o conteudo de instalacao do Disco 1 e o console "pede disco"
 
