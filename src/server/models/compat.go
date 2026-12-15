@@ -446,11 +446,23 @@ func (m MandatoryInstallDiscInfo) TypeDir() string { return fmt.Sprintf("%08X", 
 // title listed without it would have to accept any file as the install, which is what let a
 // stray file stand in for Grand Theft Auto V's Disc 1. GTA V's Disc 1 installs exactly these
 // four packages, and the playable disc hangs on its loading screen without them.
+//
+// Alien: Isolation's Disc 1 installs four PIRS packages; without them the playable Disc 2 asks
+// for the disc. The set was read from two independent releases (the PT-BR zip's STFS headers
+// and the ZTM rar, same names and sizes byte for byte); the DLC packages beside it in the
+// PT-BR release are optional and stay out.
+// [[pipeline-alien-isolation-disco-2-sem-conteudo-do-disco-1-pede-disco_2026-12-14T13-00]]
 var mandatoryInstallDiscs = map[uint32]MandatoryInstallDiscInfo{
 	0x545408A7: {TitleID: 0x545408A7, ContentType: 0x00000002, DiscNumber: 1, Packages: []string{
 		"545408A700000000", "545408A700000001", "545408A700000002", "545408A700000003",
 	}, Titles: []string{
 		"gtav - part0", "gtav - part1", "gtav - part2", "gtav - part3",
+	}},
+	0x5345085E: {TitleID: 0x5345085E, ContentType: 0x00000002, DiscNumber: 1, Packages: []string{
+		"5345085E00000101", "5345085E00000102", "5345085E00000103", "5345085E00000104",
+	}, Titles: []string{
+		"Alien: Isolation Disk Package 1", "Alien: Isolation Disk Package 2",
+		"Alien: Isolation Disk Package 3", "Alien: Isolation Disk Package 4",
 	}},
 }
 

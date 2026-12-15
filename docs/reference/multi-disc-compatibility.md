@@ -46,6 +46,23 @@ About a third of the multi-disc rows still have no sibling: the companion exists
 a different region variant, or not at all. `Alien - Isolation (USA) (Disc 2)` has its Disc 1
 only as `(USA, Europe)`. Matching across those would install the wrong disc, so the queue
 flags every disc of that release instead and the delivery message names the missing disc.
+For a title with a required install set (below), the playable disc goes further: unless the
+destination already holds the set, the job fails with "Baixe também o Disco 1".
+
+## Install sets the playable disc requires
+
+For these titles the playable disc does not boot without its install disc's packages, so the
+delivery checks every package, by name and STFS header, before reporting the game ready
+(`models/compat.go::mandatoryInstallDiscs`). A package shipped under another file name is
+renamed by its STFS display name. Optional DLC beside the set are written but not required.
+
+| Game | Title ID | Install disc | Packages in `Content/0000000000000000/<TitleID>/00000002` | Verified against |
+|---|---:|---:|---|---|
+| Grand Theft Auto V | `545408A7` | Disc 1 | `545408A700000000`..`03` (`gtav - part0`..`3`) | entry 2.12.102 |
+| Alien: Isolation | `5345085E` | Disc 1 | `5345085E00000101` 1,612,718,080 B, `…102` 1,665,073,152 B, `…103` 2,216,198,144 B, `…104` 286,470,144 B (`Alien: Isolation Disk Package 1`..`4`, PIRS) | PT-BR zip (STFS headers) and ZTM rar (same names and sizes) |
+
+A title enters this table only with its set measured package by package: an entry without the
+list would have to accept any file as the install.
 
 ## Verified content/install discs
 

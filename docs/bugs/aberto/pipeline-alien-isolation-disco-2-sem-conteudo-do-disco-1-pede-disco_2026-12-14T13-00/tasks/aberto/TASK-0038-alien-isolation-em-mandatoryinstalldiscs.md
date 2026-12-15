@@ -92,3 +92,29 @@ Simbolos abertos:
 Proximo passo: (1) entrada em `compat.go::mandatoryInstallDiscs` + comentario; (2) `compat_test.go::TestMandatoryInstallDiscNamesEveryAlienIsolationPackage`;
 (3) `services/pipeline/install_content_alien_test.go` (4 cenarios do "O que mudar" item 3); (4) AGENTS.md,
 `multi-disc-compatibility.md`, CHANGELOG; (5) validacao (revertendo so a entrada) e `entregar --bug TASK-0038`.
+
+## Correção (pipeline 20261215-0214, rodada 1)
+
+- `src/server/models/compat.go::mandatoryInstallDiscs`: entrada `0x5345085E` (Disco 1, `00000002`, pacotes
+  `5345085E00000101..104`, `Titles` `Alien: Isolation Disk Package 1..4`) e comentario citando o bug. Unica mudanca de
+  producao: `requireInstallContent`, `nameInstallSet` e `mandatoryPayloadProblem` passam a valer para o Alien sem codigo
+  novo, pelos mesmos caminhos ja testados do GTA V.
+- `src/server/models/compat_test.go::TestMandatoryInstallDiscNamesEveryAlienIsolationPackage`: fixa disco, pasta,
+  pacotes e titulos.
+- `src/server/services/pipeline/install_content_alien_test.go` (novo), 8 testes:
+  `TestPlayableAlienDisc2WithoutInstallDiscIsRejected` (XEX disco 2/2 sem `Content/` -> `release incompleta ... faltam
+  ...101..104`, e `app.FormatErrorForUser` da "Baixe também o Disco 1"); `TestPlayableAlienISORequiresInstallContent`
+  (o caminho do cliente: ISO `(USA) (Disc 2)` -> erro com destino vazio, passa com o conjunto no destino);
+  `TestAlienDestinationMustHoldTheWholeSet` (3 pacotes + 1 DLC no destino -> `faltam ...104`);
+  `TestAlienPTBRReleaseWritesTheInstallDiscInTheSameJob` (layout do zip PT-BR: `DEFAULT.XEX` na raiz,
+  `helpers.FindXEXFolder` escolhe a raiz, 4 PIRS + DLC `LIVE` de hash gravados, aviso anterior limpo);
+  `TestAlienPackageUnderAHashNameIsRenamedByItsTitle` (`Disk Package 3` sob nome de hash vira `5345085E00000103`);
+  `TestAlienInstallDiscIsNotHeldToItsOwnContent` (ISO do Disco 1 antes da classificacao e pasta de pacotes como
+  `gameFolder` nao sao cobradas); `TestAlienDisc2DefersToTheQueuedDisc1OfTheSameRelease` (com
+  `(USA, Europe) (Disc 1) (Installation Disc)` na fila, o `(USA, Europe) (Disc 2)` entrega com o aviso que cita a
+  tarefa: `ExtractReleaseTitle` casa os dois, o que o passo 1 do T3 da Aceitacao precisa).
+- Docs: `AGENTS.md` (paragrafo de `compat.go`: GTA V e Alien), `docs/reference/multi-disc-compatibility.md` (secao
+  nova "Install sets the playable disc requires", com os 4 pacotes e tamanhos), `CHANGELOG.md` `[Unreleased]`
+  `### Fixed`.
+- Plano de teste: sem ajuste. Nao testado de proposito: `default.xex` do Disco 1 como pasta jogavel (tipo XEX forcado
+  nos companheiros) cai na exigencia; e a "Excecao conhecida" ja documentada no `AGENTS.md` para o GTA V, nao muda aqui.

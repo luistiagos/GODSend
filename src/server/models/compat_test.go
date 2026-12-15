@@ -626,6 +626,31 @@ func TestMandatoryInstallDiscNamesEveryGTAVPackage(t *testing.T) {
 	}
 }
 
+// TestMandatoryInstallDiscNamesEveryAlienIsolationPackage pins Alien: Isolation's install set to
+// the four packages measured in the PT-BR and ZTM releases: without the entry the playable Disc
+// 2 went "Pronto" with nothing checked and the console asked for the disc.
+// [[pipeline-alien-isolation-disco-2-sem-conteudo-do-disco-1-pede-disco_2026-12-14T13-00]]
+func TestMandatoryInstallDiscNamesEveryAlienIsolationPackage(t *testing.T) {
+	mand, ok := RequiresMandatoryInstallDisc(0x5345085E)
+	if !ok {
+		t.Fatal("Alien: Isolation (5345085E) tem de exigir o conteudo de instalacao do Disco 1")
+	}
+	if mand.DiscNumber != 1 || mand.TitleIDHex() != "5345085E" || mand.TypeDir() != "00000002" {
+		t.Errorf("destino inesperado: disco %d, %s/%s", mand.DiscNumber, mand.TitleIDHex(), mand.TypeDir())
+	}
+	want := []string{"5345085E00000101", "5345085E00000102", "5345085E00000103", "5345085E00000104"}
+	if strings.Join(mand.Packages, ",") != strings.Join(want, ",") {
+		t.Errorf("pacotes = %v, esperado %v", mand.Packages, want)
+	}
+	wantTitles := []string{
+		"Alien: Isolation Disk Package 1", "Alien: Isolation Disk Package 2",
+		"Alien: Isolation Disk Package 3", "Alien: Isolation Disk Package 4",
+	}
+	if strings.Join(mand.Titles, "|") != strings.Join(wantTitles, "|") {
+		t.Errorf("titulos STFS = %v, esperado %v", mand.Titles, wantTitles)
+	}
+}
+
 // TestGTAVNameHintMatchesWholeWordsOnly covers the rows in the packaged catalogs that the
 // substring match filed under GTA V: the "v" of "IV", "Rev 1" and "DVD1", and a bare "GTA".
 func TestGTAVNameHintMatchesWholeWordsOnly(t *testing.T) {
