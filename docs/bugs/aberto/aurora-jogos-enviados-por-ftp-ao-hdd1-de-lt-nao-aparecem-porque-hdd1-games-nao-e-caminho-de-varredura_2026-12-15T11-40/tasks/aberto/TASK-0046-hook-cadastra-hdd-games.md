@@ -120,5 +120,28 @@ acima falhando. Conferir no Lua gerado (`node -e` sobre o `.js` compilado) que `
 
 ## Estado
 
-- Feito: hook, versao 8, aviso, comentario Go, docs, CHANGELOG, testes e mutacoes (ver `## Validacao`).
-- Falta: commit do fix, `build` do helper, commit `validacao:` e `entregar --bug TASK-0046` (abre a revisao xhigh).
+- Feito: hook, versao 8, aviso, comentario Go, docs, CHANGELOG e testes (commit `17440d58`); validacao individual
+  verde (abaixo).
+- Proximo passo: `python <helper> entregar --bug TASK-0046` (abre a revisao xhigh). Reprovada, os achados vem em
+  `## Revisao (rodada N)`.
+
+## Validacao
+
+Na lane `wt-2`, branch `bugfix/TASK-0046`, sobre `afb97587` + o fix `17440d58`:
+
+- `python pipeline.py --projeto ... build --bug TASK-0046` -> **rc 0** (`build:server` x64/ia32 verificados, `tsc`,
+  `renderer:typecheck`).
+- `go test -count=1 ./...` em `src/server` -> **rc 0**, 12 pacotes `ok`.
+- `npm --prefix src/electron-app run test:safety` -> **rc 0, 607 tests, 607 pass, 0 fail** (linha de base 0 fail).
+  Inclui o `luaparse` 5.1 sobre o Lua gerado e os cenarios antigos do hook (TUScanAtBoot, ScanAutoStart, laco).
+- `node --test tests/unit/readyToPlayConfiguration.test.cjs` -> 23 pass / 0 fail (5 cenarios novos de HD).
+- **Mutacao** (no `.js` compilado, restaurado depois): trocar
+  `if ensureScanPath(scanPath.path, hddSerial, scanPath.depth) then pathsChanged = true end` por um no-op ->
+  **3 fail**, exatamente os cenarios 1 ("HD interno presente..."), 4 ("caminho do HD cadastrado a mao...") e 6
+  ("HD que aparece num pendrive ja configurado..."). Outras duas: `^hdd%d+:` -> `^hdd` = 2 fail; sem
+  `serial ~= ""` = 1 fail (cenario 3).
+- Primeira rodada (antes do build): `test:safety` 1 fail em `verifyGoBinaries.test.cjs` (`expand('windows-all')`
+  exige `dist/godsend-windows-x64.exe`, que a lane ainda nao tinha) e `go test` com 2 fail de tempo em
+  `services/pipeline` (`TestDownloadViaTorrentStallsWhenAria2cOmitsETA` 3,9 s; `TestWaitForLocalDevice...` 60 s), com
+  as duas suites rodando ao mesmo tempo. Isolados passaram em 0,5 s, e a rodada sequencial acima ficou toda verde.
+  Nenhum dos dois toca codigo desta task (no Go so mudou comentario).
