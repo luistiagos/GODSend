@@ -118,3 +118,23 @@ Proximo passo: (1) entrada em `compat.go::mandatoryInstallDiscs` + comentario; (
   `### Fixed`.
 - Plano de teste: sem ajuste. Nao testado de proposito: `default.xex` do Disco 1 como pasta jogavel (tipo XEX forcado
   nos companheiros) cai na exigencia; e a "Excecao conhecida" ja documentada no `AGENTS.md` para o GTA V, nao muda aqui.
+
+## Validacao
+
+2026-12-15, lane `wt-1`, branch `bugfix/TASK-0038`, sobre o commit `725f0d4b`.
+
+1. `cd src/server && go test -count=1 ./models/ ./services/pipeline/ -run "Alien|MandatoryInstall" -v` -> os 2 testes
+   de `models` e os 8 de `install_content_alien_test.go` PASS.
+2. **Mutacao** (so a entrada `0x5345085E` removida de `mandatoryInstallDiscs`, via script, com copia de seguranca):
+   `go test -count=1 ./models/ ./services/pipeline/` -> FAIL em `TestMandatoryInstallDiscNamesEveryAlienIsolationPackage`,
+   `TestPlayableAlienDisc2WithoutInstallDiscIsRejected`, `TestPlayableAlienISORequiresInstallContent`,
+   `TestAlienDestinationMustHoldTheWholeSet`, `TestAlienPTBRReleaseWritesTheInstallDiscInTheSameJob`,
+   `TestAlienPackageUnderAHashNameIsRenamedByItsTitle`, `TestAlienDisc2DefersToTheQueuedDisc1OfTheSameRelease` (7 de 8).
+   O 8o, `TestAlienInstallDiscIsNotHeldToItsOwnContent`, passa nos dois casos de proposito: guarda contra exigir demais,
+   nao prova a entrada. Entrada restaurada (`git diff` limpo depois; `5345085E00000101` presente em `compat.go`).
+3. `cd src/server && go test -count=1 ./...` -> rc 0, 12 pacotes `ok` (inclui os testes de GTA V em
+   `install_content_test.go`, inalterados), nenhum `FAIL`.
+4. `python pipeline.py --projeto C:\projects\Downloader-XBOX360-XEX-HDD-Games build --bug TASK-0038` -> rc 0
+   (`build:server` x64/ia32 verificados, `tsc`, `renderer:typecheck`).
+
+Proximo passo: `entregar --bug TASK-0038` (abre a revisao xhigh).
