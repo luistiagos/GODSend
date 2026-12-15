@@ -61,9 +61,10 @@ export function setIsQuitting(value: boolean): void {
 
 export interface RendererHealthDeps {
   log: (category: string, message: string) => void;
-  report: (component: string, file: string, method: string, message: string) => void;
+  report: (component: string, file: string, method: string, message: string, extraLogs?: string[]) => void;
   now: () => number;
   isQuitting: () => boolean;
+  metrics: () => Electron.ProcessMetric[];
 }
 
 const RENDERER_RELOAD_COOLDOWN_MS = 60_000;
@@ -80,14 +81,66 @@ const MAX_CONSOLE_ERROR_CHARS = 500;
 export function watchRendererHealth(win: BrowserWindow, deps: Partial<RendererHealthDeps> = {}): void {
   const {
     log = appendAppEvent,
-    report = reportError,
+    report = (component: string, file: string, method: string, message: string, extraLogs: string[] = []) =>
+      reportError(component, file, method, message, "", extraLogs),
     now = Date.now,
     isQuitting: quitting = getIsQuitting,
+    metrics = () => app.getAppMetrics(),
   } = deps;
   const wc = win.webContents;
   let lastReloadAt = -Infinity;
   let unresponsiveSince: number | null = null;
   let consoleErrorLines = 0;
+
+  // A hang report alone cannot tell "page stuck loading" from "JS busy" from
+  // "blocked from outside" (antivirus, GPU): record the last load stage reached
+  // and the CPU/memory of the renderer and GPU processes
+  // ([[electron-renderer-tela-branca-travada-na-abertura_2026-12-14T23-29]]).
+  const createdAt = now();
+  let stage = "created";
+  let stageMs = 0;
+  let stagesSeen = new Set<string>();
+  const reachStage = (name: string) => {
+    if (name === "did-start-loading") stagesSeen = new Set(); // reload: sequence restarts
+    if (stagesSeen.has(name)) return;
+    stagesSeen.add(name);
+    stage = name;
+    stageMs = now() - createdAt;
+    log("RENDERER", `stage ${name} +${stageMs} ms`);
+  };
+  wc.on("did-start-loading", () => reachStage("did-start-loading"));
+  wc.on("dom-ready", () => reachStage("dom-ready"));
+  wc.on("did-finish-load", () => reachStage("did-finish-load"));
+  win.on("ready-to-show", () => reachStage("ready-to-show"));
+
+  // cumulativeCPUUsage, not percentCPUUsage (that one is "since the last call": 0 on the first).
+  // cpuSec close to ageSec = JS loop / slow PC; cpuSec ~0 = blocked from outside.
+  const describeProcess = (label: string, m: Electron.ProcessMetric | undefined, t: number): string => {
+    if (!m) return `${label}=unknown`;
+    const cpu = m.cpu?.cumulativeCPUUsage;
+    const cpuSec = typeof cpu === "number" ? cpu.toFixed(1) : "?";
+    const ageSec = ((t - m.creationTime) / 1000).toFixed(1);
+    return `${label} cpuSec=${cpuSec} ageSec=${ageSec} memKB=${m.memory?.workingSetSize ?? "?"}`;
+  };
+  const describeMetrics = (): string[] => {
+    try {
+      const list = metrics();
+      let pid: number | undefined;
+      try {
+        pid = wc.getOSProcessId();
+      } catch {
+        pid = undefined;
+      }
+      const t = now();
+      const renderer = pid ? list.find((m) => m.pid === pid) : undefined;
+      return [
+        describeProcess("renderer", renderer, t),
+        describeProcess("gpu", list.find((m) => m.type === "GPU"), t),
+      ];
+    } catch {
+      return ["metrics=unavailable"];
+    }
+  };
 
   wc.on("render-process-gone", (_event, details) => {
     const what = `reason=${details.reason} exitCode=${details.exitCode}`;
@@ -111,14 +164,23 @@ export function watchRendererHealth(win: BrowserWindow, deps: Partial<RendererHe
 
   wc.on("unresponsive", () => {
     unresponsiveSince = now();
-    log("RENDERER", "unresponsive");
-    report("electron-main", "window.ts", "unresponsive", "renderer unresponsive");
+    const where = `stage=${stage} +${stageMs} ms`;
+    const extra = describeMetrics();
+    log("RENDERER", `unresponsive ${where} ${extra.join(" ")}`);
+    // The message carries only the stage: telemetry dedups by component|message.
+    report("electron-main", "window.ts", "unresponsive", `renderer unresponsive stage=${stage}`, [where, ...extra]);
   });
 
   wc.on("responsive", () => {
     const since = unresponsiveSince;
     unresponsiveSince = null;
-    log("RENDERER", since === null ? "responsive" : `responsive after ${now() - since} ms`);
+    if (since === null) {
+      log("RENDERER", "responsive");
+      return;
+    }
+    const after = `responsive after ${now() - since} ms`;
+    log("RENDERER", after);
+    report("electron-main", "window.ts", "responsive", `renderer responsive again stage=${stage}`, [after]);
   });
 
   wc.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {

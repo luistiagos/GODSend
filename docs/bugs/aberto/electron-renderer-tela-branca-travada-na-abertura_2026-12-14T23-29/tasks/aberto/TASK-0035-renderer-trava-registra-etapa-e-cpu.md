@@ -71,3 +71,32 @@ responsive loga a duracao`, l. 85-92, ao novo texto, e acrescentar):
 O E2E roda na Aceitação da demanda (`## Roteiro E2E` do doc): renderer travado por laço JS na Home; sinal desta task =
 a linha `RENDERER unresponsive stage=ready-to-show ...` (ou `did-finish-load`) com `cpuSec` do renderer crescendo
 junto com o tempo travado. Na base: só `RENDERER unresponsive`.
+
+## Correcao (pipeline 20261215-0214, rodada 1)
+
+- `src/electron-app/app/window.ts::RendererHealthDeps`: `report` ganha o 5o parametro opcional `extraLogs`; nova dep
+  `metrics: () => Electron.ProcessMetric[]`. O padrao de `report` embrulha `reportError(c, f, m, msg, "", extraLogs)`
+  (o 5o do `reportError` e `pageUrl`); o de `metrics` e `() => app.getAppMetrics()` (preguicoso: o teste roda em Node).
+- `window.ts::watchRendererHealth`: `createdAt = now()`; `reachStage` registra `did-start-loading`/`dom-ready`/
+  `did-finish-load` (webContents) e `ready-to-show` (win), loga `RENDERER stage <etapa> +<ms> ms` uma vez por carga
+  (`did-start-loading` zera o conjunto). O `+<ms>` da linha do `unresponsive` e o instante em que a ultima etapa foi
+  alcancada (desde `createdAt`), o mesmo numero da linha `stage`.
+- `unresponsive`: log `RENDERER unresponsive stage=<etapa> +<ms> ms renderer cpuSec=.. ageSec=.. memKB=.. gpu ...`;
+  report `renderer unresponsive stage=<etapa>` com extraLogs `[stage=.. +.. ms, renderer ..., gpu ...]`.
+  `cumulativeCPUUsage` ausente vira `cpuSec=?`; `getOSProcessId` que lanca/pid sem processo: `renderer=unknown`; sem GPU:
+  `gpu=unknown`; `metrics` que lanca: `metrics=unavailable`.
+- `responsive` depois de `unresponsive`: mantem `responsive after <ms> ms` e reporta (method `responsive`)
+  `renderer responsive again stage=<etapa>` com `[responsive after <ms> ms]`; sem `unresponsive` antes, so loga.
+- `CHANGELOG.md` `[Unreleased]`/`### Fixed`. Sem versao, rota, IPC nem env (doc-sync: nada alem do CHANGELOG).
+
+## Validacao
+
+- `python pipeline.py ... build --bug TASK-0035` -> rc=0 (build-server + `tsc` + `renderer:typecheck`).
+- `node --test src/electron-app/tests/unit/rendererHealth.test.cjs src/electron-app/tests/unit/singleInstance.test.cjs src/electron-app/tests/unit/windowTray.test.cjs`
+  -> tests 21, pass 21, fail 0 (rendererHealth: casos novos de etapas, recarga, ready-to-show, metricas, metrics que
+  lanca, responsive com/sem unresponsive; render-process-gone/did-fail-load/console-message sem mudanca).
+- `npm --prefix src/electron-app run test:safety` -> rc=0, tests 570, pass 570, fail 0.
+
+## Estado
+
+Feito: codigo, testes, CHANGELOG, validacao individual verde. Falta: `entregar --bug TASK-0035`.
