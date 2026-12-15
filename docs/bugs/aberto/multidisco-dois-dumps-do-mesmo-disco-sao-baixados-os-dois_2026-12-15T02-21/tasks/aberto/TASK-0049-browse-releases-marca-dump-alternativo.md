@@ -149,4 +149,71 @@ Em `src/server`, commit `c053e2ba`:
   do grupo). Sem cenario concreto: so anotado.
 - `FindCompanionDiscs` devolve o mesmo nome sem numero duas vezes quando ele vem de dois provedores (IA e Minerva);
   inofensivo (a fila deduplica pelo nome e a rota deduplica antes de agrupar).
+- (revisao, rodada 1) O caso acima foi medido por permutacao da ordem do grupo (sonda
+  `C:\projects\.pg-xbox360\reports\TASK-0049-revisao\probe\zz_review_probe_test.go`, `TestReviewProbePermutations`):
+  COD Ghosts (Japan) com o `(Jimakuban)` D1 como primeiro nome mostra `[Jimakuban D1, (Disc 2) (Install Disc)]`, e o
+  `/trigger` do D2 escolhe o Fukikaeban D1 (disco 1 duas vezes, se a goroutine do D1 nao enfileirar o D2 antes):
+  6 de 24 ordens na lane, 12 de 24 na base. Os tres caches sao gravados com `sort.Strings`
+  (`services/cache/ia.go:491`, `minerva.go:289`, `huggingface.go:136`) e o IA tem os dois D1, entao hoje o Fukikaeban
+  vem sempre primeiro: sem cenario concreto.
 
+## Revisao (rodada 1)
+
+**Resultado:** aprovada — a rota escolhe relativo ao primeiro disco escolhido, `FindCompanionDiscs(tela[0]) == tela`
+vale em qualquer ordem de catalogo, `alternates` cobre todo nome do grupo que ficou de fora e, no catalogo real, a
+resposta e identica a da base fora o `alternates`.
+
+### Achados
+- **menor** `src/server/interfaces/http/handlers.go:309-312` e `:363-366` (e a mesma frase em `docs/api-reference.md` e
+  `AGENTS.md`) — o texto diz que o primeiro disco listado e "o `/trigger` que a tela dispara primeiro", mas
+  `BrowsePage.tsx::groupedGames` mantem `disc_number` 0 (`membership?.discNumber ?? 1`, :1666) e ordena por numero
+  (:1711): num lancamento com linha sem numero a tela dispara primeiro a linha sem numero. No `Foo (X)` do teste novo
+  a tela dispararia `(Disc Install)`, cujo `FindCompanionDiscs` traz `(Disc 2) (Disc Install)` no lugar de
+  `(Disc 2)`. Nenhum lancamento real junta disco numerado repetido e linha sem numero (sonda: `renderer-first-div=0`
+  nos 291), entao nao ha cenario concreto; vale acertar a frase quando o trecho for tocado de novo. Nao reprova.
+
+### O que rodou
+- `go test -count=1 ./interfaces/http/ ./models/` (em `src/server`) -> `ok godsend/interfaces/http 6.436s`,
+  `ok godsend/models 1.592s`.
+- `go test -count=1 ./...` -> rc 0, 12 pacotes `ok`, nenhum FAIL (a intermitencia do `TestHandleQueueRetry` nao
+  apareceu nesta rodada).
+- Mutacoes por `go test -count=1 -overlay <json> -run TestBrowseReleases ./interfaces/http/` (copias de `handlers.go`
+  em `C:\projects\.pg-xbox360\reports\TASK-0049-revisao\mut\`; worktree intocada):
+  - sem recalculo (`false &&` no laco) -> FAIL: Oblivion e `Foo (X)` "a tela e a fila divergem", Oblivion com
+    `(Disque 2)` na tela;
+  - recalculo unico (`i < 1`) -> FAIL so no `Foo (X)`;
+  - sem alternates -> FAIL: Oblivion disco 2 com `alternates` vazio e Mass Effect 3 (Italy);
+  - sem mutacao -> `ok`.
+- `python pipeline.py --projeto C:/projects/Downloader-XBOX360-XEX-HDD-Games build --bug TASK-0049` -> rc 0
+  (godsend x64/ia32, `tsc`, `renderer:typecheck`).
+- Sonda `C:\projects\.pg-xbox360\reports\TASK-0049-revisao\probe\zz_review_probe_test.go`, que entra no pacote `http`
+  por `-overlay` (base = `git show origin/main:` de `handlers.go` e `release_completeness_test.go` em `...\base\`):
+  - `TestReviewProbeRealCatalog` sobre os 3 caches do repo (`src/server/cache/hf_xbox360.json`, `xbox360.json`,
+    `minerva_xbox360.json`; 9447 nomes no `companionCatalog`). Lane -> 291 lancamentos;
+    `FindCompanionDiscs(m, catalogo)` == tela para TODO disco `m` (nao so o primeiro); o primeiro `/trigger` na ordem
+    do renderer == tela; a uniao do que cada `/trigger` enfileira == tela; um dump por numero; `alternates` so em COD
+    Ghosts (Japan), Oblivion (France), Mass Effect 3 (Italy) e Star Ocean (Japan); 0 nomes do grupo fora de
+    `discs` + `alternates`. Base -> as mesmas 0 divergencias, mas 8 nomes perdidos (`(Disque 2)`, os `(Disc N)` do
+    ME3, os `(Disc 0N)` do Star Ocean, o Jimakuban D1 e o `(Install Disc)` D2 do COD), que viravam versao avulsa.
+  - Lista por lancamento (titulo, discos, `disc_count`, `missing_discs`, `warning`), base x lane: `diff` vazio nos
+    291. A troca de `names[0]` por `members[0]` em `MissingDiscNumbers`/`ExtractReleaseTitle` nao muda nada no
+    catalogo real.
+  - `TestReviewProbePermutations` (todas as ordens do grupo, plataforma sem varredura da Transfer): lane ->
+    `FindCompanionDiscs(tela[0]) == tela` em todas (Oblivion 6, COD 24, ME3 24, Star Ocean 720, Foo 720). Base ->
+    Oblivion diverge em 2 de 6 ordens (`(Disque 2)` primeiro: tela `(Disc 1)+(Disque 2)`, fila `(Disc 1)+(Disc 2)`),
+    COD 6/24, Foo 480/720. O sintoma 1 da task aparece na base e some na lane.
+
+### Regressao conferida
+- `TestBrowseReleasesGroupsTheSameDiscsTheQueueEnqueues` (Dragon's Dogma, COD Advanced Warfare sem numero, GTA V,
+  Alien Disc 2 sozinho com aviso): passou nos dois `go test`.
+- Aviso de disco faltando e titulo do lancamento: `diff` base x lane vazio no catalogo real (acima).
+- Fila (`handleTrigger`, `enqueueCompanions`, `recordReleaseCompleteness`): fora do diff. Como cada disco que a tela
+  lista recebe o proprio `/trigger` (`ipc/browseHandlers.ts`, `/register` + `/trigger` em sequencia), a sonda conferiu
+  a uniao das escolhas de todos os discos: igual a tela nos 291.
+- Renderer e IPC: `browse:get-release-groups` repassa `releases` cru (`ipc/browseHandlers.ts:103-107`) e
+  `BrowsePage.tsx::loadDiscMembership` le so `name`/`disc_number`/`subtitle`, entao o campo novo fica ignorado ate a
+  TASK-0050; `alternates` sai com `omitempty` (caso (d) do teste); build com `tsc` + `renderer:typecheck` rc 0.
+- Laco do primario: por leitura, estabiliza em ate 2 recalculos (disco numerado no topo ja e ponto fixo; linha sem
+  numero no topo leva ao disco 1 escolhido, menor que toda linha sem numero). Medido: `first-div=0` nas 1494
+  permutacoes. O limite `len(names)` impede trava; grupo de 1 nome ou titulo vazio nao entra no laco.
+- Sem `## Correções incidentais` nesta task.
