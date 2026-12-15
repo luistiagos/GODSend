@@ -1,3 +1,8 @@
+---
+fecha_por: dono
+motivo: "Codigo ja corrigido (b63e0bcb) e publicado na 2.12.151, com testes (consoleCrashReportOnConnect.test.cjs, 19/19); falta so a prova de campo. Destrava: o primeiro erro xbox-360-companion/badavatar-console-crash com method = reportConsoleCrashesOnConnectedDevice na telemetria errors, de versao >= 2.12.151 (ou o dono ligar no PC um dispositivo preparado com crashlog.txt). Chegou: mover para concluido/."
+movido_por: Luis Tiago - 2026-12-15 - "coloque o bug em bloqueado então, e quando chegar na telimetria ele vai para fechado, para o pipeline não acabar pegando ele por engano"
+---
 # O `crashlog.txt` do console so e coletado quando o dispositivo e PREPARADO de novo; ligar o pendrive/HD no PC e abrir "Jogos Instalados" nunca o envia
 
 - **Origem:** achado lateral do pipeline em badavatar-fatal-crash-intercepted-em-jogos-pesados-hd-externo_2026-11-17T22-26 (execução 20261214-1244)
@@ -116,5 +121,12 @@ de crashes no console). **Complexidade:** media — logica nova num servico do E
   sozinho, 27/0) e **564/0** na segunda (`node --test tests/unit/*.test.cjs`).
 - Falta para fechar: a prova de campo acima (sem pendrive preparado nem console nesta sessao) e o primeiro
   `badavatar-console-crash` com `method = reportConsoleCrashesOnConnectedDevice` em `errors` depois da 2.12.151 no ar.
+- Commit `b63e0bcb` (push em 2026-12-14); publicado na **2.12.151** (`version.json` x64 e ia32, 2026-12-14 23:13).
+- **Bloqueado (2026-12-15, pedido do dono):** fora do pipeline ate a prova de campo, para o planning nao o pegar.
+  `fecha_por: dono` porque o projeto nao tem reporter de `medida` (o `evento` exigiria codigo novo) e o
+  `casador` do motor so reabre, nunca fecha. Quem fecha: a triagem da telemetria (`triagem-bugs-prod`) ao ver
+  o primeiro `badavatar-console-crash` com `method = reportConsoleCrashesOnConnectedDevice` (versao >= 2.12.151)
+  move esta pasta para `docs/bugs/concluido/` com `movido_por` e anota o id do erro aqui; o conteudo do dump vai
+  para o bug de origem (`badavatar-fatal-crash-intercepted-em-jogos-pesados-hd-externo_2026-11-17T22-26`).
 - Ressalva aceita: o coletor relê os logs (ate 512 KB, do cache do SO) a cada varredura em dispositivo preparado e ja
   usado; ver "Portao barato" nas hipoteses descartadas.
