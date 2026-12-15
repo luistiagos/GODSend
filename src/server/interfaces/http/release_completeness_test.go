@@ -267,6 +267,137 @@ func TestBrowseReleasesGroupsTheSameDiscsTheQueueEnqueues(t *testing.T) {
 	}
 }
 
+// TestBrowseReleasesKeepsOneDumpPerDiscAndListsTheOthers covers the releases the catalogs carry
+// twice, under two spellings of the disc tag. FindCompanionDiscs keeps one dump per disc,
+// chosen relative to the primary, and the view fires /trigger with the first disc it lists —
+// so the endpoint has to choose relative to that disc, not to whichever row the catalog put
+// first, or the screen lists one dump of a disc and the queue fetches the other
+// [[multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21]].
+func TestBrowseReleasesKeepsOneDumpPerDiscAndListsTheOthers(t *testing.T) {
+	d := newCompletenessDeps(t)
+	d.Local = &local.Service{App: d.App}
+	const (
+		oblivion  = "Elder Scrolls IV, The - Oblivion - Edition Jeu de L'Annee (France)"
+		massItaly = "Mass Effect 3 (Italy) (En,Ja,Fr,De,Es,It,Pl,Ru)"
+	)
+	catalog := []string{
+		// Catalog order against the fix: the group's first row is the French "(Disque 2)", and
+		// choosing relative to it keeps it as disc 2 beside "(Disc 1)", the disc the view
+		// triggers — whose own choice for disc 2 is "(Disc 2)".
+		oblivion + " (Disque 2)",
+		oblivion + " (Disc 1)",
+		oblivion + " (Disc 2)",
+		massItaly + " (Disc 2)",
+		massItaly + " (Disco 1)",
+		massItaly + " (Disc 1)",
+		massItaly + " (Disco 2)",
+		// Synthetic: an unnumbered row counts as disc 1 and sorts ahead of the chosen disc 1,
+		// so one re-choice lands on it and only the second settles on "(Disc 1)".
+		"Foo (X) (Disco 2)",
+		"Foo (X) (Disco 1)",
+		"Foo (X) (Disc 1)",
+		"Foo (X) (Disc Install)",
+		"Foo (X) (Disc 2)",
+		"Foo (X) (Disc 2) (Disc Install)",
+		// Control: no disc repeated, so no alternates.
+		"Grand Theft Auto V (World) (En,Fr) (Disc 1) (Install)",
+		"Grand Theft Auto V (World) (En,Fr) (Disc 2) (Play)",
+	}
+	d.App.IAGameCacheMu.Lock()
+	d.App.IAGameCache = map[string][]string{"xbox360": catalog}
+	d.App.IAGameCacheMu.Unlock()
+
+	rec := httptest.NewRecorder()
+	d.handleBrowseReleases(rec, httptest.NewRequest("GET", "/browse/releases?platform=xbox360", nil))
+	if rec.Code != 200 {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	type disc struct {
+		Name       string   `json:"name"`
+		DiscNumber int      `json:"disc_number"`
+		Alternates []string `json:"alternates"`
+	}
+	var payload struct {
+		Releases []struct {
+			ReleaseTitle string `json:"release_title"`
+			Discs        []disc `json:"discs"`
+		} `json:"releases"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("resposta ilegível: %v", err)
+	}
+	byTitle := map[string][]disc{}
+	for _, r := range payload.Releases {
+		byTitle[r.ReleaseTitle] = r.Discs
+	}
+	if len(payload.Releases) != 4 {
+		t.Fatalf("esperados 4 lançamentos, obtidos %d: %+v", len(payload.Releases), payload.Releases)
+	}
+
+	for _, r := range payload.Releases {
+		// (a) The screen lists what the queue fetches for the disc the view triggers first.
+		shown := make([]string, 0, len(r.Discs))
+		for _, dc := range r.Discs {
+			shown = append(shown, dc.Name)
+		}
+		if enqueued := models.FindCompanionDiscs(shown[0], catalog); strings.Join(enqueued, "|") != strings.Join(shown, "|") {
+			t.Errorf("%q: a tela e a fila divergem\n  tela=%q\n  fila=%q", r.ReleaseTitle, shown, enqueued)
+		}
+		// (b) One dump per disc number.
+		seen := map[int]string{}
+		for _, dc := range r.Discs {
+			if prev, dup := seen[dc.DiscNumber]; dup && dc.DiscNumber > 0 {
+				t.Errorf("%q: disco %d listado duas vezes (%q e %q)", r.ReleaseTitle, dc.DiscNumber, prev, dc.Name)
+			}
+			seen[dc.DiscNumber] = dc.Name
+		}
+	}
+
+	// (c) The dump left out is still named, under the disc it is a copy of.
+	ob := byTitle[oblivion]
+	if len(ob) != 2 || ob[0].Name != oblivion+" (Disc 1)" || ob[1].Name != oblivion+" (Disc 2)" {
+		t.Fatalf("Oblivion: esperados (Disc 1) e (Disc 2), obtido %+v", ob)
+	}
+	if len(ob[0].Alternates) != 0 {
+		t.Errorf("Oblivion disco 1 não tem outro dump, obtido %q", ob[0].Alternates)
+	}
+	if want := []string{oblivion + " (Disque 2)"}; strings.Join(ob[1].Alternates, "|") != strings.Join(want, "|") {
+		t.Errorf("Oblivion disco 2: alternates esperado %q, obtido %q", want, ob[1].Alternates)
+	}
+	me := byTitle[massItaly]
+	if len(me) != 2 || me[0].Name != massItaly+" (Disc 1)" || me[1].Name != massItaly+" (Disc 2)" ||
+		strings.Join(me[0].Alternates, "|") != massItaly+" (Disco 1)" ||
+		strings.Join(me[1].Alternates, "|") != massItaly+" (Disco 2)" {
+		t.Errorf("Mass Effect 3 (Italy): esperados (Disc 1)/(Disc 2) com os (Disco N) como alternates, obtido %+v", me)
+	}
+
+	// (d) A release with no repeated disc carries no "alternates" key at all.
+	var raw struct {
+		Releases []struct {
+			ReleaseTitle string                       `json:"release_title"`
+			Discs        []map[string]json.RawMessage `json:"discs"`
+		} `json:"releases"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("resposta ilegível: %v", err)
+	}
+	gtaFound := false
+	for _, r := range raw.Releases {
+		if r.ReleaseTitle != "Grand Theft Auto V (World) (En,Fr)" {
+			continue
+		}
+		gtaFound = len(r.Discs) == 2
+		for _, dc := range r.Discs {
+			if _, ok := dc["alternates"]; ok {
+				t.Errorf("GTA V não tem dump repetido; o JSON não pode trazer alternates: %v", dc)
+			}
+		}
+	}
+	if !gtaFound {
+		t.Errorf("GTA V (controle) sumiu ou mudou de discos: %s", rec.Body.String())
+	}
+}
+
 // TestBrowseReleasesRejectsMissingPlatform keeps the endpoint from answering with the grouping
 // of an empty catalog, which the view would read as "every game has one disc".
 func TestBrowseReleasesRejectsMissingPlatform(t *testing.T) {

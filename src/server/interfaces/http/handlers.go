@@ -305,6 +305,14 @@ func (d *Deps) handleBrowse(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 // "(Disc N)" belongs to the release just the same, and filtering by the disc tag would hide
 // discs the queue goes and fetches. The view has no offline path to fall back to — the catalog
 // it is displaying came from this same server — so there is no second parser to keep in sync.
+//
+// FindCompanionDiscs keeps ONE dump per disc number, chosen relative to the primary, so the
+// primary here has to be the name the view fires /trigger with first — the first disc listed —
+// not whichever row of the group the catalog happened to put first. Choosing relative to
+// "(Disque 2)" and then triggering "(Disc 1)" showed one dump of disc 2 and queued the other
+// [[multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21]]. Every other
+// dump of a numbered disc goes out as that disc's alternates, so the view can keep it inside the
+// release instead of offering it as a loose one-disc version.
 func (d *Deps) handleBrowseReleases(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	platform := r.URL.Query().Get("platform")
 	if platform == "" {
@@ -312,9 +320,10 @@ func (d *Deps) handleBrowseReleases(w stdhttp.ResponseWriter, r *stdhttp.Request
 		return
 	}
 	type discEntry struct {
-		Name       string `json:"name"`
-		DiscNumber int    `json:"disc_number"`
-		Subtitle   string `json:"subtitle,omitempty"`
+		Name       string   `json:"name"`
+		DiscNumber int      `json:"disc_number"`
+		Subtitle   string   `json:"subtitle,omitempty"`
+		Alternates []string `json:"alternates,omitempty"`
 	}
 	type releaseEntry struct {
 		ReleaseTitle string      `json:"release_title"`
@@ -351,19 +360,38 @@ func (d *Deps) handleBrowseReleases(w stdhttp.ResponseWriter, r *stdhttp.Request
 		// order here too: the view must never list a disc the queue would not go and fetch, nor
 		// hide one it would. Its own rules apply — an empty release title groups nothing.
 		members := models.FindCompanionDiscs(names[0], names)
-		if len(members) < 2 && !models.ExtractDiscInfo(members[0]).IsMultiDisc {
+		// Re-choose relative to the first disc until it is the primary its own set was chosen
+		// from: that is the /trigger the view fires first. It settles within two passes (an
+		// unnumbered row counts as disc 1 and can sort ahead of the chosen disc 1); the bound only
+		// keeps a future change to FindCompanionDiscs from hanging the request.
+		for chosenFrom, i := names[0], 0; members[0] != chosenFrom && i < len(names); i++ {
+			chosenFrom = members[0]
+			members = models.FindCompanionDiscs(chosenFrom, names)
+		}
+		primary := members[0]
+		if len(members) < 2 && !models.ExtractDiscInfo(primary).IsMultiDisc {
 			// One row, no disc tag: an ordinary one-disc game, which the view infers from the
 			// name's absence here.
 			continue
 		}
+		kept := make(map[string]bool, len(members))
+		for _, n := range members {
+			kept[n] = true
+		}
 		discs := make([]discEntry, 0, len(members))
 		for _, n := range members {
 			info := models.ExtractDiscInfo(n)
-			discs = append(discs, discEntry{Name: n, DiscNumber: int(info.DiscNumber), Subtitle: info.Subtitle})
+			disc := discEntry{Name: n, DiscNumber: int(info.DiscNumber), Subtitle: info.Subtitle}
+			for _, other := range names {
+				if info.DiscNumber > 0 && !kept[other] && models.ExtractDiscInfo(other).DiscNumber == info.DiscNumber {
+					disc.Alternates = append(disc.Alternates, other)
+				}
+			}
+			discs = append(discs, disc)
 		}
-		missing := models.MissingDiscNumbers(names[0], members)
+		missing := models.MissingDiscNumbers(primary, members)
 		entry := releaseEntry{
-			ReleaseTitle: models.ExtractReleaseTitle(names[0]),
+			ReleaseTitle: models.ExtractReleaseTitle(primary),
 			Discs:        discs,
 			DiscCount:    models.DeclaredDiscCount(members),
 			MissingDiscs: missing,
