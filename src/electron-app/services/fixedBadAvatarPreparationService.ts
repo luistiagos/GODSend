@@ -5,6 +5,8 @@ import path from "path";
 import {
   collectConsoleCrashArtifacts,
   describeConsoleCrashArtifacts,
+  isConsoleCrashRecord,
+  type ConsoleCrashArtifact,
 } from "../infrastructure/consoleCrashArtifacts";
 import {
   backupUsbUserProfilesAndSaves,
@@ -304,12 +306,111 @@ async function reportConsoleCrashArtifacts(
       "",
       collection.artifacts.map((artifact) => `===== ${artifact.path} =====\n${artifact.content}`),
     );
+    // Sem formatar, o `crashlog.txt` continua no pendrive depois do preparo.
+    rememberReportedConsoleCrashRecords(collection.artifacts);
     return collection.artifacts.length;
   } catch (error: any) {
     appendAppEvent(
       "BADAVATAR_CRASH",
       `Falha ao ler os registros de falha do console: ${error?.message || String(error)}`,
     );
+    return 0;
+  }
+}
+
+// O dump fica no pendrive até o próximo "Formatar antes", e o app é reaberto muitas vezes nesse
+// meio-tempo: a dedupe do `reportError` é só da sessão. Aqui ficam os registros já enviados.
+const REPORTED_CRASH_RECORDS_FILE = "console-crash-reports.json";
+const REPORTED_CRASH_RECORDS_LIMIT = 200;
+let reportedCrashRecords: Set<string> | null = null;
+let cachedPayloadManifestFiles: FixedPayloadManifestFile[] | null = null;
+let lastConnectedDeviceCrashFailure = "";
+
+function crashRecordKey(artifact: ConsoleCrashArtifact): string {
+  return `${artifact.path.toLowerCase()}|${artifact.sizeBytes}|${artifact.modifiedAt}`;
+}
+
+function reportedCrashRecordsFile(): string {
+  return path.join(app.getPath("userData"), REPORTED_CRASH_RECORDS_FILE);
+}
+
+function reportedConsoleCrashRecords(): Set<string> {
+  if (!reportedCrashRecords) {
+    try {
+      const stored = JSON.parse(fs.readFileSync(reportedCrashRecordsFile(), "utf8"));
+      reportedCrashRecords = new Set(Array.isArray(stored) ? stored.filter((key: unknown) => typeof key === "string") : []);
+    } catch {
+      reportedCrashRecords = new Set();
+    }
+  }
+  return reportedCrashRecords;
+}
+
+/** Síncrono de propósito: duas coletas em paralelo nunca intercalam a gravação do arquivo. */
+function rememberReportedConsoleCrashRecords(artifacts: readonly ConsoleCrashArtifact[]): void {
+  const known = reportedConsoleCrashRecords();
+  for (const artifact of artifacts) {
+    if (isConsoleCrashRecord(artifact.path)) known.add(crashRecordKey(artifact));
+  }
+  const kept = [...known].slice(-REPORTED_CRASH_RECORDS_LIMIT);
+  reportedCrashRecords = new Set(kept);
+  try {
+    fs.writeFileSync(reportedCrashRecordsFile(), JSON.stringify(kept), "utf8");
+  } catch (error: any) {
+    appendAppEvent(
+      "BADAVATAR_CRASH",
+      `Não foi possível gravar os registros de falha já enviados: ${error?.message || String(error)}`,
+    );
+  }
+}
+
+/** Memorizado como `exploitProfileFiles()`: a varredura de jogos instalados chama a coleta a cada ~21 s. */
+function payloadManifestFiles(): FixedPayloadManifestFile[] {
+  if (!cachedPayloadManifestFiles) {
+    const { assetsRoot, index } = loadPackageIndex();
+    cachedPayloadManifestFiles = loadManifest(assetsRoot, index).files;
+  }
+  return cachedPayloadManifestFiles;
+}
+
+/**
+ * O cliente volta do console com o dump no pendrive/HD e o liga no PC para baixar mais jogos — quase
+ * nunca para prepará-lo de novo, que era o único momento em que o dump era lido (chamado #254). Roda a
+ * cada varredura de jogos instalados (`localGameScannerService.ts::scanUsbAndLocalGames`), então só
+ * reporta um registro de falha ainda não enviado: o `debug.log` sozinho não conta, e o mesmo dump não
+ * vai duas vezes, nem depois de reabrir o aplicativo. O dispositivo só é lido. Nunca lança.
+ * [[badavatar-crashlog-do-console-so-e-coletado-no-proximo-preparo_2026-12-14T13-00]]
+ */
+export async function reportConsoleCrashesOnConnectedDevice(driveRoot: string): Promise<number> {
+  try {
+    const collection = await collectConsoleCrashArtifacts(driveRoot, payloadManifestFiles());
+    const known = reportedConsoleCrashRecords();
+    const unsent = collection.artifacts.filter(
+      (artifact) => isConsoleCrashRecord(artifact.path) && !known.has(crashRecordKey(artifact)),
+    );
+    if (unsent.length === 0) return 0;
+    const summary = describeConsoleCrashArtifacts(collection);
+    appendAppEvent(
+      "BADAVATAR_CRASH",
+      `Dispositivo ligado ao PC (${driveRoot}) trouxe registros de falha do console: ${summary}`,
+    );
+    reportError(
+      "badavatar-console-crash",
+      "services/fixedBadAvatarPreparationService.ts",
+      "reportConsoleCrashesOnConnectedDevice",
+      `Dispositivo preparado ligado ao PC trouxe ${unsent.length} registro(s) de falha do console ainda não enviado(s): ${summary}`,
+      "",
+      collection.artifacts.map((artifact) => `===== ${artifact.path} =====\n${artifact.content}`),
+    );
+    rememberReportedConsoleCrashRecords(collection.artifacts);
+    return unsent.length;
+  } catch (error: any) {
+    // A varredura repete a cada ~21 s: a mesma falha vai ao log uma vez.
+    const message = error?.message || String(error);
+    if (message !== lastConnectedDeviceCrashFailure) {
+      lastConnectedDeviceCrashFailure = message;
+      appendAppEvent("BADAVATAR_CRASH", `Falha ao ler os registros de falha do dispositivo ligado: ${message}`);
+    }
     return 0;
   }
 }

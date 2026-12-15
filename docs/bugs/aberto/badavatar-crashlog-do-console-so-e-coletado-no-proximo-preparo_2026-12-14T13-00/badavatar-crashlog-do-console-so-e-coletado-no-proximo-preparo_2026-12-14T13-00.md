@@ -28,3 +28,93 @@ simula o dispositivo preparado com `crashlog.txt`, provando que a abertura da li
 Por que nao aqui: O bug de origem e o crash no console (so reproduz no Xbox, sem console de teste; veredito `bloqueado`). Esta e uma
 lacuna de diagnostico do app, com outro conserto e outro teste; ela destrava o diagnostico deste e de outros crashes,
 mas nao corrige o crash, entao nao cabe como task do bug de origem (que seria movido como "corrigido" sem estar).
+
+## Correcao (sessao manual, 2026-12-14)
+
+**Veredito:** corrigir. **Severidade:** P3 — Baixo (o cliente nao ve nada; o que falta e o dump para o diagnostico
+de crashes no console). **Complexidade:** media — logica nova num servico do Electron; toca
+`fixedBadAvatarPreparationService.ts` so na parte de diagnostico (leitura do dispositivo), nunca na formatacao/gravacao.
+
+### Simbolos abertos (o que fazem; em erro)
+
+- `infrastructure/consoleCrashArtifacts.ts::collectConsoleCrashArtifacts(root, bundledFiles)` — sem o marcador
+  `.xbox-downloader/ready-to-play-v<N>.marker` devolve vazio; le `crashlog.txt` e `Aurora/Data/Logs/*`, descarta copia
+  identica ao manifesto (tamanho + SHA-256), 64 KB por arquivo, 512 KB no total, 12 artefatos. Erro de leitura de um
+  arquivo vai para `unreadable`; so lanca com raiz relativa. `TAIL_FILE_PATTERN` (`debug.log`, `debug.log.last`) e
+  privado.
+- `services/fixedBadAvatarPreparationService.ts::reportConsoleCrashArtifacts` — unico chamador, dentro de
+  `runFixedPreparation` (antes de formatar), com `manifest.files`; reporta `badavatar-console-crash` se houver
+  QUALQUER artefato; nunca lanca (catch -> `appendAppEvent` + 0). `loadPackageIndex`/`loadManifest` sao privados e
+  releem e reconferem o manifesto a cada chamada; `exploitProfileFiles()` ja memoriza um derivado dele pelo mesmo
+  motivo (polling).
+- `infrastructure/telemetry.ts::reportError` — fire-and-forget; dedupe so em memoria por `component|message`; sai
+  calado com `errorReporting` desligado. Reabrir o app reenviaria o mesmo dump.
+- `services/localGameScannerService.ts::scanUsbAndLocalGames` — passo 1 percorre `listFat32UsbDrives()` (os USB) e
+  chama `scanDriveRoot` em cada `drive.rootPath`; cache de 15 s e promessa unica em voo. Chamado por
+  `ipc/browseHandlers.ts` (`browse:get-installed-games`), que o renderer chama em `UsbGamesPage.tsx::refreshAll`
+  ("Jogos Instalados"), `HomePage`, `BrowsePage` e `App.tsx::refreshUsbGamesCount` — este a cada 7 s em qualquer tela
+  (contador do menu). Ou seja: com o app aberto e o dispositivo ligado, a varredura roda ~a cada 21 s.
+- `infrastructure/foreignConsoleState.ts` — `aurora/data/logs/` e estado alheio: o preparo atual nao grava os dumps
+  do pacote no dispositivo. O manifesto (`badavatar-1.3`, unico na historia do git) traz 9 `*.crash.log` + `.callstack`
+  e `debug.log`/`debug.log.last`; devices preparados antes da 2.12.74 ainda podem ter essas copias.
+
+### Provas (comando -> resultado)
+
+- `grep -rn "collectConsoleCrashArtifacts\|reportConsoleCrashArtifacts" src/electron-app --include=*.ts` -> so a
+  definicao, `fixedBadAvatarPreparationService.ts:6,287,292,712` e o teste.
+- Medicao ja gravada em `badavatar-fatal-crash-no-meio-do-jogo-deixa-o-pendrive-ilegivel-e-leva_2026-10-20T13-28`
+  (`errors`, `method='prepareFixedBadAvatarDevice'`): 18 reportes em um mes, **16 so com `debug.log`/`debug.log.last`**,
+  2 com `*.crash.log`, nenhum com `crashlog.txt`. O `debug.log` muda a cada boot do Aurora: reportar so por ele, na
+  varredura passiva, mandaria um "crash" por cliente a cada vez que ele liga o pendrive depois de jogar.
+- `git log --all -- 'src/electron-app/assets/badavatar-*.manifest.json'` -> so `d4db121b` e `900e9394`: um manifesto so.
+
+### Hipoteses descartadas
+
+- **Gatilho = qualquer artefato (igual ao preparo):** inundaria a telemetria (16 de 18 reportes do preparo eram so
+  `debug.log`). O gatilho passivo e um registro de falha de verdade: `crashlog.txt` ou `*.crash.log[.callstack]`
+  (lista positiva, para um log rotineiro novo do Aurora nunca virar "crash"). Quando ha registro novo, o reporte leva
+  todos os artefatos (o fim do `debug.log` da contexto).
+- **Dedupe so em memoria (o do `reportError`):** cada abertura do app reenviaria o dump que fica para sempre no
+  pendrive. Registro persistente em `<userData>/console-crash-reports.json` (chave `caminho|tamanho|mtime`, 200 mais
+  recentes).
+- **Gancho no `tools:badavatar-list-drives` / `listFat32UsbDrives`:** cobre o mesmo (o contador do `App.tsx` ja varre
+  a cada 7 s) e roda tambem durante o preparo; o pedido e a varredura de jogos instalados.
+- **Chamar com `bundledFiles = []`:** um dispositivo preparado antes da 2.12.74 tem as copias do pacote em
+  `Aurora/Data/Logs` e elas seriam reportadas como falha do cliente (o erro do bug `2026-09-05-fatal-crash-...`).
+  A varredura passiva usa o manifesto, memorizado como `exploitProfileFiles()`.
+- **Portao barato antes de ler (so `stat`), para nao reler os logs a cada varredura:** exigiria mudar a API do coletor
+  para um ganho pequeno (<= 512 KB lidos do cache do SO a cada ~21 s, so em dispositivo preparado e ja usado). Fica
+  fora; reavaliar se aparecer custo medido.
+- **Esperar a coleta dentro da varredura:** atrasaria a lista de jogos por telemetria; a chamada e fire-and-forget e
+  nunca lanca.
+
+### Tarefas
+
+- [x] **T1** — `infrastructure/consoleCrashArtifacts.ts`: exportar `isConsoleCrashRecord(path)` (`crashlog.txt`,
+  `*.crash.log`, `*.crash.log.callstack`).
+- [x] **T2** — `services/fixedBadAvatarPreparationService.ts`: `reportConsoleCrashesOnConnectedDevice(driveRoot)`
+  (exportada; manifesto memorizado; so reporta registro de falha ainda nao enviado; grava o registro; nunca lanca, e
+  uma falha repetida vai ao log uma vez) e `reportConsoleCrashArtifacts` (preparo) passa a gravar no mesmo registro o
+  que enviou, para a varredura nao reenviar o `crashlog.txt` que o preparo sem formatar deixa no dispositivo.
+- [x] **T3** — `services/localGameScannerService.ts::scanUsbAndLocalGames`: chamar a coleta para cada USB do passo 1.
+- Prova: `tests/unit/consoleCrashReportOnConnect.test.cjs` (dispositivo temporario com marcador + `crashlog.txt`:
+  1 reporte na primeira varredura, 0 na segunda e 0 depois de "reabrir o app"; `debug.log` sozinho e copia do pacote
+  -> 0; dump novo -> reporta; a varredura chama a coleta para o USB) + `test:safety` sem `fail` novo.
+- Fica para quem tiver um pendrive preparado: ligar no PC um dispositivo com `crashlog.txt` e ver a linha
+  `BADAVATAR_CRASH` "Dispositivo ligado ao PC trouxe registros de falha" no log e o erro
+  `xbox-360-companion/badavatar-console-crash` com `method = reportConsoleCrashesOnConnectedDevice` em `errors`.
+
+### Resultado (2.12.151)
+
+- `node --test tests/unit/consoleCrashReportOnConnect.test.cjs tests/unit/consoleCrashArtifacts.test.cjs` -> 19/19.
+- Mutacoes no JS compilado, cada uma derruba o teste que a cobre: M1 sem o gancho na varredura (`a varredura
+  ... pede a coleta`), M2 registro so em memoria (`... nem o app reaberto o reenviam`), M3 qualquer artefato dispara
+  (`debug.log sozinho ...` e o primeiro), M4 coleta com `[]` no lugar do manifesto (`copia do pacote ...`), M5 preparo
+  sem gravar o registro (`o preparo grava o que enviou ...`). Na base a funcao nem existe.
+- `npm --prefix src/electron-app run test:safety` -> `tsc` e `renderer:typecheck` limpos; unit 563/1 na primeira
+  rodada (`Close-FormatPrompt ... (MessageBox real)` em `fat32FormatGuard.test.cjs`, que este fix nao toca: passa
+  sozinho, 27/0) e **564/0** na segunda (`node --test tests/unit/*.test.cjs`).
+- Falta para fechar: a prova de campo acima (sem pendrive preparado nem console nesta sessao) e o primeiro
+  `badavatar-console-crash` com `method = reportConsoleCrashesOnConnectedDevice` em `errors` depois da 2.12.151 no ar.
+- Ressalva aceita: o coletor relê os logs (ate 512 KB, do cache do SO) a cada varredura em dispositivo preparado e ja
+  usado; ver "Portao barato" nas hipoteses descartadas.

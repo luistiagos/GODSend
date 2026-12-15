@@ -30,6 +30,11 @@ const MAX_ARTIFACTS = 12;
 // `.callstack` descreve um evento unico e comeca pelo endereco e pelo modulo da excecao.
 const TAIL_FILE_PATTERN = /^debug\.log(\.last)?$/i;
 
+// Só estes provam que o console caiu: o `Dumpfile` do DashLaunch e o dump do Aurora. O `debug.log`
+// muda a cada boot e, sozinho, era o conteúdo de 16 dos 18 reportes do preparo. Lista positiva para
+// que um log rotineiro que o Aurora venha a escrever nunca vire "falha do console".
+const CRASH_RECORD_PATTERN = /(^crashlog\.txt|\.crash\.log(\.callstack)?)$/i;
+
 export interface BundledStateFile {
   path: string;
   sizeBytes: number;
@@ -231,6 +236,11 @@ export async function collectConsoleCrashArtifacts(
   }
 
   return { artifacts, bundledCopiesSkipped, unreadable };
+}
+
+/** Se o artefato registra uma falha do console, e não só a rotina de um boot. */
+export function isConsoleCrashRecord(relativePath: string): boolean {
+  return CRASH_RECORD_PATTERN.test(path.basename(relativePath));
 }
 
 /** Uma linha por artefato, para o log da sessão e para a mensagem da telemetria. */

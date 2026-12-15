@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { listFat32UsbDrives, type UsbDriveInfo } from "./badAvatarUsbService";
+import { reportConsoleCrashesOnConnectedDevice } from "./fixedBadAvatarPreparationService";
 import { readConfig } from "./settingsService";
 import { xboxBuildGameNameMap } from "./auroraLibraryService";
 import { appendAppEvent } from "../infrastructure/serverLog";
@@ -795,6 +796,9 @@ export async function scanUsbAndLocalGames(forceRefresh = false): Promise<Instal
         processedRoots.add(normalizeDriveLetter(drive.rootPath).toLowerCase());
 
         await scanDriveRoot(drive.rootPath, driveDisplay, nameMap, seenPaths, allGames);
+        // O dump de uma queda no console chega ao PC aqui, não num novo preparo. Fora do caminho da
+        // lista de jogos; nunca lança. [[badavatar-crashlog-do-console-so-e-coletado-no-proximo-preparo_2026-12-14T13-00]]
+        void reportConsoleCrashesOnConnectedDevice(drive.rootPath);
       }
 
       // 2. Safety fallback: scan any connected Windows drives (D: to Z:) that have Xbox game folders
