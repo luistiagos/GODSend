@@ -60,3 +60,32 @@ Depois do fix, com `alternates` vindo do backend:
 ## Plano de teste da task
 
 Offline acima. O E2E pela UI (Oblivion France "2 Discos incluidos" e 2 jobs na Fila) e da Aceitacao.
+
+## Correcao (pipeline 20261215-1901, rodada 1)
+
+- `src/electron-app/infrastructure/browseDiscMembership.ts` (novo, puro): `buildDiscMembership(releases)` mapeia
+  cada `disc.name` como antes e, em seguida, cada nome de `disc.alternates` para o mesmo lancamento, com o
+  `discNumber`/`subtitle` do disco e `alternateOf: disc.name` (nao sobrescreve um nome que ja e dump escolhido);
+  `isRedundantAlternate(membership, shownNames)` = `alternateOf` definido e presente em `shownNames`.
+- `src/electron-app/renderer/components/BrowsePage.tsx`: `BackendRelease.discs[]` ganha `alternates?`;
+  `DiscMembership` vira alias de `BackendDiscMembership<BackendRelease>` (ganha `alternateOf?`);
+  `loadDiscMembership` usa `buildDiscMembership`; `groupedGames` calcula `shownSet = new Set(games)` uma vez e,
+  depois de `catItem.allRawNames.push(raw)`, `continue` quando `isRedundantAlternate` (o nome fica no item para
+  selo de instalado/busca, mas nao entra em `rel.discs`: nao conta em "N Discos incluidos" nem e enfileirado).
+  Dump escolhido fora da tela: o alternativo segue em `rel.discs` como hoje.
+- `src/electron-app/tests/unit/browseDiscMembership.test.cjs` (novo): Oblivion France com e sem `alternates`.
+- `CHANGELOG.md` `[Unreleased]` / `### Fixed`.
+
+## Validacao
+
+- `npm --prefix src/electron-app run test:safety` -> rc 0; `tsc` e `renderer:typecheck` limpos; `tests 610, pass 610,
+  fail 0` (3 novos de `browseDiscMembership` entre eles).
+- Mutacao: `infrastructure/browseDiscMembership.js::isRedundantAlternate` trocado por `return false;` ->
+  `node --test tests/unit/browseDiscMembership.test.cjs` = `pass 2, fail 1` (o teste "alternativo e redundante so
+  quando o escolhido esta no catalogo mostrado"); restaurado -> `pass 3, fail 0`.
+- `python pipeline.py ... build --bug TASK-0050` -> rc 0 (tsc + renderer:typecheck + build do backend)
+
+## Estado
+
+- Feito: helper, BrowsePage, teste, CHANGELOG, validacao individual (acima).
+- Falta: nada de codigo. Proximo passo: `entregar --bug TASK-0050`.
