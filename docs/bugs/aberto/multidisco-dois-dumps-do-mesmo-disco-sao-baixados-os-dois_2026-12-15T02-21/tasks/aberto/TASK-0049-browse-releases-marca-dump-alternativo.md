@@ -58,3 +58,37 @@ aparecem dois problemas:
 
 Offline acima. Complemento opcional com o app da lane: `GET /browse/releases?platform=xbox360` mostra Oblivion
 France com 2 discos e `alternates` no disco 2. O E2E pela UI e da Aceitacao.
+
+## Estado
+
+2026-12-15 (dev, pipeline 20261215-1901) — analise feita, codigo ainda nao.
+
+Simbolos abertos:
+- `src/server/models/compat.go::FindCompanionDiscs` (ja com a TASK-0048 na base, `1b3e8979`) — pura; o
+  `gameName` fica sempre com o proprio disco (`prefersDump`); linhas `DiscNumber == 0` todas mantidas; ordena por
+  disco (0 conta como 1), empate pelo nome; com <= 1 casamento devolve `[gameName]` (nunca vazio).
+- `src/server/interfaces/http/handlers.go::handleBrowseReleases` — agrupa por `ExtractReleaseTitle` (minusculo, a
+  mesma chave do `FindCompanionDiscs`) e escolhe relativo a `names[0]` (ordem do catalogo).
+- `handlers.go::handleTrigger` — CADA `/trigger` chama `enqueueCompanions(<aquele nome>)`, salvo se o nome ja esta
+  no `JobQueue` como Queued/Processing/Ready (`RegisterGameJob` grava "Queued" de forma sincrona).
+- `ipc/browseHandlers.ts` (`browse:queue-game`) — `/register` + `/trigger` para cada nome de `games`, em ordem.
+- `models.MissingDiscNumbers(primary, companions)` — `nil` se o primario nao e multidisco; senao conjunto de
+  numeros. `recordReleaseCompleteness` (a fila) usa o nome disparado como primario.
+
+Descobertas:
+- **Um recalculo so pode nao bastar.** `FindCompanionDiscs(P)[0]` nem sempre e `P`: com linha sem numero
+  (conta como disco 1) o menor nome pode ser outro. Analise de convergencia (U = menor linha sem numero): o
+  primeiro membro estabiliza em no maximo 2 recalculos. Caso sintetico que exige o 2o: `Foo (X) (Disco 2)`,
+  `(Disco 1)`, `(Disc 1)`, `(Disc Install)`, `(Disc 2)`, `(Disc 2) (Disc Install)` -> `names[0]=Disco 2` da
+  `[U, Disco 1, Disco 2]`; `U` da `[Disc 1, U, (Disc 2)(Disc Install)]`; `Disc 1` da `[Disc 1, U, Disc 2]`
+  (fixo). Com um recalculo so, `FindCompanionDiscs(shown[0]) != shown`. Decisao: recalcular ATE o primeiro membro
+  ser o proprio primario (limite `len(names)`, nunca trava).
+- Trocar `names[0]` por `members[0]` em `MissingDiscNumbers`/`ExtractReleaseTitle` pode mudar o resultado quando
+  um e numerado e o outro nao (o `IsMultiDisc` do primario decide o `nil`); com `members[0]` a tela bate com o
+  `recordReleaseCompleteness` do primeiro `/trigger`, que e o que importa.
+
+Hipoteses descartadas:
+- Recalcular uma vez so (o plano): falha no caso sintetico acima; o laco custa o mesmo.
+
+Proximo passo: `handlers.go::handleBrowseReleases` (laco do primario + `Alternates`) e o teste novo
+`TestBrowseReleasesKeepsOneDumpPerDiscAndListsTheOthers` em `release_completeness_test.go`.
