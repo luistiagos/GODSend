@@ -142,3 +142,70 @@ Todos em `src/server` da lane, sobre o commit 49ebe1ae.
   falharam uma vez sob carga do build concorrente e passaram em seguida; sem cenario reproduzivel.
 - O `AGENTS.md` (secao `compat.go`) ainda nao diz que `FindCompanionDiscs` devolve um dump por disco: o arquivo esta
   na reserva da TASK-0049, que mexe no contrato da rota; la cabe a frase.
+- (revisao) `FindCompanionDiscs` com `gameName` fora do catalogo: o disco do primario fica com o dump mais parecido do
+  catalogo e o `enqueueCompanions` o enfileira ao lado do primario. Ja era assim na base (que enfileirava todos os
+  dumps); sem cenario concreto hoje: os nomes da tela vem dos mesmos caches e as ISOs da pasta Transfer estao no
+  `companionCatalog`.
+
+## Revisao (rodada 1)
+
+**Resultado:** aprovada — `FindCompanionDiscs` devolve um dump por disco nos 4 lancamentos reais, com a escolha da
+tabela da task, e devolve o mesmo que a base em todo o resto dos catalogos de 7 plataformas; nenhum achado bloqueante.
+
+### Achados
+- **menor** `src/server/models/compat_test.go:392` — o caso "The clicked disc is never swapped for the closer-spelled
+  one" (Oblivion `(Disque 2)`) nao prova a regra que o comentario cita: o `(Disque 2)` ja vence o proprio disco pela
+  pontuacao (2 contra 0 do `(Disc 2)`), entao tirar o ramo "gameName vence o proprio disco" de
+  `compat.go:300-305` (`prefersDump`, mutacao M3) deixa o teste inteiro verde. O ramo so decide empate: outra linha
+  do mesmo titulo com os MESMOS grupos (difere so em caixa, espaco ou ordem dos grupos, ex.: `X (USA) (Disc 1)` e
+  `X (Disc 1) (USA)`), que nao existe nos caches de hoje (sonda com M3 nas 7 plataformas: 0 mudancas). Idem a
+  subtracao de `dumpSimilarity` (`compat.go:323`, M6): nao decide nenhum dos 4 lancamentos (o empate vai ao menor nome
+  e da a mesma resposta). Sugestao para quem mexer de novo: um caso de empate no teste (primario e um "gemeo" de grupos
+  iguais, nas duas ordens do catalogo). Nao reprova: o codigo faz o que a task pede; falta a trava de teste de um ramo
+  defensivo sem cenario atual.
+
+### O que rodou
+- `go test -count=1 ./models/ ./interfaces/http/` (em `src/server` da lane, HEAD bca3c40c) -> `ok godsend/models`,
+  `ok godsend/interfaces/http`; com `-v -run`: `TestFindCompanionDiscs`, `TestFindCompanionDiscsGroupsFrenchDisqueN`,
+  `TestFindCompanionDiscsKeepsOneDumpPerDisc`, `TestBrowseReleasesGroupsTheSameDiscsTheQueueEnqueues` PASS.
+- Mutacoes numa copia do pacote, fora da worktree (`C:\projects\.pg-xbox360\reports\TASK-0048-revisao\mut\run_mutations.py`,
+  saida `mutacoes.txt`), `go test -count=1 -run 'TestFindCompanionDiscs|TestBrowse' ./models/`: M1 sem dedup -> FAIL
+  (22 linhas); M2 sem pontuacao -> FAIL (9); M4 empate sem o menor nome -> FAIL (COD Ghosts D2, catalogo invertido);
+  M5 sem mascarar digitos -> FAIL (6); M7 dedup tambem das linhas sem numero -> FAIL (COD AW); M3 sem "gameName vence"
+  -> PASSA; M6 sem subtracao -> PASSA (achado menor acima). Copia restaurada.
+- Sonda base x fix nos catalogos reais (`...\TASK-0048-revisao\probe\main.go`; pacote `models` copiado com
+  `git show afb97587:` e `git show HEAD:`; `go run . C:\projects\.pg-xbox360\lanes\wt-3\cache` -> `out-cache-raiz.txt`),
+  catalogo na ordem do `companionCatalog` (hf_, IA, Minerva decodificada, sem demos). Sintoma na base:
+  `Mass Effect 3 (Italy) ... (Disco 1)` -> 4 nomes distintos para 2 discos (4 jobs), Star Ocean Japan -> 6 nomes para 3
+  discos, Oblivion France -> 3 para 2, COD Ghosts Japan -> 4 para 2. Com o fix: 2, 3, 2, 2, e a escolha bate com a
+  tabela da task em todos os primarios dos 4 lancamentos (`(Disque 2)` -> `(Disc 1)` + `(Disque 2)`; D1 Jimakuban ->
+  D2 sem Fukikaeban; D2 sem Fukikaeban -> D1 Fukikaeban; Star Ocean `(Disc 0N)` x `(Disc N)` cada um na sua familia).
+  Sonda com M3 (`go run ./m3main ...` -> `out-m3.txt`): 0 mudancas.
+- `python pipeline.py ... build --bug TASK-0048` -> rc 0 (`build-server` x64/ia32 + `tsc` + `renderer:typecheck`;
+  log `...\TASK-0048-revisao\build.log`).
+- `go test -count=1 ./...` (em `src/server`, sozinho, depois do build) -> rc 0, 12 pacotes `ok`, nenhum `FAIL`
+  (log `...\TASK-0048-revisao\gotest-all.log`).
+
+### Regressao conferida
+- Fila (`handlers.go::enqueueCompanions`) e completude (`recordReleaseCompleteness`) — a sonda roda cada nome de grupo
+  >= 2 como primario em xbox360 (9442 nomes), xbox (5105), digital (28732), dlc (15534), xbla (1481), xblig (5448) e
+  games (3601): so os 4 lancamentos mudam de escolha; 336 (xbox360) + 64 (xbox) primarios so deixam de repetir o MESMO
+  nome listado por dois provedores (a fila ja os pulava pelo `JobQueue`); em todos: nenhum numero de disco perdido,
+  linhas sem numero intactas, primario sempre no resultado, `MissingDiscNumbers` e `DeclaredDiscCount` iguais aos da
+  base, resultado igual com o catalogo embaralhado 4 vezes. 0 violacoes.
+- `/browse/releases` (`handlers.go::handleBrowseReleases`, `FindCompanionDiscs(names[0], names)`) — mesma sonda: so
+  os 4 lancamentos mudam `discs`; a invariante tela == fila (`FindCompanionDiscs(shown[0], catalogo) == shown`, a do
+  `release_completeness_test.go`) vale em todos os lancamentos na ordem real dos caches (0 violacoes na base e no fix).
+  Ordem desfavoravel (primeiro nome do grupo e um disco 2) e da TASK-0049.
+- Tela (`BrowsePage.tsx::groupedGames`, linhas 1656-1704): nome sem membership vira lancamento proprio de 1 disco. Ate
+  a TASK-0049/0050 (`depende_de`), o `(Disque 2)` do Oblivion France e o D1 `(Jimakuban)` do COD Ghosts Japan, que o
+  catalogo unificado mostra, aparecem como versao avulsa; cada um enfileira o par certo (2 jobs, sem disco dobrado).
+  E o objetivo das duas tasks seguintes, nao desta.
+- Controles do teste novo (GTA V World, COD AW sem numero, ME3 Italy `(Rev 1)`, Halo 3) e os testes antigos de
+  multidisco verdes.
+- Concorrencia e bordas: funcao pura; `nameGroupPattern` e `regexp` compilado no pacote (seguro entre as goroutines do
+  `enqueueCompanions`); `g[1:len(g)-1]` sempre tem os 2 delimitadores de 1 byte; titulo vazio sai antes (`[gameName]`).
+- Base andou (`origin/main` = ec4ebcb0, TASK-0047): `CHANGELOG.md`, `local_resilient_test.go` e docs; nao toca
+  `compat.go`/`compat_test.go`. `gofmt -d` sobre o conteudo commitado: `compat.go` limpo; o unico hunk do
+  `compat_test.go` ja existe na base. Os 24 nomes do catalogo do teste existem nos caches, menos `Halo 3 (USA)`
+  (controle sintetico, o teste antigo ja usa).
