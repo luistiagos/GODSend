@@ -18,7 +18,7 @@ import {
 import { powerShellExe, system32Exe } from "../infrastructure/windowsSystemExecutables";
 import { appendAppEvent } from "../infrastructure/serverLog";
 import { exploitProfileFiles, type ExploitProfileFile } from "./fixedBadAvatarPreparationService";
-import { detectPreparedDeviceState } from "./preparedDeviceState";
+import { detectPreparedDeviceState, hasOutdatedReadyToPlayConfiguration } from "./preparedDeviceState";
 import { detectXboxOneSeriesDeviceState } from "./xboxOneSeriesDeviceState";
 import { quickCheckXeniaDriveAcl } from "../infrastructure/ntfsAclVerifier";
 import type { PreparedDeviceState, XboxOneSeriesDeviceState } from "./preparedUsbDetection";
@@ -51,6 +51,8 @@ export interface UsbDriveInfo {
     reasons: string[];
   };
   preparedState?: PreparedDeviceState;
+  /** Preparado com configuração ready-to-play de versão anterior (marcador antigo, sem o atual). */
+  readyToPlayOutdated?: boolean;
   xboxOneSeriesState?: XboxOneSeriesDeviceState;
 }
 
@@ -524,6 +526,11 @@ export async function listFat32UsbDrives(fresh = false): Promise<UsbDriveInfo[]>
       requirePayloadDir: true,
       fileSystem: drive.fileSystem,
     });
+    // [[badavatar-pendrive-antigo-nunca-recebe-launch-ini-com-contpatch-e-licpatch_2026-12-14T13-00]]
+    drive.readyToPlayOutdated =
+      (drive.preparedState === "preparado-bloqueado-lt" || drive.preparedState === "preparado-rgh")
+        ? await hasOutdatedReadyToPlayConfiguration(drive.rootPath)
+        : false;
     const aclCacheKey = `${normalizeRoot(drive.rootPath).toUpperCase()}|${mountedVolumes}`;
     const checkAclCached = async (root: string): Promise<boolean> => {
       if (!fresh && xeniaAclCache.has(aclCacheKey)) {

@@ -4,7 +4,12 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const { detectPreparedDeviceState, hasLegacyXbox360Container } = require("../../services/preparedDeviceState.js");
+const {
+  detectPreparedDeviceState,
+  hasLegacyXbox360Container,
+  hasOutdatedReadyToPlayConfiguration,
+} = require("../../services/preparedDeviceState.js");
+const { READY_TO_PLAY_MARKER_PATH } = require("../../infrastructure/readyToPlayConfiguration.js");
 const { isExploitProfilePath } = require("../../infrastructure/exploitProfile.js");
 
 // Um perfil do exploit sintetico, com a mesma forma do que o manifesto ativo descreve:
@@ -249,4 +254,42 @@ test("default.xex ou $SystemUpdate na raiz impedem declarar dispositivo pronto e
     await detectPreparedDeviceState(root, EXPLOIT_PROFILE, { requirePayloadDir: true }),
     "preparado-bloqueado-lt",
   );
+});
+
+// [[badavatar-pendrive-antigo-nunca-recebe-launch-ini-com-contpatch-e-licpatch_2026-12-14T13-00]]
+// Marcador antigo sem o atual = configuracao (launch.ini/hook) de versao anterior.
+test("so o marcador v5 marca a configuracao como desatualizada", async (t) => {
+  const root = temp(t);
+  write(root, ".xbox-downloader/ready-to-play-v5.marker");
+  assert.equal(await hasOutdatedReadyToPlayConfiguration(root), true);
+});
+
+test("marcador v5 junto do atual nao e desatualizado", async (t) => {
+  const root = temp(t);
+  write(root, ".xbox-downloader/ready-to-play-v5.marker");
+  write(root, READY_TO_PLAY_MARKER_PATH);
+  assert.equal(await hasOutdatedReadyToPlayConfiguration(root), false);
+});
+
+test("so o marcador atual nao e desatualizado", async (t) => {
+  const root = temp(t);
+  write(root, READY_TO_PLAY_MARKER_PATH);
+  assert.equal(await hasOutdatedReadyToPlayConfiguration(root), false);
+});
+
+test("sem a pasta .xbox-downloader nao e desatualizado", async (t) => {
+  assert.equal(await hasOutdatedReadyToPlayConfiguration(temp(t)), false);
+});
+
+test("marcador atual em maiusculas (FAT32) nao e desatualizado", async (t) => {
+  const root = temp(t);
+  write(root, ".xbox-downloader/ready-to-play-v5.marker");
+  write(root, path.posix.join(".xbox-downloader", path.posix.basename(READY_TO_PLAY_MARKER_PATH).toUpperCase()));
+  assert.equal(await hasOutdatedReadyToPlayConfiguration(root), false);
+});
+
+test("arquivo .restart antigo sozinho nao e marcador", async (t) => {
+  const root = temp(t);
+  write(root, ".xbox-downloader/ready-to-play-v5.restart");
+  assert.equal(await hasOutdatedReadyToPlayConfiguration(root), false);
 });

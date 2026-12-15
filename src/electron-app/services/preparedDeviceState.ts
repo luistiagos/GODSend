@@ -1,6 +1,7 @@
 import { promises as fs } from "fs";
 import path from "path";
 import { hasConflictingRootBootEntries } from "../infrastructure/rootBootConflicts";
+import { READY_TO_PLAY_MARKER_PATH } from "../infrastructure/readyToPlayConfiguration";
 import { hasXeniaDevModeMarker } from "../infrastructure/xeniaPreparationReceipt";
 import type { ExploitProfileFile } from "./fixedBadAvatarPreparationService";
 import type { PreparedDeviceState } from "./preparedUsbDetection";
@@ -122,6 +123,25 @@ async function preparedByThisApp(root: string): Promise<boolean> {
   try {
     const entries = await fs.readdir(devicePath(root, MARKER_DIRECTORY), { withFileTypes: true });
     return entries.some((entry) => entry.isFile() && MARKER_PATTERN.test(entry.name));
+  } catch {
+    return false;
+  }
+}
+
+const CURRENT_MARKER_NAME = path.posix.basename(READY_TO_PLAY_MARKER_PATH).toLowerCase();
+
+/**
+ * `true` quando o dispositivo tem um marcador `ready-to-play-v<N>` de versão anterior e não tem o
+ * atual: o `launch.ini`/hook do Aurora gravado ali é de antes da configuração vigente (ex.: sem
+ * `contpatch`/`licpatch`). Não muda o estado de `detectPreparedDeviceState`, em que qualquer versão
+ * do marcador conta. Nunca lança: a varredura de dispositivos roda a cada poucos segundos.
+ * [[badavatar-pendrive-antigo-nunca-recebe-launch-ini-com-contpatch-e-licpatch_2026-12-14T13-00]]
+ */
+export async function hasOutdatedReadyToPlayConfiguration(driveRoot: string): Promise<boolean> {
+  try {
+    const entries = await fs.readdir(devicePath(deviceRoot(driveRoot), MARKER_DIRECTORY), { withFileTypes: true });
+    const markers = entries.filter((entry) => entry.isFile() && MARKER_PATTERN.test(entry.name));
+    return markers.length > 0 && !markers.some((entry) => entry.name.toLowerCase() === CURRENT_MARKER_NAME);
   } catch {
     return false;
   }
