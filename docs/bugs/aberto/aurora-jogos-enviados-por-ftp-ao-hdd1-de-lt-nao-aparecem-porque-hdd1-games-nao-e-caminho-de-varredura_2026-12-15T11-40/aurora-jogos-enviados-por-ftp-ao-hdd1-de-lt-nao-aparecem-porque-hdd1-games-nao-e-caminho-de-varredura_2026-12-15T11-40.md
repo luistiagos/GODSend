@@ -1,6 +1,6 @@
 ---
 fecha_por: dono
-tasks: [TASK-0046]
+tasks: [TASK-0046, TASK-0051]
 ---
 # Bug: no Xbox 360 LT com BadAvatar, o jogo enviado por FTP vai para `Hdd1\Games`, mas a Aurora do pendrive só varre os caminhos do USB, e o jogo "Pronto" não aparece
 
