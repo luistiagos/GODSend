@@ -54,3 +54,30 @@ Disco 1 duplicado), nem `sur` no "of N" (nenhuma linha do catalogo usa).
 - Offline: os testes acima.
 - E2E (Aceitacao, roteiro no doc da demanda): Catalogo -> buscar "Mass Effect 2 (Canada)" -> o lancamento aparece
   agrupado com Disco 1 e Disco 2; instalar o Disco 1 com destino local -> a Fila recebe tambem o `(Disque 2)`.
+
+## Correcao (pipeline 20261215-0214, rodada 1)
+
+- `src/server/models/compat.go::discTagPattern` e `::discTrailingPattern`: `disque` na alternancia
+  (`disco|disque|disc|disk|dvd|cd`), comentario cita `(Disque 1)` e `[[multidisco-release-com-disque-n-frances-nao-agrupa-os-discos_2026-12-14T13-10]]`.
+  `discSubtitlePattern` intocado: `(Disque de Jeu)` nao tem numero, nao casa os dois regex e continua subtitulo.
+- `src/server/models/compat_test.go`: 4 casos novos em `TestExtractDiscInfoAndReleaseTitle` (ME2 Canada Disque 1, Dragon Age
+  Inquisition FR Disque 2, Ghosts FR `(Disc 1) (Disque de Jeu)`, AW FR `(Disque de Jeu)`), `"Game Disque 3": 3` em
+  `TestDiscNumberFromName`, teste novo `TestFindCompanionDiscsGroupsFrenchDisqueN` (par ME2 Canada na ordem 1,2 e
+  `MissingDiscNumbers` do Fallout NV UE FR Disque 2 = `[1]`).
+- `CHANGELOG.md`: entrada em `[Unreleased]` / `### Fixed`. Sem subir versao (manual).
+- Commit do fix: `83d6b546`.
+
+## Validacao
+
+- Antes do regex (testes ja escritos), `go test -count=1 ./models/` em `src/server`: **FAIL** —
+  `TestDiscNumberFromName` ("Game Disque 3": got 0), `TestExtractDiscInfoAndReleaseTitle` (ME2 Canada Disque 1 e Dragon Age FR
+  Disque 2: ReleaseTitle com o marcador, DiscNumber 0, IsMultiDisc false), `TestFindCompanionDiscsGroupsFrenchDisqueN`
+  (companions so `[... (Disque 2)]`; MissingDiscNumbers `[]`). Os dois casos `(Disque de Jeu)` ja passavam (sem regressao a provar).
+- Depois do regex: `go test -count=1 ./models/ ./interfaces/http/ ./services/cache/` -> `ok` nos tres (inclui
+  `TestBrowseReleasesGroupsTheSameDiscsTheQueueEnqueues` e `release_completeness_test.go`).
+- `go test -count=1 ./...` em `src/server` -> rc 0, 12 pacotes `ok`, nenhum `FAIL`.
+- `build --bug TASK-0037` do helper: BUILD_RC
+
+## Estado
+
+- Feito: fix + testes + CHANGELOG (`83d6b546`), validacao acima. Falta: so `entregar --bug TASK-0037`.
