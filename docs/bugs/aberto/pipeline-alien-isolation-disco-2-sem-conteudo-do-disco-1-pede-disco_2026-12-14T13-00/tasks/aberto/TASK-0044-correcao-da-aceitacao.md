@@ -64,3 +64,75 @@ Criada pelo motor do pipeline (execução 20261215-0214) porque a Aceitação (T
 ## Modo lote
 
 Esta task vai ao dev nesta mesma execução e a demanda volta ao próximo lote de Aceitação. Investigue antes de corrigir: a causa pode estar no commit de OUTRA demanda da execução (`git log --oneline f295f84692..HEAD`). Se estiver, não corrija aqui: abra um `achado` com a evidência e feche com `blocked --note` dizendo qual commit e de qual demanda.
+
+## Estado
+
+**2026-12-15, dev (execucao 20261215-0214), antes de qualquer edicao.** A causa da reprovacao e do roteiro, nao do
+codigo: o fix da TASK-0038 continua certo e a causa nao e de outra demanda (`git diff --stat f295f84692..HEAD` sobre
+`compat.go`, `companion_content.go`, `fallback.go`, `src/server/cache/`, `services/cache/`, `SettingsPage.tsx` e
+`browseHandlers.ts`: so `compat.go`, que e a propria TASK-0038). Esta task nao muda codigo:
+reescreve o `## Roteiro E2E` da demanda com um caminho de usuario que reproduz na base.
+
+Simbolos abertos:
+- `services/pipeline/fallback.go::ProcessGameWithFallback` (L127): tenta os provedores na ordem de `providers`. Erro
+  comum (nao FAT32, nao `ErrLocalDelivery`/`ErrLocalStaging`, nao cancelamento) faz `recordError` e **segue para o
+  proximo provedor** (L280-282); so termina em `Error` quando todos falham (L316-317). O `release incompleta` de
+  `requireInstallContent` e erro comum (`companion_content.go` L431, `fmt.Errorf` sem sentinela).
+- `interfaces/http/handlers.go::handleTrigger` (L667-683): `source` vazio/`unified` = fallback com
+  `providers = strings.Split(priority, ",")`; o padrao e `huggingface, ia, minerva`. O renderer so manda `unified` ou
+  `local` (`BrowsePage.tsx::SOURCES`, L38): nao ha seletor de fonte unica na UI.
+- `ipc/browseHandlers.ts` (L186, `browse:queue-game`): manda `priority = getConfiguredProviderPriority()` a cada
+  enfileiramento. `services/settingsService.ts::getConfiguredProviderPriority` (L78) le `providerPriority` do
+  `config.json` (padrao `huggingface, ia, minerva`).
+- `renderer/components/SettingsPage.tsx`: secao **"Prioridade das Fontes de Download (Catalogo Online)"** (L1248), com
+  ▲/▼ por linha (`handleMoveProvider`, L533, grava na hora via `config:set-provider-priority`). Fica dentro de
+  `{!simpleMode && (` (L864-1518): so aparece com **"Modo Simplificado (Recomendado para usuarios leigos)"** desmarcado
+  (L770-780, grava `simpleMode` no mesmo `config.json`). Rotulos: `Hugging Face (XEX Descompactado)`,
+  `Internet Archive (GOD / ISO)`, `Minerva Archive (Torrents rapidos)`.
+- `services/cache/huggingface.go::FindHuggingFaceEntry` (L250) e `services/cache/ia.go::IAService.FindEntry` (L539):
+  chave exata, senao o maior `matching.go::titleMatchScore` (>= 0).
+- `services/pipeline/pipeline.go::ProcessGameWithErr` (L165, provedor `ia`): `IA.FindEntry` -> download -> ISO ->
+  `resolveISOInstallType` -> `requireInstallContentForISO` (L317) antes do laco GOD.
+- `services/pipeline/local_install.go::InstallGameLocal` (L148): GOD local vai para
+  `<destino>/Games/<nome> - <TitleID>/00007000/...` (ou a pasta de jogos que ja existir); o conteudo do Disco 1, para
+  `<destino>/Content/0000000000000000/<TitleID>/00000002/` (`InstallContentLocal`, L171).
+
+Provas:
+- Sonda de casamento (teste descartavel `services/cache/zz_scratch_alien_test.go`, apagado depois; copia e saida em
+  `C:\projects\.pg-xbox360\reports\TASK-0044-validacao\`), `titleMatchScore(catalogo, pedido)`:
+
+  | pedido | HF `alien isolation` (ZTM) | HF zip PT-BR | IA/Minerva exato |
+  |---|---|---|---|
+  | `(USA) (Disc 2)` | **989** | -1 | chave exata em `xbox360.json` |
+  | `(USA, Europe) (Disc 1) (Installation Disc)` | -1 | -1 | chave exata em `xbox360.json` |
+  | `(USA, Europe) (Disc 2)` | **988** | -1 | IA: so fuzzy, `(USA) (Disc 2)` = 1043; Minerva: exato |
+  | `ALIEN ISOLATION + DUBLAGEM PT BR + DLC ( XBOX 360 RGH )` | -1 | exato | -1 nas chaves do Alien |
+
+  Com a ordem padrao (HF primeiro), todo Disco 2 do Alien cai na ZTM completa: foi o que a Aceitacao viu. O Disco 1
+  nunca casa no HF e vai ao IA (Redump).
+- `git log -S"Alien.Isolation.USA.X360-ZTM" -- src/server/cache/hf_xbox360.json` -> `cc0606e5` (2026-10-22, versao
+  2.12.116). O relato do cliente e de 15/10: na versao dele o HF nao tinha a ZTM, o `(USA) (Disc 2)` nao casava no HF
+  (o zip PT-BR da -1) e ia ao IA, que entregava o ISO Redump sem o Disco 1 e "Pronto". Hoje esse caminho so se repete
+  com o IA antes do HF na prioridade (ou com o HF fora do ar).
+
+Hipoteses descartadas:
+- Seletor de fonte unica na UI (`source=ia`): nao existe (`SOURCES` = `unified`, `local`); a rota aceita, mas chamar a
+  rota direto nao substitui a UI (manual, T2).
+- `(USA, Europe) (Disc 2)` sozinho como caminho do T2: com HF primeiro casa a ZTM (988), igual ao `(USA)`.
+- Apertar o casamento do HF para o Disco 2 nao cair na ZTM: errado. A ZTM e completa e e o melhor resultado para o
+  cliente (memoria do dono: regiao aproximada e aceitavel nos downloaders).
+- Esperar `Error` na lane pela UI: com o fallback, o `release incompleta` do IA passa ao proximo provedor, e o HF entrega
+  a ZTM completa. O sinal da correcao na lane e o `FALLBACK ERROR: ia ... release incompleta ... (faltam ...)` seguido de
+  `FALLBACK SUCCESS: huggingface` com `conteudo de instalacao do Disco 1 gravado neste job`; o destino tem os 4
+  pacotes e nenhum GOD do ISO incompleto. O `Error` com "Baixe tambem o Disco 1" so aparece com todas as fontes
+  esgotadas, e isso ja tem prova de unidade (`TestPlayableAlienISORequiresInstallContent`, TASK-0038).
+
+O que fazer:
+1. Demanda, `## Roteiro E2E`: T2 com o passo de Configuracoes (desmarcar o Modo Simplificado, ▲ no Internet Archive ->
+   `ia, huggingface, minerva`), sinal da base (`FALLBACK SUCCESS: ia`, "Pronto" com o aviso generico, GOD em
+   `Games/<...> - 5345085E/00007000`, sem `Content/0000000000000000/5345085E/00000002`) e sinal da lane (acima). T3 num destino novo, com a
+   mesma ordem; o zip PT-BR volta a ordem padrao. Nota datada no `## Planejamento`.
+2. Validacao: sonda de casamento, `go test` do Alien com e sem a entrada (o caminho ISO do IA), `go test ./...`, build do
+   helper.
+
+Proximo passo: editar o `## Roteiro E2E` da demanda.
