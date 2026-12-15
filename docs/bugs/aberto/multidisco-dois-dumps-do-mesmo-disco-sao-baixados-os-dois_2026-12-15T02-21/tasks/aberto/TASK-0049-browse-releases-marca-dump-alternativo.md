@@ -61,7 +61,11 @@ France com 2 discos e `alternates` no disco 2. O E2E pela UI e da Aceitacao.
 
 ## Estado
 
-2026-12-15 (dev, pipeline 20261215-1901) — analise feita, codigo ainda nao.
+2026-12-15 (dev, pipeline 20261215-1901) — implementado e validado (commit do fix `c053e2ba`). Falta so o
+`entregar --bug TASK-0049` (abre a revisao xhigh). Retomada por reprovacao: ler `## Revisao (rodada N)`, corrigir em
+`src/server/interfaces/http/handlers.go::handleBrowseReleases` e repetir a `## Validacao`.
+
+Analise (antes do codigo):
 
 Simbolos abertos:
 - `src/server/models/compat.go::FindCompanionDiscs` (ja com a TASK-0048 na base, `1b3e8979`) — pura; o
@@ -90,5 +94,59 @@ Descobertas:
 Hipoteses descartadas:
 - Recalcular uma vez so (o plano): falha no caso sintetico acima; o laco custa o mesmo.
 
-Proximo passo: `handlers.go::handleBrowseReleases` (laco do primario + `Alternates`) e o teste novo
+Proximo passo da analise (feito em `c053e2ba`): `handlers.go::handleBrowseReleases` (laco do primario + `Alternates`) e o teste novo
 `TestBrowseReleasesKeepsOneDumpPerDiscAndListsTheOthers` em `release_completeness_test.go`.
+
+## Correcao (pipeline 20261215-1901, rodada 1)
+
+- `src/server/interfaces/http/handlers.go::handleBrowseReleases` — depois de `FindCompanionDiscs(names[0], names)`,
+  reescolhe relativo a `members[0]` ATE o primeiro membro ser o proprio primario de que o conjunto saiu (laco com
+  limite `len(names)`; converge em <= 2 passes). Esse primario (`primary := members[0]`) passa a valer tambem em
+  `MissingDiscNumbers` e `ExtractReleaseTitle`. `discEntry` ganha `Alternates []string` (`json:"alternates,omitempty"`):
+  os nomes do grupo fora de `members` com o mesmo `DiscNumber > 0`, na ordem do catalogo. Comentario da funcao cita
+  `[[multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21]]`.
+- Desvio do plano (nota): o plano pedia UM recalculo; um caso com linha sem numero (conta como disco 1 e pode ordenar
+  antes do disco 1 escolhido) precisa de dois (ver Analise). O laco cobre os dois sem custo extra.
+- `src/server/interfaces/http/release_completeness_test.go::TestBrowseReleasesKeepsOneDumpPerDiscAndListsTheOthers`
+  (novo): Oblivion France em ordem desfavoravel (`(Disque 2)` primeiro), Mass Effect 3 Italy com os 4 nomes (`(Disc 2)`
+  primeiro), o caso sintetico `Foo (X)` e o controle GTA V. Prova (a) `FindCompanionDiscs(shown[0], catalog) == shown`,
+  (b) um disco por numero, (c) `alternates` do disco 2 do Oblivion = `[... (Disque 2)]` e os `(Disco N)` do ME3,
+  (d) o JSON do GTA V nao traz a chave `alternates`.
+- `docs/api-reference.md` (linha do `GET /browse/releases`), `AGENTS.md` (itens `compat.go` e `/browse/releases`),
+  `CHANGELOG.md` `[Unreleased]`/`### Fixed`.
+
+## Validacao
+
+Em `src/server`, commit `c053e2ba`:
+
+- `go test -count=1 ./interfaces/http/ ./models/` -> `ok godsend/interfaces/http 6.232s`, `ok godsend/models 1.351s`.
+- Mutacoes (`go test -count=1 -run TestBrowseReleases ./interfaces/http/`, arquivo restaurado depois):
+  - sem recalculo (`false &&` no laco) -> FAIL: Oblivion `tela=[(Disc 1) (Disque 2)] fila=[(Disc 1) (Disc 2)]` e
+    `Foo (X)`;
+  - recalculo unico (`i < 1`) -> FAIL so no `Foo (X)`: `tela=[Disc 1, Disc Install, (Disc 2) (Disc Install)]`
+    `fila=[Disc 1, Disc Install, Disc 2]`;
+  - sem alternates -> FAIL: `Oblivion disco 2: alternates esperado [... (Disque 2)], obtido []` e o ME3.
+  - restaurado -> `ok godsend/interfaces/http 4.535s`.
+- `go test -count=1 ./...` 1a rodada (em paralelo com o build do helper) -> `rc=1`, so
+  `TestHandleQueueRetry`: `TempDir RemoveAll cleanup: ... pending_queue: The directory is not empty` — a mesma
+  intermitencia ja registrada na TASK-0023 (escrita assincrona depois do fim do teste; teste e codigo nao tocados
+  aqui). `go test -count=10 -run 'TestHandleQueueRetry$' ./interfaces/http/` -> ok; pacote 3x -> ok 3/3.
+  2a rodada de `./...` -> `rc=0`, 12 pacotes `ok`, nenhum FAIL.
+- `python pipeline.py build --bug TASK-0049 ...` -> `rc=0` (build:server + tsc + renderer:typecheck).
+- Complemento offline (teste descartavel, nao commitado): os 3 caches reais (`cache/hf_xbox360.json`,
+  `xbox360.json`, `minerva_xbox360.json`; 9447 nomes no `companionCatalog`) no `handleBrowseReleases` -> 291
+  lancamentos; `FindCompanionDiscs(m, catalog)` (sem nomes identicos repetidos) == discos mostrados para TODO disco
+  `m` de todo lancamento: 0 divergencias. `alternates` so nos 4 previstos: COD Ghosts (Japan) (mostra Fukikaeban,
+  alternates Jimakuban D1 e `(Install Disc)` D2), Oblivion France (`(Disque 2)`), Mass Effect 3 Italy (mostra
+  `(Disco N)`, alternates `(Disc N)`), Star Ocean Japan (mostra `(Disc N)`, alternates `(Disc 0N)`).
+
+## Observacoes
+
+- Cada disco que a tela lista recebe o proprio `/trigger`, e cada um chama `enqueueCompanions` relativo a si
+  (`handleTrigger`; so pula se o nome ja esta no `JobQueue`). A consistencia tela x fila depende entao de o conjunto
+  mostrado ser ponto fixo para TODO membro, nao so o primeiro. Hoje vale nos 291 lancamentos reais (acima); um
+  conjunto instavel exige ordem/nomes que o catalogo nao tem (ex.: o Jimakuban D1 do COD Ghosts como primeiro nome
+  do grupo). Sem cenario concreto: so anotado.
+- `FindCompanionDiscs` devolve o mesmo nome sem numero duas vezes quando ele vem de dois provedores (IA e Minerva);
+  inofensivo (a fila deduplica pelo nome e a rota deduplica antes de agrupar).
+
