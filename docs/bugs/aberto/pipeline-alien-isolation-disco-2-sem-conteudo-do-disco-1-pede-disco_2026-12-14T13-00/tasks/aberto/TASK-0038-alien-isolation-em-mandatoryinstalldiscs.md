@@ -138,3 +138,87 @@ Proximo passo: (1) entrada em `compat.go::mandatoryInstallDiscs` + comentario; (
    (`build:server` x64/ia32 verificados, `tsc`, `renderer:typecheck`).
 
 Proximo passo: `entregar --bug TASK-0038` (abre a revisao xhigh).
+
+## Revisao (rodada 1)
+
+**Resultado:** aprovada — com a entrada `0x5345085E`, o Disco 2 do Alien sem o Disco 1 falha com "Baixe também o
+Disco 1". Os cabecalhos REAIS dos 4 PIRS do zip PT-BR passam pela checagem e pela renomeacao do codigo da lane; na base,
+o mesmo Disco 2 real sai com `err=nil`.
+
+### Achados
+
+- Nenhum achado bloqueante. Nenhum achado menor no diff (achados fora do diff em `## Observacoes`).
+
+### O que rodou
+
+Sondas e saidas em `C:\projects\.pg-xbox360\reports\TASK-0038-revisao\`.
+
+- `cd src/server && go test -count=1 ./models/ ./services/pipeline/` (lane) -> `ok` nos dois, rc 0
+  (`go-test-models-pipeline.txt`).
+- `cd src/server && go test -count=1 ./...` (lane) -> rc 0: 12 pacotes `ok`, 4 sem teste, nenhum `FAIL`
+  (`go-test-all.txt`).
+- `go test -count=1 ./models/ ./services/pipeline/ -run "Alien|MandatoryInstall|GTAV" -v` (lane) -> 14 PASS, 0 FAIL
+  (8 do Alien no pipeline, os 2 `TestMandatoryInstallDiscNames*`, 4 de GTA V/GTA IV).
+- `python pipeline.py --projeto C:\projects\Downloader-XBOX360-XEX-HDD-Games build --bug TASK-0038` -> rc 0
+  (`build:server` x64/ia32 verificados, `tsc`, `renderer:typecheck`; `build-helper.txt`).
+- **Mutacao independente:** `base-server\` e uma copia do `src/server` da lane com `models/compat.go` de
+  `git show origin/main:src/server/models/compat.go`. Nela, `go test -count=1 ./models/ ./services/pipeline/ -run Alien -v`
+  -> 7 FAIL / 1 PASS (`mutacao-base.txt`). Cada falha tem o motivo certo: `err` nil no Disco 2, `"aviso anterior"`
+  mantido no PT-BR, `Disk Package 3` nao renomeado, aviso sem a tarefa do Disco 1. O PASS e
+  `TestAlienInstallDiscIsNotHeldToItsOwnContent`, uma guarda contra exigir demais, como o dev declarou.
+- **Sonda com cabecalhos reais:** `python -I scripts\hfzip_heads.py <url HF do zip PT-BR> hfzip` le por Range o EOCD64
+  e o diretorio central, depois o inicio inflado de cada membro: 4 PIRS, 8 LIVE e `DEFAULT.XEX` (stored).
+  `scripts\zz_revisao_probe_test.go` foi copiado para `lane-server\` (copia da lane) e para `base-server\`:
+  - **lane** (`sonda-lane.txt`): PASS.
+    - Os 4 PIRS reais: magia `PIRS`, TitleID `5345085E`, tipo `00000002`, cabecalho `0xAD0E`, SVOD 0, e declarado +
+      `0xB000` = tamanho real.
+    - `InstallPackageProblem` da `""` com o tamanho real e `truncado` com 1 byte a menos.
+    - Os titulos STFS reais (`0x411`) sao identicos a `Titles`. `InstallSetProblem` do conjunto real da `""`.
+    - `NameInstallSet` recebe os 4 sob nomes de hash, ao lado dos 8 DLC reais (todos `5345085E/00000002`: Season Pass,
+      Trauma...). Renomeia exatamente os 4, cada um para o nome certo (bytes conferidos).
+    - `DEFAULT.XEX` real = `5345085E` disco 2/2. `FindXEXFolder` = raiz. `FindCompanionContentPayloads` = 1 payload
+      `5345085E/00000002`, aceito por `mandatorySpec`.
+    - Disco 2 real sozinho, destino vazio -> `release incompleta ... (faltam 5345085E00000101, ...102, ...103, ...104)`.
+      Na tela: "Esta versão do jogo só funciona com o conteúdo de instalação do Disco 1 ... Baixe também o Disco 1 deste
+      jogo para o mesmo pendrive ou HD ...".
+  - **base** (`sonda-base.txt`): FAIL, com o sintoma: `RequiresMandatoryInstallDisc(5345085E) = false` e "Disco 2 real
+    entregue sem o conteudo do Disco 1 (err=nil, aviso="")".
+
+### Regressao conferida
+
+- **GTA V:** `install_content_test.go` (sem mudanca) e `TestMandatoryInstallDiscNamesEveryGTAVPackage` passam na lane.
+- **`helpers.go::isInstallDiscFolder`** (`FindXEXFolder`, `SiblingDiscFolders`), por leitura:
+  - disco 1 do `5345085E`: ja era `true` pelo `DiscCompat {0x5345085E,1}` = content;
+  - disco 2: continua `false`, porque `mandatory.DiscNumber` e 1 e nao ha linha de disco 2.
+  - `go test ./...` (helpers) passa.
+- **ISO do Disco 1 do Redump** (`(USA, Europe) (Installation Disc)`): nos tres caminhos, `content` retorna por
+  `processContentInstallFromISO` antes de `requireInstallContentForISO`/`convertAndFinalizeGODResilient`:
+  - `pipeline.go:301-317`;
+  - `minerva.go:146-164`;
+  - `digital.go:190-254`.
+
+  `digital.go::processContentInstallFromISO` grava a pasta de conteudo inteira (`InstallContentLocal`/`TransferContent`)
+  sem `mandatoryPayloadProblem`, entao a entrada nova nao recusa nem pula o Disco 1 ali. O
+  `installCompanionDiscContent` que roda antes do resolve recebe `gameFolder` `""`
+  (`TestAlienInstallDiscIsNotHeldToItsOwnContent`).
+- **Par Redump na fila, em qualquer ordem:** `TestAlienDisc2DefersToTheQueuedDisc1OfTheSameRelease` cobre a deferencia
+  com `AwaitInstallDisc`. `app.go::SettleInstallDiscWaits` nao le a tabela: o Disco 1 `Ready` mantem o `Ready` do
+  Disco 2.
+- **Release PT-BR (completa):** a sonda com cabecalhos reais e `TestAlienPTBRReleaseWritesTheInstallDiscInTheSameJob`.
+  O ZTM do archive.org tem os mesmos nomes e tamanhos (planning) e passa pela mesma checagem.
+- **Destino FTP:** `ftpInstallSetProblem` usa o mesmo `spec`, sem codigo novo; os testes FTP de GTA V passam no `./...`.
+- **Tipo XEX forcado no Disco 1:** e a "Excecao conhecida" do `AGENTS.md` (L59), ja documentada para o GTA V, e o Alien
+  a herda. Esse caminho ja nao instalava o conteudo, entao o resultado no console nao muda.
+- **Escopo:** 3 commits so com os arquivos reservados, o `CHANGELOG.md` (fora da reserva por regra do manual) e o doc da
+  task. Sem subir versao, `git diff --check` limpo e a lane sem mudanca pendente.
+
+## Observacoes
+
+- (revisao) O Planejamento da demanda (Provas, item 3) diz que, se o conjunto do Redump tiver outro numero de pacotes, o
+  job do Disco 1 registra `disco de instalação ... ignorado`. O codigo nao faz isso no caminho da ISO:
+  `digital.go::processContentInstallFromISO` grava a pasta de conteudo inteira sem `mandatoryPayloadProblem`, e o
+  Disco 1 termina `Ready` mesmo com outro conjunto. Na Aceitacao, o sinal de divergencia e outro: a listagem de nomes e
+  tamanhos do T3.1 e o `conferido no destino` do T3.2. A linha `ignorado` nao aparece.
+- (revisao) Se o cliente seguir o conselho e reenfileirar o `(USA) (Disc 2)` com o `(USA, Europe) (Disc 1)` ainda na
+  fila, recebe o mesmo erro. `pendingInstallDiscJob` casa so pelo `ReleaseTitle`, que muda de uma regiao para outra (o
+  planning deixou o casamento entre regioes fora). O reenvio passa depois que o Disco 1 termina (T3.2).
