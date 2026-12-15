@@ -126,7 +126,22 @@ export async function quarantineConflictingRootBootEntries(
   };
 
   await assertTarget();
-  const rootEntries = await fs.readdir(root, { withFileTypes: true });
+  let rootEntries;
+  try {
+    rootEntries = await fs.readdir(root, { withFileTypes: true });
+  } catch (error: any) {
+    // [[badavatar-preparo-com-formatar-para-em-22-scandir-da-raiz-enoent-depois-do-fat32_2026-12-13T13-50]]
+    // No Windows, listar a raiz VAZIA de um volume (FAT32 recem-formatado) da ENOENT: a raiz nao tem `.`/`..`,
+    // o NtQueryDirectoryFile devolve STATUS_NO_SUCH_FILE e o libuv o converte em ENOENT. Se a raiz continua
+    // sendo um diretorio real, e raiz vazia (sem conflitos); se nao, a unidade sumiu e o erro original segue.
+    if (error?.code !== "ENOENT") throw error;
+    try {
+      await assertRegularDirectory(root);
+    } catch {
+      throw error;
+    }
+    return [];
+  }
   const conflictingNames = rootEntries
     .filter((entry) => isConflictingRootBootEntryName(entry.name))
     .map((entry) => entry.name)

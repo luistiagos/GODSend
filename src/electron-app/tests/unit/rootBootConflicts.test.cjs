@@ -208,6 +208,49 @@ test("recusa junctions na entrada conflitante e na pasta .xbox-downloader", asyn
   assert.equal(fs.existsSync(path.join(other, "default.xex")), true);
 });
 
+const fsError = (code) => Object.assign(new Error(`${code}: scandir`), { code });
+
+function failRootReaddir(t, root, code) {
+  const originalReaddir = fs.promises.readdir;
+  const state = { readdirFailed: false };
+  t.mock.method(fs.promises, "readdir", async (dir, ...rest) => {
+    if (path.resolve(String(dir)) === path.resolve(root)) {
+      state.readdirFailed = true;
+      throw fsError(code);
+    }
+    return originalReaddir.call(fs.promises, dir, ...rest);
+  });
+  return state;
+}
+
+test("raiz FAT32 vazia (readdir da raiz da ENOENT no Windows) e raiz sem conflitos", async (t) => {
+  const root = fixture(t);
+  failRootReaddir(t, root, "ENOENT");
+
+  assert.deepEqual(await quarantineConflictingRootBootEntries(root, revalidate), []);
+  assert.equal(fs.existsSync(path.join(root, ".xbox-downloader")), false);
+});
+
+test("readdir da raiz com ENOENT e raiz que sumiu (lstat falha) continua rejeitando", async (t) => {
+  const root = fixture(t);
+  const state = failRootReaddir(t, root, "ENOENT");
+  const originalLstat = fs.promises.lstat;
+  t.mock.method(fs.promises, "lstat", async (p, ...rest) => {
+    if (state.readdirFailed && path.resolve(String(p)) === path.resolve(root)) throw fsError("ENOENT");
+    return originalLstat.call(fs.promises, p, ...rest);
+  });
+
+  await assert.rejects(quarantineConflictingRootBootEntries(root, revalidate), { code: "ENOENT" });
+  assert.equal(state.readdirFailed, true);
+});
+
+test("readdir da raiz com outro erro (EIO) continua rejeitando", async (t) => {
+  const root = fixture(t);
+  failRootReaddir(t, root, "EIO");
+
+  await assert.rejects(quarantineConflictingRootBootEntries(root, revalidate), { code: "EIO" });
+});
+
 test("falha de rename (ex.: EBUSY) bloqueia o preparo com mensagem explicita em vez de ignorar conflito", async (t) => {
   const root = fixture(t);
   writeFile(root, "default.xex", "locked-file");
