@@ -92,8 +92,9 @@ Decisoes:
   pontos = |inter| - |so no candidato|; empate -> menor nome). Conferida a mao nos 9 casos da tabela.
 - `len <= 1` continua avaliado depois do dedup (devolve `[gameName]`).
 
-Falta: implementar em `compat.go`, teste `TestFindCompanionDiscsKeepsOneDumpPerDisc` em `compat_test.go`,
-CHANGELOG, validacao (go test, mutacao, build do helper), `entregar`.
+2026-12-15, marco 2 — implementado (commit 49ebe1ae), validado (secao `## Validacao`). Falta so o
+`entregar --bug TASK-0048` (abre a revisao xhigh). Retomada por reprovacao da revisao: ler `## Revisao (rodada N)`,
+corrigir em `compat.go::FindCompanionDiscs`/`prefersDump`/`dumpSimilarity`/`dumpGroups`, repetir a `## Validacao`.
 
 ## Correcao (pipeline 20261215-1901, rodada 1)
 
@@ -111,3 +112,33 @@ CHANGELOG, validacao (go test, mutacao, build do helper), `entregar`.
 - `CHANGELOG.md` `[Unreleased]` / `### Fixed`.
 - Plano de teste: sem ajuste. A consistencia tela x fila com dump repetido (`handleBrowseReleases` usa `names[0]`)
   e da TASK-0049.
+
+## Validacao
+
+Todos em `src/server` da lane, sobre o commit 49ebe1ae.
+
+- `go test -count=1 ./models/ ./interfaces/http/` -> `ok godsend/models`, `ok godsend/interfaces/http` (inclui
+  `TestFindCompanionDiscsKeepsOneDumpPerDisc` com os 4 lancamentos reais e os controles, e
+  `TestBrowseReleasesGroupsTheSameDiscsTheQueueEnqueues` sem mudanca).
+- Mutacao 1 (sem dedup: `matches = kept` -> `_ = kept`) +
+  `go test -count=1 -run TestFindCompanionDiscsKeepsOneDumpPerDisc ./models/` -> `FAIL`; ex.:
+  `FindCompanionDiscs("Mass Effect 3 (Italy) (En,Ja,Fr,De,Es,It,Pl,Ru) (Disc 1)")` got `[(Disc 1) (Disco 1) (Disc 2)
+  (Disco 2)]`, want `[(Disc 1) (Disc 2)]`; Star Ocean devolve os 6 dumps. Arquivo restaurado.
+- Mutacao 2 (sem pontuacao: `return sc > sk` -> `return false`, so o menor nome decide) -> `FAIL` (9 linhas de erro:
+  a regra de semelhanca tambem e coberta). Arquivo restaurado.
+- `go test -count=1 ./...` 1a rodada (em paralelo com o build do helper) -> rc 1: `godsend/app`
+  (`TestEnsureWorkingVolumeFallbackWhenUnavailable`, `TestAcquireGameJobTriggersEnsureWorkingVolume`,
+  `TestEnsureWorkingVolumeRevertsReadyDir`) e `godsend/infrastructure/torrent`
+  (`TestDownloadViaTorrentStallsWhenAria2cOmitsETA`: `stall took too long: 4.13s`). Os 4 isolados
+  (`go test -count=1 -run '<os 4>' ./app ./infrastructure/torrent`) passam com o `compat.go` de `origin/main` E com o
+  do fix: instabilidade de carga, nao do fix. 2a rodada, sozinha -> **rc 0, 12 pacotes `ok`**, nenhum `FAIL`.
+- `python pipeline.py ... build --bug TASK-0048` -> **rc 0** (`build:server` + `tsc` + `renderer:typecheck`).
+
+## Observacoes
+
+- `gofmt` acusa alinhamento no `compat_test.go::TestDiscRolesStillStrippedAlongsideDemoGuard` (mapa ja existente,
+  nao tocado aqui); o codigo novo esta formatado.
+- `godsend/app` (`scratch_test.go`, testes de volume `Z:` indisponivel) e `infrastructure/torrent` (tempo de stall)
+  falharam uma vez sob carga do build concorrente e passaram em seguida; sem cenario reproduzivel.
+- O `AGENTS.md` (secao `compat.go`) ainda nao diz que `FindCompanionDiscs` devolve um dump por disco: o arquivo esta
+  na reserva da TASK-0049, que mexe no contrato da rota; la cabe a frase.
