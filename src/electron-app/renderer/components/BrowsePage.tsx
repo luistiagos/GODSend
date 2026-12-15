@@ -13,6 +13,11 @@ import { errorMessage } from "../../infrastructure/backendFailure.ts";
 import { formatErrorForUser } from "../../infrastructure/userFriendlyError.ts";
 import { buildQueueSuccessFeedback } from "../../infrastructure/browseQueueFeedback.ts";
 import {
+  buildDiscMembership,
+  isRedundantAlternate,
+  type DiscMembership as BackendDiscMembership,
+} from "../../infrastructure/browseDiscMembership.ts";
+import {
   sortCatalogItems,
   type CatalogSortOrder,
   type CoverStatus,
@@ -232,19 +237,14 @@ export interface ReleaseGroup {
 /** One multi-disc release as /browse/releases describes it. */
 interface BackendRelease {
   release_title: string;
-  discs: { name: string; disc_number: number; subtitle?: string }[];
+  discs: { name: string; disc_number: number; subtitle?: string; alternates?: string[] }[];
   disc_count: number;
   missing_discs: number[] | null;
   warning?: string;
 }
 
 /** What the backend knows about one catalog name that belongs to a multi-disc release. */
-interface DiscMembership {
-  releaseTitle: string;
-  discNumber: number;
-  subtitle?: string;
-  release: BackendRelease;
-}
+type DiscMembership = BackendDiscMembership<BackendRelease>;
 
 /**
  * Whether the disc grouping for the shown catalog arrived. "failed" is not the same as "no
@@ -1504,7 +1504,7 @@ export default function BrowsePage({
   // so switching between sources does not need to re-fetch it.
   const loadDiscMembership = useCallback(async (plat: string) => {
     setDiscMembershipState("loading");
-    const membership = new Map<string, DiscMembership>();
+    let membership = new Map<string, DiscMembership>();
     try {
       const r = await window.godsendApi.browseGetReleaseGroups({ platform: plat });
       // The IPC handler catches its own errors and answers { ok: false }, so a failure arrives
@@ -1516,16 +1516,7 @@ export default function BrowsePage({
         setDiscMembership(membership);
         return;
       }
-      for (const release of r.releases as BackendRelease[]) {
-        for (const disc of release.discs || []) {
-          membership.set(disc.name, {
-            releaseTitle: release.release_title,
-            discNumber: disc.disc_number,
-            subtitle: disc.subtitle,
-            release,
-          });
-        }
-      }
+      membership = buildDiscMembership(r.releases as BackendRelease[]);
       setDiscMembership(membership);
       setDiscMembershipState("ready");
     } catch {
@@ -1652,6 +1643,7 @@ export default function BrowsePage({
 
   const groupedGames = useMemo(() => {
     const map = new Map<string, CatalogGameItem>();
+    const shownSet = new Set(games);
 
     for (const raw of games) {
       // A name the backend did not place in a multi-disc release is a one-disc game, and its
@@ -1684,6 +1676,10 @@ export default function BrowsePage({
       }
 
       catItem.allRawNames.push(raw);
+      // A second dump of a disc whose chosen dump is also on screen stays in the item (installed
+      // badge, search) but is not a disc of the release: counting and queueing it would fetch
+      // the same disc twice [[multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21]].
+      if (isRedundantAlternate(membership, shownSet)) continue;
 
       let rel = catItem.releases.find((r) => r.releaseTitle === releaseTitle);
       if (!rel) {
