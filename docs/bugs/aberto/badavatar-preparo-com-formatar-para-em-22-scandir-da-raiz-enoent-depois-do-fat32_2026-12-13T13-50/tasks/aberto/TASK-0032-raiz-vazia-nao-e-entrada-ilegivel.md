@@ -1,0 +1,40 @@
+---
+tipo: implementacao
+demandas: [badavatar-preparo-com-formatar-para-em-22-scandir-da-raiz-enoent-depois-do-fat32_2026-12-13T13-50]
+depende_de: []
+---
+# Varredura de entradas ilegiveis nao acusa a raiz FAT32 vazia como dano (preparo sem formatar)
+
+## Objetivo
+
+Variante irma do bug (mesmo mecanismo, outro caso): depois da falha a 22% o pendrive/HD fica em FAT32 com a raiz
+VAZIA. Se o cliente tenta de novo SEM "Formatar antes", `services/fixedBadAvatarPreparationService.ts::
+requireCleanFileSystem` (fase 3%) chama `services/driveRepairService.ts::findBrokenEntries(driveRoot)`, cujo primeiro
+`fsPromises.readdir(directory)` (linha ~262) na raiz vazia lanca `ENOENT` (raiz sem `.`/`..`: MS-FSA 2.1.5.6.3 ->
+`STATUS_NO_SUCH_FILE` -> libuv `ENOENT`; ver a task irma `raiz-vazia-no-isolamento-de-conflitos`). `ENOENT` esta em
+`DAMAGED_ENTRY_CODES`, a reconferencia repete o mesmo `readdir` e falha igual, e o preparo e recusado com "O sistema de
+arquivos do pendrive esta danificado ... entradas ilegiveis: D:\ (ENOENT)", mandando reparar/formatar um disco que
+esta sadio e vazio. O mesmo `findBrokenEntries` alimenta a saude do disco em `driveRepairService.ts` (~linha 107), que
+marcaria o disco vazio como "precisa de reparo".
+
+Corrigir em `findBrokenEntries`: quando o `readdir` que falha com `ENOENT` e o do `rootPath` (a raiz de onde a
+varredura parte) e `fsPromises.lstat(rootPath)` diz que e diretorio, tratar como raiz vazia (nenhum suspeito; seguir).
+Subpasta com ENOENT continua sendo suspeita (subpasta tem `.`/`..`; la o ENOENT e dano de verdade). Comentario cita
+`[[badavatar-preparo-com-formatar-para-em-22-scandir-da-raiz-enoent-depois-do-fat32_2026-12-13T13-50]]`. Entrada no
+`CHANGELOG.md` (`### Fixed`), sem subir versao.
+
+## Teste que prova
+
+Em `src/electron-app/tests/unit/driveRepairService.test.cjs` (mesmo padrao de mock das linhas 127-160):
+
+1. `readdir("E:\\")` lanca ENOENT, `lstat("E:\\")` devolve `{ isDirectory: () => true }` -> `findBrokenEntries("E:\\")`
+   resolve `[]`. VERMELHO antes do fix (devolve `["E:\\ (ENOENT)"]`).
+2. `readdir("E:\\Content")` lanca ENOENT (subpasta) -> continua acusada (`["E:\\Content (ENOENT)"]`).
+3. `readdir("E:\\")` lanca ENOENT e `lstat("E:\\")` tambem -> a raiz continua acusada (nao some calado).
+4. `requireCleanFileSystem` com `findBrokenEntries` real nao precisa de teste novo; os testes existentes seguem verdes.
+
+## Plano de teste da task (modo lote)
+
+- `npm --prefix src/electron-app run test:safety`: verde; caso 1 vermelho com o fix revertido.
+- Build do helper rc 0.
+- E2E na Aceitacao (`## Roteiro E2E`, passo do preparo sem formatar no pendrive vazio).

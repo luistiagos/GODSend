@@ -1,0 +1,65 @@
+---
+tipo: implementacao
+demandas: [pipeline-alien-isolation-disco-2-sem-conteudo-do-disco-1-pede-disco_2026-12-14T13-00]
+depende_de: []
+---
+# Alien: Isolation volta a mandatoryInstallDiscs com o conjunto medido do Disco 1
+
+## Objetivo
+
+O disco jogavel do Alien: Isolation (TitleID `5345085E`, Disco 2) so pode terminar "Pronto" quando o destino tem
+(ou o mesmo job grava) os quatro pacotes do Disco 1 em `Content/0000000000000000/5345085E/00000002`. Hoje o titulo
+esta fora de `mandatoryInstallDiscs`, entao `requireInstallContent` nao confere nada: o `(USA) (Disc 2)` do Redump
+(IA/Minerva), que nao tem Disco 1 da mesma regiao no catalogo, termina "Pronto" (so com o aviso generico de release
+incompleta) e o console pede o disco.
+
+## Conjunto medido (planning, 2026-12-15; doc do bug, secao Planejamento > Provas)
+
+| arquivo | tamanho (B) | magia | tipo | TitleID | nome STFS (`0x411`) |
+|---|---|---|---|---|---|
+| `5345085E00000101` | 1.612.718.080 | `PIRS` | `0x2` | `5345085E` | `Alien: Isolation Disk Package 1` |
+| `5345085E00000102` | 1.665.073.152 | `PIRS` | `0x2` | `5345085E` | `Alien: Isolation Disk Package 2` |
+| `5345085E00000103` | 2.216.198.144 | `PIRS` | `0x2` | `5345085E` | `Alien: Isolation Disk Package 3` |
+| `5345085E00000104` |   286.470.144 | `PIRS` | `0x2` | `5345085E` | `Alien: Isolation Disk Package 4` |
+
+Fontes independentes: zip PT-BR do HuggingFace (cabecalhos STFS lidos; tamanho real - declarado = 45.056 B, o
+padrao retail) e o `Alien.Isolation.USA.X360-ZTM.rar` do archive.org (mesmos 4 nomes e tamanhos identicos).
+A mesma pasta do zip PT-BR tem 8 DLC `LIVE` tipo `0x2` com nome de hash (`Crew Expendable`, `Season Pass`...):
+NAO entram no conjunto (sao opcionais; `InstallSetProblem` so confere os nomes listados).
+
+## O que mudar
+
+1. `src/server/models/compat.go::mandatoryInstallDiscs` — nova entrada
+   `0x5345085E: {TitleID: 0x5345085E, ContentType: 0x00000002, DiscNumber: 1, Packages: [os 4 nomes acima],
+   Titles: ["Alien: Isolation Disk Package 1".."4"]}`, na mesma ordem. Atualizar o comentario da var (hoje diz so GTA V)
+   citando `[[pipeline-alien-isolation-disco-2-sem-conteudo-do-disco-1-pede-disco_2026-12-14T13-00]]`.
+2. `src/server/models/compat_test.go` — teste que fixa o conjunto do Alien (disco 1, `5345085E/00000002`, 4 nomes,
+   4 titulos), como `TestMandatoryInstallDiscNamesEveryGTAVPackage`.
+3. `src/server/services/pipeline/install_content_alien_test.go` (arquivo novo, para nao disputar o de GTA V) — usando
+   os helpers de `install_content_test.go`/`root_content_manifest_test.go` (abrir antes):
+   - Disco 2 do Alien (`default.xex` com TitleID `5345085E`, disco 2/2) sem `Content/` no arquivo e destino local vazio
+     -> `requireInstallContent` devolve `release incompleta ... 5345085E/00000002 ... faltam 5345085E00000101, ...104`
+     (falha contra o codigo atual, que devolve nil);
+   - layout do zip PT-BR: `default.xex` na raiz + `Content/0000000000000000/5345085E/00000002/` com os 4 PIRS e um
+     `LIVE` de DLC com nome de hash -> o conjunto e gravado e o job segue (log "gravado neste job");
+   - pacote com nome de hash e titulo `Alien: Isolation Disk Package 3` e renomeado para `5345085E00000103`
+     (`NameInstallSet`), como no teste do DARK V25;
+   - Disco 1 (default.xex disco 1 do `5345085E`, ou pasta de pacotes) nao e cobrado pelo proprio conteudo.
+4. Docs no mesmo commit: `AGENTS.md` (paragrafo de `compat.go`: "Hoje so o GTA V" -> GTA V e Alien: Isolation, com o
+   conjunto e a fonte) e `docs/reference/multi-disc-compatibility.md` (tabela de discos de conteudo verificados: Alien
+   Disco 1 com os 4 pacotes). `CHANGELOG.md` `[Unreleased]` `### Fixed` (nao reservado; sem subir versao).
+
+**Fora de escopo (decisao do planning):** casar `Alien - Isolation (USA) (Disc 2)` com o Disco 1 `(USA, Europe)` em
+`FindCompanionDiscs`. O codigo (`interfaces/http/handlers.go::recordReleaseCompleteness`) e o `AGENTS.md` proibem casar
+entre regioes; com a entrada nova o `(USA) (Disc 2)` sozinho passa a falhar com "release incompleta", que
+`FormatErrorForUser` traduz para "Baixe tambem o Disco 1" — o cliente nao recebe mais "Pronto".
+
+## Validacao (modo lote)
+
+- `go test -count=1 ./models/ ./services/pipeline/` em `src/server` verde, com os testes novos falhando contra o
+  `compat.go` sem a entrada (conferir revertendo so a entrada);
+- `go test -count=1 ./...` sem `fail` novo; build do helper sai 0.
+
+## Plano de teste da task
+
+Offline: os testes acima. E2E fica no Roteiro E2E da demanda (Aceitacao).
