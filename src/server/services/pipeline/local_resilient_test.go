@@ -420,16 +420,52 @@ func TestWaitForLocalDeviceIgnoresWrongReplacementAndResumesSameDevice(t *testin
 	}
 
 	previousInterval := localDevicePollInterval
+	previousTimeout := localDeviceWaitTimeout
 	localDevicePollInterval = 10 * time.Millisecond
-	defer func() { localDevicePollInterval = previousInterval }()
-	go func() {
-		time.Sleep(40 * time.Millisecond)
-		_ = os.RemoveAll(root)
-		_ = os.Rename(parked, root)
+	localDeviceWaitTimeout = 10 * time.Second
+	defer func() {
+		localDevicePollInterval = previousInterval
+		localDeviceWaitTimeout = previousTimeout
 	}()
 
+	// No Windows o os.Open do Go abre sem FILE_SHARE_DELETE: enquanto o polling de
+	// waitForLocalDevice le o marcador do substituto, o RemoveAll falha e o Rename
+	// tambem. Por isso a troca repete ate concluir, e o handle segurado aqui faz a
+	// 1a tentativa falhar sempre no Windows (no Linux ela passa), para que o teste
+	// so passe pela repeticao. [[pipeline-teste-wait-for-local-device-intermitente-estoura-60s_2026-12-15T13-25]]
+	held, err := os.Open(filepath.Join(root, filepath.FromSlash(localDeviceIdentityFile)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Criado antes da goroutine, para a troca nao comecar antes do waitForLocalDevice.
 	service := &Service{App: app.NewApp()}
+	swapResult := make(chan error, 1)
+	swapDone := make(chan struct{})
+	t.Cleanup(func() { <-swapDone })
+	go func() {
+		defer close(swapDone)
+		// Folga para o waitForLocalDevice ver o substituto antes da troca: com 40 ms uma
+		// pausa do processo deixava a mutacao "retoma sem conferir o id" passar as vezes.
+		time.Sleep(200 * time.Millisecond)
+		swap := func() error {
+			if err := os.RemoveAll(root); err != nil {
+				return err
+			}
+			return os.Rename(parked, root)
+		}
+		swapErr := swap()
+		held.Close()
+		for deadline := time.Now().Add(5 * time.Second); swapErr != nil && time.Now().Before(deadline); {
+			time.Sleep(10 * time.Millisecond)
+			swapErr = swap()
+		}
+		swapResult <- swapErr
+	}()
+
 	if err := service.waitForLocalDevice(root, id, "Example"); err != nil {
+		if swapErr := <-swapResult; swapErr != nil {
+			t.Fatalf("a troca de pendrive do teste falhou: %v", swapErr)
+		}
 		t.Fatal(err)
 	}
 	if !localDeviceMatches(root, id) {
