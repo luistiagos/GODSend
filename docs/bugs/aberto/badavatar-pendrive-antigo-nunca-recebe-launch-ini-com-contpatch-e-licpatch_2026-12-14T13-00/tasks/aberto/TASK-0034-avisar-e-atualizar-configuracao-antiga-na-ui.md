@@ -61,3 +61,19 @@ existe regrava `launch.ini`, marcador e hook Lua pelo escritor transacional e na
 
 - Regravar a configuracao em segundo plano ou criar canal IPC novo (descartado no Planejamento).
 - Mudar `canSkipPreparation`, `PreparedDeviceState` ou os textos existentes de "desbloqueio detectado".
+
+## Estado
+
+### Analise (dev, execucao 20261215-0214)
+
+Simbolos abertos:
+- `services/badAvatarUsbService.ts::UsbDriveInfo.readyToPlayOutdated` (L55) — da TASK-0033 (f82f5031), ja na base; so e `true` para `preparado-bloqueado-lt | preparado-rgh` (L530-533).
+- `renderer/components/HomePage.tsx::checkPreparedDevice` — o poll de 5 s chama `setWizardStep(nextStepAfterPreparedUsbScan(current, ...))`; `services/preparedUsbDetection.ts::nextStepAfterPreparedUsbScan` (L148-162) so mexe em `checking-prepared` e `unlock`: no passo `usb` devolve `current`, entao o poll nao tira o cliente do preparo depois do clique.
+- `HomePage.tsx::goToMethod` (L421) vai para `method` (escolha USB/Rede): NAO serve para o botao; o botao vai direto a `wizardStep "usb"`. O "Voltar" do passo `usb` (`backAction || goToMethod`) leva a `method`, como hoje.
+- `BadAvatarUsbPage.tsx` efeito de passo inicial (L209-219): `startAtPreparation && initialIsRghOnly !== null` -> `preparation`; com `selectedUnlockMode` definido antes do clique, abre no preparo. `formatDrive` comeca `false` (L122); `requirementsAccepted` comeca `false` e `canPrepare` exige aceitar os requisitos em LT: nada e pulado.
+- `BadAvatarUsbPage.tsx` selecao inicial (`refreshDrives`, L164-170): primeiro dispositivo `safety.allowed`. Nao ha prop de dispositivo inicial; com mais de um pendrive conectado pode vir outro selecionado (ver Observacoes); o aviso abaixo do selo e por `selectedDevice`, entao o cliente ve qual dispositivo tem a configuracao antiga.
+- `preparedDeviceCopy.ts` — regra do topo: so `preparado-bloqueado-lt` afirma desbloqueio; o aviso novo vale para LT e RGH, entao nao cita "desbloqueio".
+
+Plano: `OUTDATED_CONFIGURATION_NOTICE {title, detail, action}` em `preparedDeviceCopy.ts`; HomePage `prepared-detected`: aviso ambar + botao (define `selectedUnlockMode` pelo estado do dispositivo e vai a `usb`); BadAvatarUsbPage: tipo ganha o campo, aviso no `detect` e abaixo do selo; teste do texto; AGENTS.md item `preparedDeviceState.ts`; CHANGELOG.
+
+Proximo passo: implementar e rodar `npm --prefix src/electron-app run test:safety`.
