@@ -207,7 +207,18 @@ func IsSecondaryDisc(name string) bool {
 	return ExtractDiscInfo(name).DiscNumber >= 2
 }
 
-// FindCompanionDiscs finds all discs in a catalog list that belong to the same release title.
+// FindCompanionDiscs finds the discs in a catalog list that belong to gameName's release, ONE
+// name per disc number, sorted by disc (a row with no number counts as disc 1, ties by name).
+//
+// The catalogs carry a few releases twice, under different spellings of the disc tag — Mass
+// Effect 3 (Italy) as "(Disc N)" and "(Disco N)", Star Ocean (Japan) as "(Disc 0N)" and
+// "(Disc N)", Oblivion (France) as "(Disc 2)" and "(Disque 2)" — and returning every row made
+// enqueueCompanions download and write the same disc twice
+// [[multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21]]. So each disc
+// number keeps one dump: gameName itself for its own disc (the user picked that one), and for
+// the other discs the dump whose name looks most like gameName (dumpSimilarity), the smallest
+// name on a tie. Rows with no disc number are never deduplicated: "(Install Disc)" and
+// "(Game Disc)" without a number are different discs of one release.
 func FindCompanionDiscs(gameName string, catalog []string) []string {
 	targetInfo := ExtractDiscInfo(gameName)
 	targetRel := strings.ToLower(targetInfo.ReleaseTitle)
@@ -230,6 +241,27 @@ func FindCompanionDiscs(gameName string, catalog []string) []string {
 			})
 		}
 	}
+
+	// One dump per disc number, chosen relative to gameName (see the doc comment).
+	primaryGroups := dumpGroups(gameName)
+	slot := map[byte]int{} // disc number -> index in kept
+	kept := make([]matchItem, 0, len(matches))
+	for _, m := range matches {
+		if m.disc == 0 {
+			kept = append(kept, m)
+			continue
+		}
+		i, taken := slot[m.disc]
+		if !taken {
+			slot[m.disc] = len(kept)
+			kept = append(kept, m)
+			continue
+		}
+		if prefersDump(m.name, kept[i].name, gameName, primaryGroups) {
+			kept[i] = m
+		}
+	}
+	matches = kept
 
 	if len(matches) <= 1 {
 		return []string{gameName}
@@ -257,6 +289,61 @@ func FindCompanionDiscs(gameName string, catalog []string) []string {
 		result[i] = m.name
 	}
 	return result
+}
+
+// nameGroupPattern matches each "(...)" or "[...]" group of a catalog name.
+var nameGroupPattern = regexp.MustCompile(`[\(\[][^\)\]]*[\)\]]`)
+
+// prefersDump reports whether candidate should replace current as the dump of one disc number:
+// gameName always wins its own disc, then the higher dumpSimilarity, then the smaller name.
+func prefersDump(candidate, current, gameName string, primaryGroups map[string]bool) bool {
+	if current == gameName {
+		return false
+	}
+	if candidate == gameName {
+		return true
+	}
+	sc, sk := dumpSimilarity(candidate, primaryGroups), dumpSimilarity(current, primaryGroups)
+	if sc != sk {
+		return sc > sk
+	}
+	return candidate < current
+}
+
+// dumpSimilarity scores how much a dump's name looks like the primary's: one point for each of
+// its groups the primary also has, minus one for each it has and the primary does not. Disc
+// digits are masked by dumpGroups, so "(Disc 2)" matches "(Disc 1)" but not "(Disco 1)" or
+// "(Disc 01)" — the dump that spells the disc tag like the clicked disc is the same family.
+func dumpSimilarity(name string, primaryGroups map[string]bool) int {
+	score := 0
+	for g := range dumpGroups(name) {
+		if primaryGroups[g] {
+			score++
+		} else {
+			score--
+		}
+	}
+	return score
+}
+
+// dumpGroups returns the set of a name's bracketed groups, lowercased and trimmed, with every
+// digit of the disc-tag group (the one discTagPattern matches) turned into '#': "(Disc 01)"
+// becomes "disc ##" and "(Disc 1)" "disc #", keeping the leading zero tell-tale.
+func dumpGroups(name string) map[string]bool {
+	groups := map[string]bool{}
+	for _, g := range nameGroupPattern.FindAllString(name, -1) {
+		key := strings.ToLower(strings.TrimSpace(g[1 : len(g)-1]))
+		if discTagPattern.MatchString(g) {
+			key = strings.Map(func(r rune) rune {
+				if r >= '0' && r <= '9' {
+					return '#'
+				}
+				return r
+			}, key)
+		}
+		groups[key] = true
+	}
+	return groups
 }
 
 // MissingDiscNumbers lists the discs of primaryGame's release that no row in companions

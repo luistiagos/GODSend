@@ -351,6 +351,74 @@ func TestFindCompanionDiscsGroupsFrenchDisqueN(t *testing.T) {
 	}
 }
 
+// TestFindCompanionDiscsKeepsOneDumpPerDisc pins the four releases the catalogs carry twice,
+// under two spellings of the disc tag: each disc number must come back once, or
+// enqueueCompanions downloads and writes the same disc twice. The clicked disc is kept as is,
+// and the other discs follow its spelling
+// [[multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21]].
+func TestFindCompanionDiscsKeepsOneDumpPerDisc(t *testing.T) {
+	const (
+		me3      = "Mass Effect 3 (Italy) (En,Ja,Fr,De,Es,It,Pl,Ru) "
+		so       = "Star Ocean - The Last Hope (Japan) "
+		obl      = "Elder Scrolls IV, The - Oblivion - Edition Jeu de L'Annee (France) "
+		ghosts   = "Call of Duty - Ghosts (Japan) "
+		gta      = "Grand Theft Auto V (World) (En,Fr,De,Es,It,Pt,Zh,Ko,Pl,Ru) "
+		aw       = "Call of Duty - Advanced Warfare (USA, Europe) (En,Fr,De,Es,It,Pl,Ru) "
+		ghostsD1 = ghosts + "(Disc 1) (Game Disc) "
+		ghostsD2 = ghosts + "(Disc 2) (Install Disc)"
+	)
+	// Every dump of each release, as the three catalogs list them, plus releases that have no
+	// repeated disc number and must come back exactly as before.
+	catalog := []string{
+		me3 + "(Disc 1)", me3 + "(Disc 2)", me3 + "(Disco 1)", me3 + "(Disco 2)",
+		me3 + "(Disc 1) (Rev 1)", me3 + "(Disc 2) (Rev 1)",
+		so + "(Disc 01)", so + "(Disc 02)", so + "(Disc 03)", so + "(Disc 1)", so + "(Disc 2)", so + "(Disc 3)",
+		obl + "(Disc 1)", obl + "(Disc 2)", obl + "(Disque 2)",
+		ghostsD1 + "(Fukikaeban)", ghostsD1 + "(Jimakuban)", ghostsD2, ghostsD2 + " (Fukikaeban)",
+		gta + "(Disc 1) (Install)", gta + "(Disc 2) (Play)",
+		aw + "(Game Disc)", aw + "(Install Disc)",
+		"Halo 3 (USA)",
+	}
+	cases := []struct {
+		primary string
+		want    []string
+	}{
+		{me3 + "(Disc 1)", []string{me3 + "(Disc 1)", me3 + "(Disc 2)"}},
+		{me3 + "(Disco 1)", []string{me3 + "(Disco 1)", me3 + "(Disco 2)"}},
+		{me3 + "(Disco 2)", []string{me3 + "(Disco 1)", me3 + "(Disco 2)"}},
+		{so + "(Disc 1)", []string{so + "(Disc 1)", so + "(Disc 2)", so + "(Disc 3)"}},
+		{so + "(Disc 01)", []string{so + "(Disc 01)", so + "(Disc 02)", so + "(Disc 03)"}},
+		{obl + "(Disc 1)", []string{obl + "(Disc 1)", obl + "(Disc 2)"}},
+		// The clicked disc is never swapped for the closer-spelled one.
+		{obl + "(Disque 2)", []string{obl + "(Disc 1)", obl + "(Disque 2)"}},
+		// Fukikaeban (dubbed) and Jimakuban (subtitled) are different editions: each keeps its own
+		// install disc when the catalog has one, the plain one otherwise.
+		{ghostsD1 + "(Fukikaeban)", []string{ghostsD1 + "(Fukikaeban)", ghostsD2 + " (Fukikaeban)"}},
+		{ghostsD1 + "(Jimakuban)", []string{ghostsD1 + "(Jimakuban)", ghostsD2}},
+		// Both Disc 1 dumps score the same against the plain install disc: the smaller name wins.
+		{ghostsD2, []string{ghostsD1 + "(Fukikaeban)", ghostsD2}},
+		{ghostsD2 + " (Fukikaeban)", []string{ghostsD1 + "(Fukikaeban)", ghostsD2 + " (Fukikaeban)"}},
+		// Control: no repeated disc number, same answer as before the deduplication.
+		{gta + "(Disc 2) (Play)", []string{gta + "(Disc 1) (Install)", gta + "(Disc 2) (Play)"}},
+		{aw + "(Install Disc)", []string{aw + "(Game Disc)", aw + "(Install Disc)"}},
+		{me3 + "(Disc 2) (Rev 1)", []string{me3 + "(Disc 1) (Rev 1)", me3 + "(Disc 2) (Rev 1)"}},
+		{"Halo 3 (USA)", []string{"Halo 3 (USA)"}},
+	}
+	reversed := make([]string, len(catalog))
+	for i, name := range catalog {
+		reversed[len(catalog)-1-i] = name
+	}
+	for _, tc := range cases {
+		// The choice must not depend on the order the catalogs happen to list the dumps in.
+		for _, cat := range [][]string{catalog, reversed} {
+			got := FindCompanionDiscs(tc.primary, cat)
+			if strings.Join(got, "|") != strings.Join(tc.want, "|") {
+				t.Errorf("FindCompanionDiscs(%q):\n  got  %q\n  want %q", tc.primary, got, tc.want)
+			}
+		}
+	}
+}
+
 func TestNameHintsDoNotMatchSequelsAccidentally(t *testing.T) {
 	for _, name := range []string{"Mass Effect 2 (Disc 2)", "Mass Effect 3 (Disc 2)", "BioShock 2 Infinite"} {
 		if got := GuessTitleIDFromMultiDiscName(name); got != 0 {

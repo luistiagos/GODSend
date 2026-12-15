@@ -94,3 +94,20 @@ Decisoes:
 
 Falta: implementar em `compat.go`, teste `TestFindCompanionDiscsKeepsOneDumpPerDisc` em `compat_test.go`,
 CHANGELOG, validacao (go test, mutacao, build do helper), `entregar`.
+
+## Correcao (pipeline 20261215-1901, rodada 1)
+
+- `src/server/models/compat.go::FindCompanionDiscs` — depois de juntar as linhas do lancamento, guarda UM nome por
+  `DiscNumber > 0` (mapa numero -> indice) antes da ordenacao, que nao mudou; linhas `DiscNumber == 0` passam
+  direto. Comentario da funcao cita `[[multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21]]`.
+- Helpers privados novos no mesmo arquivo: `prefersDump` (gameName vence o proprio disco; depois maior
+  `dumpSimilarity`; empate -> menor nome), `dumpSimilarity` (|inter| - |so no candidato|), `dumpGroups` (grupos
+  `()`/`[]` minusculos; no grupo que `discTagPattern` casa, digito -> `#`) e `nameGroupPattern`. `ExtractDiscInfo`,
+  `discTagPattern`, `discSubtitlePattern` intocados.
+- `src/server/models/compat_test.go::TestFindCompanionDiscsKeepsOneDumpPerDisc` — catalogo com todos os dumps dos 4
+  lancamentos (nomes exatos dos caches `src/server/cache/*.json`) + controles (GTA V World, COD AW sem numero,
+  ME3 Italy `(Rev 1)` que e outro lancamento, Halo 3); 15 primarios; cada um rodado com o catalogo na ordem e
+  invertido (a escolha nao depende da ordem do catalogo).
+- `CHANGELOG.md` `[Unreleased]` / `### Fixed`.
+- Plano de teste: sem ajuste. A consistencia tela x fila com dump repetido (`handleBrowseReleases` usa `names[0]`)
+  e da TASK-0049.
