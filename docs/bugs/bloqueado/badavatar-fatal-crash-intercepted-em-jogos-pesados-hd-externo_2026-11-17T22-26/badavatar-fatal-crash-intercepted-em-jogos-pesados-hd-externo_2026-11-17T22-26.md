@@ -101,3 +101,23 @@ Achado lateral registrado (fora desta execucao): `docs/bugs/aberto/badavatar-cra
 ### Sessoes seguintes
 
 - Nenhuma nesta execucao (zero tasks).
+
+## Evidencia adicional — chamado #605 (triagem 2026-12-15, sessao `168956245577937@lid`): inconclusiva, mas o cliente pode mandar o `crashlog.txt`
+
+Problema: #72
+
+- **Cenario:** Xbox 360 LT, BadAvatar `badavatar-1.3.zip` preparado **so pelo celular** (sem Companion; conta 3545 sem
+  erro de telemetria), jogos no **pendrive** (nao HD externo) copiados pelo cabo OTG.
+- `[240430]` 2026-12-15 01:53 UTC: *"O que quer dizer fatal crush intercepted ?Entrei no jogo mas ele sempre sai
+  sozinho"*; `[240440]`: *"GTA v"*; `[240448]`: *"Pendrive"*.
+- **Por que nao prova nada para este doc:** o print `[240917]`/`[241399]` mostra a pasta da ZTM completa
+  (`Grand.Theft.Auto.5...`) copiada inteira para `games`: `common`, `Disc2`, `sfx`, `audio_rel.rpf`, `common.rpf`,
+  `default.xex`, `nxeart`, `xbox360a.rpf`, `xbox360b.rpf`. Pelo layout medido em
+  `docs/bugs/no-ar/catalogo-gta5-hf-incompleto-sem-disco-instalacao-trava-boot_2026-09-26T01-05/` (secao "O que o
+  arquivo real contem"), os 4 pacotes do Disco 1 estao em `Disc2/content/0000000000000000/545408A7/00000002/`, e nao em
+  `Content/` da raiz. Havia outra falha ativa (instalacao obrigatoria fora do lugar): pela regra de nao validar hipotese
+  com outra falha ativa, o caso fica **inconclusivo** e o doc fica onde esta.
+- **O que destrava:** o mesmo cliente tem um segundo jogo pesado que fecha (Far Cry 4, doc novo
+  [[badavatar-far-cry-4-abre-fica-em-tela-preta-e-volta-a-aurora-com-impossivel-ler-o-jogo-no-pendrive-lt_2026-12-15T12-30]])
+  e o `launch.ini` do pacote grava `Usb:\crashlog.txt`. Pedir a ele o `crashlog.txt` da raiz do pendrive pelo
+  ZArchiver; depois de mover os pacotes do GTA V para `Content/`, um "fatal crash" que continue vale como evidencia aqui.
