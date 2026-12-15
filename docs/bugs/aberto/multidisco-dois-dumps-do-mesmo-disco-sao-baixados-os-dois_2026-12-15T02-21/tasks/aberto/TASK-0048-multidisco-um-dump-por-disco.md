@@ -69,3 +69,28 @@ Os nomes completos estao no doc do bug, secao Provas.
 ## Plano de teste da task
 
 Offline acima. O E2E e da Aceitacao (roteiro no doc da demanda): Mass Effect 3 (Italy) passa de 4 para 2 jobs.
+
+## Estado
+
+2026-12-15 (dev, pipeline 20261215-1901) — analise feita, codigo ainda nao.
+
+Simbolos abertos:
+- `src/server/models/compat.go::FindCompanionDiscs` — funcao pura; junta toda linha com o mesmo
+  `strings.ToLower(ExtractDiscInfo(g).ReleaseTitle)`; `len(matches) <= 1` -> `[gameName]`; ordena (0 conta como
+  1, empate pelo nome). O `gameName` so entra no resultado se estiver no catalogo (igualdade exata).
+- `interfaces/http/handlers.go::enqueueCompanions` — pula so `cGame == primaryGame` e o que ja esta no
+  `JobQueue`; cada outro nome vira job. `handleBrowseReleases` chama `FindCompanionDiscs(names[0], names)` (task 2).
+- `release_completeness_test.go::TestBrowseReleasesGroupsTheSameDiscsTheQueueEnqueues` — catalogo SEM dump
+  repetido; nao muda com esta task.
+- `discTagPattern` casa o grupo inteiro com parenteses/colchetes (`(Disc 1)`, `[DVD1]`, `(Disc 1 of 2)`).
+
+Decisoes:
+- Dedup so entre `DiscNumber > 0`; linhas 0 intocadas. O disco do primario fica com o `gameName` quando ele esta
+  entre os candidatos; se o `gameName` nao esta no catalogo, o numero dele e escolhido pela mesma regra de
+  semelhanca (sem catalogo repetido a saida continua identica a de hoje).
+- Regra de semelhanca = a da task (grupos `()`/`[]` em minusculas; no grupo de `discTagPattern` digito -> `#`;
+  pontos = |inter| - |so no candidato|; empate -> menor nome). Conferida a mao nos 9 casos da tabela.
+- `len <= 1` continua avaliado depois do dedup (devolve `[gameName]`).
+
+Falta: implementar em `compat.go`, teste `TestFindCompanionDiscsKeepsOneDumpPerDisc` em `compat_test.go`,
+CHANGELOG, validacao (go test, mutacao, build do helper), `entregar`.
