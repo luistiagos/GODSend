@@ -1,6 +1,6 @@
 ---
 fecha_por: prova
-tasks: [TASK-0047]
+tasks: [TASK-0047, TASK-0053]
 ---
 # Teste Go TestWaitForLocalDeviceIgnoresWrongReplacementAndResumesSameDevice falha de forma intermitente (estoura 60 s) e deixa o go test ./... vermelho
 
