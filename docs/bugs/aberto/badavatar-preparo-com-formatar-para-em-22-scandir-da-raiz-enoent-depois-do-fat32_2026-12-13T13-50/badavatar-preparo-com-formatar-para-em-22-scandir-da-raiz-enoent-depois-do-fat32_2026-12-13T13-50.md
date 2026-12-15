@@ -1,6 +1,6 @@
 ---
 fecha_por: dono
-tasks: [TASK-0031, TASK-0032]
+tasks: [TASK-0031, TASK-0032, TASK-0040]
 ---
 # Bug: na 2.12.149, o preparo com "Formatar antes" num HD de 500 GB formata em FAT32 e para em 22% com `ENOENT: scandir 'D:\'`, e a tela diz que o dispositivo "desconectou ou falhou"
 
