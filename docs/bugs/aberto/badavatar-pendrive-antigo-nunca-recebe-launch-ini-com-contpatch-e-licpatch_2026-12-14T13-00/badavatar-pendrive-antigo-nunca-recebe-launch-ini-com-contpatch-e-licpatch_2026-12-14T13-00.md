@@ -1,6 +1,6 @@
 ---
 fecha_por: prova
-tasks: [TASK-0033, TASK-0034]
+tasks: [TASK-0033, TASK-0034, TASK-0039]
 ---
 # Pendrive preparado por versao antiga e declarado "desbloqueio detectado" e nunca recebe o launch.ini atual (sem contpatch/licpatch/xblapatch)
 
