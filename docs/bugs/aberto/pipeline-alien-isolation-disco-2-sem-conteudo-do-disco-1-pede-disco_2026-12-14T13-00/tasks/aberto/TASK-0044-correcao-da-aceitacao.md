@@ -111,8 +111,9 @@ Provas:
   Com a ordem padrao (HF primeiro), todo Disco 2 do Alien cai na ZTM completa: foi o que a Aceitacao viu. O Disco 1
   nunca casa no HF e vai ao IA (Redump).
 - `git log -S"Alien.Isolation.USA.X360-ZTM" -- src/server/cache/hf_xbox360.json` -> `cc0606e5` (2026-10-22, versao
-  2.12.116). O relato do cliente e de 15/10: na versao dele o HF nao tinha a ZTM, o `(USA) (Disc 2)` nao casava no HF
-  (o zip PT-BR da -1) e ia ao IA, que entregava o ISO Redump sem o Disco 1 e "Pronto". Hoje esse caminho so se repete
+  2.12.116). O relato do cliente e de 15/10: na versao dele o HF nao tinha a ZTM e, pela regra
+  de hoje, o `(USA) (Disc 2)` nao casaria no HF (o zip PT-BR da -1): o caminho provavel e o IA, que entrega o ISO
+  Redump sem o Disco 1 e "Pronto" (inferencia; a release que o cliente baixou segue sem prova). Hoje esse caminho so se repete
   com o IA antes do HF na prioridade (ou com o HF fora do ar).
 
 Hipoteses descartadas:

@@ -121,26 +121,122 @@ para entrar como variante irma no plano.
 - MGS V, Battlefield 4 e Saints Row (`DiscCompat` com Disco 1 `content`) seguem fora de `mandatoryInstallDiscs` pelo mesmo motivo que o Alien estava. Cada um precisa da mesma medição (zip/RAR/ISO por Range) antes de entrar.
 - `fecha_por: prova`: a Aceitação reproduz nesta máquina o "Pronto" sem o conteúdo e o erro com o fix. O boot no console só o cliente prova. Não há `casador`, porque o defeito não gera erro na telemetria (a tarefa terminava "Pronto").
 
+### Nota (2026-12-15, TASK-0044): o T2 depende da prioridade de fontes
+
+A Aceitacao TASK-0043 reprovou porque o controle positivo nao reproduziu. Com a prioridade de fontes padrao
+(`huggingface, ia, minerva`), o `Alien - Isolation (USA) (...) (Disc 2)` casa no HF com a release ZTM completa
+(`titleMatchScore` 989 contra a chave `alien isolation`), e o job entrega o Disco 1 junto, na base e na lane. O Disco 1
+`(USA, Europe)` nao casa no HF (-1) e vai ao IA. A ZTM so entrou no `hf_xbox360.json` em `cc0606e5` (2026-10-22,
+2.12.116), depois do relato do cliente (15/10). Na versao dele, o HF nao tinha a ZTM para casar, e o caminho provavel do
+`(USA) (Disc 2)` era o IA, que entrega o ISO Redump sem o Disco 1 e terminava "Pronto" (inferencia: a release que o
+cliente baixou segue sem prova). Hoje esse caminho so volta com o Internet Archive antes do Hugging Face na
+prioridade (Configuracoes, fora do Modo Simplificado) ou com o HF indisponivel.
+
+O fallback (`fallback.go::ProcessGameWithFallback`) trata o `release incompleta` como erro comum e passa ao proximo
+provedor. Na lane, o sinal da correcao e o IA recusado antes da conversao GOD, seguido do HF entregando a ZTM com o Disco 1.
+O `Error` com "Baixe tambem o Disco 1" so aparece quando todas as fontes se esgotam; ele tem prova de unidade da
+TASK-0038. O `## Plano de teste` acima vale com este ajuste. Analise e provas: corpo da TASK-0044, `## Estado`.
+
 ## Roteiro E2E
+
+*Reescrito pela TASK-0044 (2026-12-15), depois da Aceitacao TASK-0043, cujo controle positivo nao reproduziu (nota acima).*
 
 ### Caminho do usuario (T2)
 
-Estado de partida: app da lane em modo dev (`npm start`), destino **local** = pasta vazia (ex.: `C:\projects\.pg-xbox360\evidencia\<exec>-alien\destino`) registrada como pendrive/HD na tela de destino; nenhum outro job na Fila. O bug nao depende de FAT32/USB (a regra roda sobre o destino lido), entao pasta local substitui o pendrive.
+**Estado de partida:**
+- app em modo dev (`npm start`);
+- `config.json` do `userData` (`%APPDATA%\xbox-360-companion-electron\config.json`) copiado para a evidencia: este
+  roteiro muda `simpleMode` e `providerPriority`, e o original volta no fim;
+- destino **local** = pasta vazia (`destino-A`), escolhida em "Pasta no PC";
+- nenhum outro job na Fila.
 
-1. Catalogo/Browse, plataforma Xbox 360: buscar `Alien - Isolation` e enfileirar **`Alien - Isolation (USA) (En,Fr,De,Es,It,Pt,Pl,Ru) (Disc 2)`** (IA/Minerva, ~6,1 GiB; Disco 1 da mesma regiao nao existe no catalogo, entao nenhum companheiro e enfileirado: log `MULTI-DISC INCOMPLETO [...]: faltando=[1]`).
-2. Esperar o fim do job na Fila.
+O bug nao depende de FAT32/USB (a regra roda sobre o destino lido), entao a pasta local substitui o pendrive.
 
-**Sinal do sintoma (base, controle positivo com `deploy --at-base` + `npm start` na pasta `cache-<sha12>`):** o job termina **`Ready`/"Pronto"** (com o aviso generico de release incompleta) e o destino ganha `Games/...5345085E.../00007000/...` **sem** `Content/0000000000000000/5345085E/00000002`; no console do backend nao aparece `MULTI-DISC [...]: ... release incompleta` nem `conteúdo de instalação do Disco 1`.
+1. **Configuracoes**, secao "Modo de Operacao": desmarcar **"Modo Simplificado (Recomendado para usuários leigos)"**.
+   Na secao **"Prioridade das Fontes de Download (Catálogo Online)"**, clicar **▲** na linha
+   `2. Internet Archive (GOD / ISO)`. A lista fica assim:
+   - `1. Internet Archive (GOD / ISO)`
+   - `2. Hugging Face (XEX Descompactado)`
+   - `3. Minerva Archive (Torrents rápidos)`
 
-**Com a correcao (lane):** o job termina em **`Error`**; a Fila mostra "Esta versão do jogo só funciona com o conteúdo de instalação do Disco 1 ... Baixe também o Disco 1 ..."; o log do backend tem `release incompleta: ... Content/0000000000000000/5345085E/00000002 ... (faltam 5345085E00000101, 5345085E00000102, 5345085E00000103, 5345085E00000104)`; o destino **nao** recebe a pasta do jogo (a exigencia roda antes do laco GOD). `GET /status` (ou a rota da fila) confirma o estado `Error`.
+   No `config.json`: `"providerPriority": ["ia", "huggingface", "minerva"]`.
+2. **Catalogo de Jogos**:
+   1. buscar `Alien`;
+   2. abrir o card "Alien Isolation";
+   3. escolher a versao `Alien - Isolation (USA) (En,Fr,De,Es,It,Pt,Pl,Ru)` ("Incompleto — falta o disco 1");
+   4. no aviso "Lançamento incompleto — falta o disco 1", confirmar "Entendi e quero baixar assim mesmo";
+   5. escolher "Pasta no PC" e a `destino-A`.
+3. Esperar o fim do job na Fila (`GET /queue`).
+
+**Sinal comum (base e lane).** O backend registra, nesta ordem:
+- `=== Fallback Pipeline: Alien - Isolation (USA) (En,Fr,De,Es,It,Pt,Pl,Ru) (Disc 2) (xbox360) ===`
+- `FALLBACK: Trying provider 'ia' ...`
+- `IA Download: ... → Alien - Isolation (USA) (En,Fr,De,Es,It,Pt,Pl,Ru) (Disc 2).zip` (~6,1 GiB)
+- `MULTI-DISC INCOMPLETO [...]: faltando=[1]`
+
+Se a primeira fonte tentada for `'huggingface'`, o passo 1 nao gravou: refazer, sem julgar.
+
+**Sinal do sintoma (base: controle positivo com `deploy --at-base` + `npm start` na `cache-<sha12>`):**
+- o backend registra `FALLBACK SUCCESS: ia`;
+- o job termina `Ready` com "Gravado no dispositivo! — ATENCAO: faltou o disco 1 deste lancamento ..." (o aviso
+  generico de release incompleta);
+- a `destino-A` tem `Games/<...> - 5345085E/00007000/...` (o GOD do Disco 2) e **nao** tem
+  `Content/0000000000000000/5345085E/00000002`.
+
+E o "Pronto" que o cliente recebeu: no console, o jogo pede o disco.
+
+**Com a correcao (lane), mesmo caminho:**
+1. O IA baixa o mesmo ISO, e o job o recusa antes da conversao GOD: `FALLBACK ERROR: ia falhou para Alien - Isolation
+   (USA) (...) (Disc 2): release incompleta: ... exige o conteudo de instalacao do Disco 1 em
+   Content/0000000000000000/5345085E/00000002 ... (faltam 5345085E00000101, 5345085E00000102, 5345085E00000103,
+   5345085E00000104) — alternando provedor`.
+2. A cadeia passa ao Hugging Face, que entrega a release ZTM com o Disco 1. O backend registra
+   `FALLBACK: Trying provider 'huggingface'`, depois
+   `MULTI-DISC [...]: conteúdo de instalação do Disco 1 gravado neste job (Content/0000000000000000/5345085E/00000002)`
+   e por fim `FALLBACK SUCCESS: huggingface`.
+3. O job termina `Ready` com "Gravado no dispositivo!", **sem** o aviso de disco faltando.
+4. A `destino-A` tem `Content/0000000000000000/5345085E/00000002/5345085E0000010{1,2,3,4}`, com os tamanhos
+   1612718080 / 1665073152 / 2216198144 / 286470144. **Nao** tem pasta `00007000` do GOD do ISO recusado: o jogo vem da
+   ZTM, como XEX em `Games/`.
+
+**Reprovar se, na lane:**
+- o `(USA) (Disc 2)` registra `FALLBACK SUCCESS: ia` e a `destino-A` fica sem o `Content/.../00000002` (o sintoma); ou
+- o `Ready` final nao tem os 4 pacotes.
+
+Pela UI, com o catalogo atual, o HF sempre resgata o Disco 2. O `Error` com "Baixe tambem o Disco 1" so aparece quando
+todas as fontes se esgotam. Ele tem prova de unidade: `TestPlayableAlienDisc2WithoutInstallDiscIsRejected` e
+`TestPlayableAlienISORequiresInstallContent`, em `services/pipeline/install_content_alien_test.go`.
 
 ### Regressao direcionada (T3)
 
-Em ordem de prioridade:
+Use a mesma prioridade do T2 (IA primeiro), salvo onde o passo diz outra. Em ordem de prioridade:
 
-1. **O conselho da mensagem funciona e o conjunto bate com o Redump (obrigatorio):** no MESMO destino do passo 1, enfileirar `Alien - Isolation (USA, Europe) (En,Fr,De,Es,It,Pt,Pl,Ru) (Disc 1) (Installation Disc)` (~5,8 GiB; o `(USA, Europe) (Disc 2)` do Minerva entra sozinho como companheiro, `TRIGGER MULTI-DISC`). Esperado: Disco 1 `Ready` com `Content/0000000000000000/5345085E/00000002/5345085E0000010{1,2,3,4}` (tamanhos 1612718080 / 1665073152 / 2216198144 / 286470144) e **nenhum** `disco de instalação ... ignorado` no log; Disco 2 `(USA, Europe)` `Ready` com `conteúdo de instalação do Disco 1 conferido no destino` (ou o aviso de tarefa pendente seguido de `Ready` se rodar antes do Disco 1). Disco 1 `ignorado`/`Error` aqui = o conjunto do Redump difere do medido: reprovar.
-2. **`(USA) (Disc 2)` de novo no mesmo destino:** o `.zip` fica retido no cache local, sem novo download. Esperado: `Ready`, com `conteúdo de instalação do Disco 1 conferido no destino`.
-3. **Release que traz o Disco 1 junto:** num destino NOVO e vazio, enfileirar `ALIEN ISOLATION + DUBLAGEM PT BR + DLC ( XBOX 360 RGH )` (HuggingFace, ~10,7 GiB; `default.xex` na raiz, disco 2/2, + `Content/0000000000000000/5345085E/00000002` com os 4 PIRS e 8 DLC). Esperado: `Ready`; log `conteúdo de instalação do Disco 1 gravado neste job`; os 4 pacotes no `Content/` do destino e o jogo em `Games/`. Se o tempo nao couber, vai para "falta para close" com o motivo.
-4. `go test -count=1 ./...` em `src/server` e `npm --prefix src/electron-app run test:safety`: sem `fail` novo. Inclui os testes de GTA V em `services/pipeline/install_content_test.go`, que nao podem mudar.
+1. **O conselho da mensagem funciona e o conjunto bate com o Redump (obrigatorio).**
+   - Num destino NOVO e vazio (`destino-B`), enfileirar
+     `Alien - Isolation (USA, Europe) (En,Fr,De,Es,It,Pt,Pl,Ru) (Disc 1) (Installation Disc)` (~5,8 GiB). O HF nao casa
+     o Disco 1, entao ele vem do IA.
+   - O `(USA, Europe) (Disc 2)` entra sozinho como companheiro (`TRIGGER MULTI-DISC`). No IA ele casa por aproximacao
+     com o ISO `(USA) (Disc 2)`; se vier de outra fonte, tambem serve.
+   - Esperado no Disco 1: `Ready`, com os 4 pacotes em `destino-B/Content/0000000000000000/5345085E/00000002`, com os
+     nomes e tamanhos do T2.
+   - Esperado no Disco 2: `Ready` com `conteúdo de instalação do Disco 1 conferido no destino`. Se ele rodar antes de o
+     Disco 1 terminar, vem primeiro o aviso `ainda sera gravado pela tarefa "...(Disc 1) (Installation Disc)"` e depois
+     o `Ready`.
+   - Reprovar se o Disco 1 terminar `Error` ou se os pacotes tiverem outros nomes ou tamanhos: o conjunto do Redump
+     difere do medido.
+2. **`(USA) (Disc 2)` de novo, na `destino-B`.** Esperado: `FALLBACK SUCCESS: ia`, com
+   `conteúdo de instalação do Disco 1 conferido no destino`, e `Ready` sem aviso.
+3. **Release que traz o Disco 1 junto (zip PT-BR).**
+   - Antes, devolver a ordem padrao: **▼** no Internet Archive, para `huggingface, ia, minerva`.
+   - Num destino NOVO (`destino-C`), enfileirar `ALIEN ISOLATION + DUBLAGEM PT BR + DLC ( XBOX 360 RGH )` (HF,
+     ~10,7 GiB).
+   - Esperado: `Ready`, `conteúdo de instalação do Disco 1 gravado neste job`, os 4 pacotes no `Content/` e o jogo em
+     `Games/`.
+   - Se nao houver tempo, este passo vai para "falta para close", com o motivo. A ZTM do T2 na lane ja prova o layout
+     "release com o Disco 1 junto".
+4. `go test -count=1 ./...` em `src/server` e `npm --prefix src/electron-app run test:safety`: sem `fail` novo. Inclui os
+   testes de GTA V em `services/pipeline/install_content_test.go`, que nao podem mudar.
 
-O que so o console prova (o Alien dar boot sem pedir disco com os 4 pacotes no HD) fica fora: nao ha console de teste.
+No fim, devolver o `config.json` original.
+
+O que so o console prova (o Alien dar boot sem pedir disco, com os 4 pacotes no HD) fica fora: nao ha console de teste.
