@@ -46,15 +46,17 @@ test("hook carregado pelo Aurora identifica o pendrive e registra os caminhos de
     AURORA_READY_TO_PLAY_FILTER_PATH,
     "Aurora/User/Scripts/Content/Filters/XboxCompanionReady.lua",
   );
-  assert.equal(READY_TO_PLAY_MARKER_PATH, ".xbox-downloader/ready-to-play-v7.marker");
-  assert.equal(generateReadyToPlayMarker(), "xbox-companion-ready-to-play-v7\r\n");
+  assert.equal(READY_TO_PLAY_MARKER_PATH, ".xbox-downloader/ready-to-play-v8.marker");
+  assert.equal(generateReadyToPlayMarker(), "xbox-companion-ready-to-play-v8\r\n");
   assert.match(lua, /FileSystem\.GetDrives\(false\)/);
   assert.match(lua, /string\.sub\(mountPoint, 1, 5\) == "game:"/);
   assert.match(lua, /normalizedSerial/);
-  assert.match(lua, /ready-to-play-v7\.marker/);
+  assert.match(lua, /ready-to-play-v8\.marker/);
   assert.match(lua, /Aurora\\\\default\.xex/);
   assert.match(lua, /path = "\\\\games", depth = 3/);
   assert.match(lua, /path = "\\\\Content\\\\0000000000000000", depth = 2/);
+  assert.match(lua, /path = "\\\\Games", depth = 3/);
+  assert.match(lua, /string\.find\(mountPoint, "\^hdd%d\+:"\)/);
   assert.match(lua, /SELECT id, path, deviceid, depth FROM scanpaths/);
   assert.match(lua, /INSERT INTO scanpaths/);
   assert.match(lua, /UPDATE scanpaths SET depth=/);
@@ -77,10 +79,10 @@ test("cadastro reconhece o mesmo dispositivo quando o serial vem prefixado por _
 test("marcas gravadas pelo console seguem a versao da configuracao", () => {
   const lua = generateAuroraReadyToPlayFilterLua();
 
-  assert.equal(READY_TO_PLAY_RESTART_GUARD_PATH, ".xbox-downloader/ready-to-play-v7.restart");
-  assert.equal(READY_TO_PLAY_TU_SCAN_ATTEMPT_PATH, ".xbox-downloader/ready-to-play-v7.tuscan");
-  assert.match(lua, /local RESTART_GUARD_PATH = "\.xbox-downloader\\\\ready-to-play-v7\.restart"/);
-  assert.match(lua, /local TU_SCAN_ATTEMPT_PATH = "\.xbox-downloader\\\\ready-to-play-v7\.tuscan"/);
+  assert.equal(READY_TO_PLAY_RESTART_GUARD_PATH, ".xbox-downloader/ready-to-play-v8.restart");
+  assert.equal(READY_TO_PLAY_TU_SCAN_ATTEMPT_PATH, ".xbox-downloader/ready-to-play-v8.tuscan");
+  assert.match(lua, /local RESTART_GUARD_PATH = "\.xbox-downloader\\\\ready-to-play-v8\.restart"/);
+  assert.match(lua, /local TU_SCAN_ATTEMPT_PATH = "\.xbox-downloader\\\\ready-to-play-v8\.tuscan"/);
   assert.doesNotMatch(lua, /TUScanAutoStart/);
 });
 
@@ -117,6 +119,11 @@ async function createConsole(extraFiles = []) {
   return {
     db,
     files: new Set([onDevice("Aurora/default.xex"), onDevice(READY_TO_PLAY_MARKER_PATH), ...extraFiles]),
+    // O que FileSystem.GetDrives(false) devolve: o pendrive como Game: (serial com "_") e Usb0:.
+    drives: [
+      { MountPoint: "Game:", Serial: `_${SERIAL}` },
+      { MountPoint: "Usb0:", Serial: SERIAL },
+    ],
     failExecute: () => false,
     failFetch: () => false,
     writable: true,
@@ -194,10 +201,7 @@ function boot(console) {
   lua.lua_setglobal(L, to_luastring("print"));
 
   setLibrary(L, "FileSystem", {
-    GetDrives: () => [
-      { MountPoint: "Game:", Serial: `_${SERIAL}` },
-      { MountPoint: "Usb0:", Serial: SERIAL },
-    ],
+    GetDrives: () => console.drives,
     FileExists: (path) => console.files.has(path),
     WriteFile: (path) => {
       if (console.writable) console.files.add(path);
@@ -448,4 +452,116 @@ test("falhas ao ler ou gravar ScanAutoStart nao geram erro nem reinicio", async 
   assert.equal(r2.restarted, false);
   assert.equal(scanAutoStart(execFails), "0");
   assert.ok(r2.logs.some((line) => line.includes("falha ao reativar ScanAutoStart")));
+});
+
+// ---------------------------------------------------------------------------
+// HD interno: o envio pela rede grava em HddN:\Games; o hook cadastra esse caminho com o serial do HD
+// [[aurora-jogos-enviados-por-ftp-ao-hdd1-de-lt-nao-aparecem-porque-hdd1-games-nao-e-caminho-de-varredura_2026-12-15T11-40]].
+// ---------------------------------------------------------------------------
+
+const HDD_SERIAL = "HDD999";
+// O hook grava o pendrive com o serial do Game:, o mesmo aparelho do Usb0:.
+const USB_DEVICE_ID = `_${SERIAL}`;
+
+function scanPathRows(console) {
+  const rows = console.db.exec("SELECT Path, DeviceId, Depth FROM ScanPaths ORDER BY Id ASC");
+  return rows.length === 0 ? [] : rows[0].values;
+}
+
+function hddRows(console) {
+  return scanPathRows(console).filter(([, deviceId]) => deviceId === HDD_SERIAL);
+}
+
+test("HD interno presente: o 1o boot cadastra \\Games do HD junto com o pendrive e reinicia uma vez so", async () => {
+  const console = await createConsole();
+  console.drives.push({ MountPoint: "Hdd1:", Serial: HDD_SERIAL });
+
+  const first = boot(console);
+  assert.equal(first.restarts, 1);
+  assert.deepEqual(scanPathRows(console), [
+    ["\\games", USB_DEVICE_ID, 3],
+    ["\\Content\\0000000000000000", USB_DEVICE_ID, 2],
+    ["\\Games", HDD_SERIAL, 3],
+  ]);
+
+  const second = boot(console);
+  assert.equal(second.restarted, false);
+  assert.equal(scanPathRows(console).length, 3);
+  assert.ok(!console.files.has(GUARD));
+});
+
+test("particoes de sistema e HD sem serial nao viram caminho de varredura", async () => {
+  const console = await createConsole();
+  console.drives.push(
+    { MountPoint: "HddX:", Serial: "SYSX01" },
+    { MountPoint: "System:", Serial: "SYS002" },
+    { MountPoint: "Flash:", Serial: "FLASH3" },
+    { MountPoint: "Hdd1:", Serial: "" },
+  );
+
+  assert.equal(boot(console).restarts, 1);
+  assert.deepEqual(scanPathRows(console), [
+    ["\\games", USB_DEVICE_ID, 3],
+    ["\\Content\\0000000000000000", USB_DEVICE_ID, 2],
+  ]);
+});
+
+test("caminho do HD cadastrado a mao com outra profundidade vira 3 sem segunda linha", async () => {
+  for (const manualPath of ["\\Games", "\\games"]) {
+    const console = await createConsole();
+    console.drives.push({ MountPoint: "Hdd1:", Serial: HDD_SERIAL });
+    boot(console);
+    boot(console);
+    setTuScanAtBoot(console, "0");
+    console.db.run("DELETE FROM ScanPaths WHERE DeviceId = ?", [HDD_SERIAL]);
+    console.db.run("INSERT INTO ScanPaths (Path, DeviceId, Depth, ScriptData) VALUES (?, ?, 7, '')", [manualPath, HDD_SERIAL]);
+    // O mesmo caminho em outro aparelho nao e o do HD e fica como esta.
+    console.db.run("INSERT INTO ScanPaths (Path, DeviceId, Depth, ScriptData) VALUES ('\\Games', 'OUTRO1', 7, '')");
+
+    assert.equal(boot(console).restarts, 1, manualPath);
+    assert.deepEqual(hddRows(console), [[manualPath, HDD_SERIAL, 3]], manualPath);
+    assert.deepEqual(
+      scanPathRows(console).filter(([, deviceId]) => deviceId === "OUTRO1"),
+      [["\\Games", "OUTRO1", 7]],
+      manualPath,
+    );
+    assert.equal(boot(console).restarted, false, manualPath);
+  }
+});
+
+test("pendrive nao identificado: nenhuma linha, nem do HD", async () => {
+  const console = await createConsole();
+  console.files.delete(onDevice(READY_TO_PLAY_MARKER_PATH));
+  console.drives.push({ MountPoint: "Hdd1:", Serial: HDD_SERIAL });
+
+  const result = boot(console);
+  assert.equal(result.restarted, false);
+  assert.deepEqual(scanPathRows(console), []);
+  assert.ok(result.logs.some((line) => line.includes("pendrive preparado nao identificado")));
+});
+
+test("HD que aparece num pendrive ja configurado: um reinicio so e, se nao persistir, sem laco", async () => {
+  const console = await createConsole();
+  boot(console);
+  boot(console);
+  setTuScanAtBoot(console, "0");
+  assert.equal(boot(console).restarted, false);
+  assert.ok(!console.files.has(GUARD));
+
+  console.drives.push({ MountPoint: "Hdd1:", Serial: HDD_SERIAL });
+  const withHdd = boot(console);
+  assert.equal(withHdd.restarts, 1);
+  assert.deepEqual(hddRows(console), [["\\Games", HDD_SERIAL, 3]]);
+
+  for (let i = 0; i < 3; i++) {
+    console.db.run("DELETE FROM ScanPaths WHERE DeviceId = ?", [HDD_SERIAL]);
+    const blocked = boot(console);
+    assert.equal(blocked.restarted, false);
+    assert.ok(blocked.logs.some((line) => line.includes("caminhos recadastrados sem reiniciar")));
+  }
+
+  // Cadastro que persistiu: a marca some e nada mais reinicia.
+  assert.equal(boot(console).restarted, false);
+  assert.ok(!console.files.has(GUARD));
+  assert.equal(hddRows(console).length, 1);
 });

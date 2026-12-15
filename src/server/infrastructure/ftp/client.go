@@ -376,7 +376,10 @@ func (s *Service) TransferGame(godDir string, conn *models.XboxConnection, gameN
 	drive := strings.TrimSuffix(conn.Drive, ":")
 
 	// Use custom GOD path if configured, otherwise default to "Games" so every
-	// title (GOD and XEX) lands in the single folder Aurora scans by default.
+	// title (GOD and XEX) lands in one folder. Aurora does not scan it by default:
+	// the hook of the USB drive prepared by the app registers \Games on every HddN:
+	// (readyToPlayConfiguration.ts); any other Aurora needs it in Manage Paths
+	// [[aurora-jogos-enviados-por-ftp-ao-hdd1-de-lt-nao-aparecem-porque-hdd1-games-nao-e-caminho-de-varredura_2026-12-15T11-40]].
 	godSubPath := "Games"
 	if s.App.CustomGodPath != "" {
 		godSubPath = strings.ReplaceAll(strings.Trim(s.App.CustomGodPath, "/\\"), "\\", "/")
@@ -482,7 +485,10 @@ func (s *Service) TransferXEX(xexFolder, folderName string, conn *models.XboxCon
 	drive := strings.TrimSuffix(conn.Drive, ":")
 
 	// Use custom XEX path if configured, otherwise default to "Games" so every
-	// title (GOD and XEX) lands in the single folder Aurora scans by default.
+	// title (GOD and XEX) lands in one folder. Aurora does not scan it by default:
+	// the hook of the USB drive prepared by the app registers \Games on every HddN:
+	// (readyToPlayConfiguration.ts); any other Aurora needs it in Manage Paths
+	// [[aurora-jogos-enviados-por-ftp-ao-hdd1-de-lt-nao-aparecem-porque-hdd1-games-nao-e-caminho-de-varredura_2026-12-15T11-40]].
 	xexSubPath := "Games"
 	if s.App.CustomXexPath != "" {
 		xexSubPath = strings.ReplaceAll(strings.Trim(s.App.CustomXexPath, "/\\"), "\\", "/")

@@ -72,13 +72,13 @@ O escritor transacional reutilizava imediatamente um diário em estado `complete
 ## Arquivos gerados no pendrive
 
 - `launch.ini`: configura o Aurora como dashboard padrão do ambiente em memória;
-- `.xbox-downloader\ready-to-play-v7.marker`: identifica inequivocamente um dispositivo preparado por esta versão;
+- `.xbox-downloader\ready-to-play-v8.marker`: identifica inequivocamente um dispositivo preparado por esta versão;
 - `Aurora\User\Scripts\Content\Filters\XboxCompanionReady.lua`: configura os caminhos de conteúdo e repara `ScanAutoStart` durante o boot do Aurora;
 - `.xbox-downloader\transactions\...`: diários de gravação retomável e verificável.
 
 Dois arquivos a mais podem aparecer no pendrive depois do primeiro boot, e quem os escreve é o console,
-não a preparação: `.xbox-downloader\ready-to-play-v7.restart`, a marca de reinício, e
-`.xbox-downloader\ready-to-play-v7.tuscan`, a marca de tentativa da varredura de Title Updates, ambas
+não a preparação: `.xbox-downloader\ready-to-play-v8.restart`, a marca de reinício, e
+`.xbox-downloader\ready-to-play-v8.tuscan`, a marca de tentativa da varredura de Title Updates, ambas
 descritas em "Sequência no console". Eles não fazem parte do plano transacional e sua presença não
 interfere na verificação nem na próxima preparação.
 
@@ -112,8 +112,8 @@ ou de identificação do dispositivo interrompem a preparação e são informada
 1. O console lê o `launch.ini` da raiz e abre `Usb:\Aurora\default.xex`.
 2. Durante a carga de Content Filters, o Aurora executa `XboxCompanionReady.lua`.
 3. O hook encontra o marcador, identifica o serial físico correspondente ao mount `Game:` e consulta `scanpaths`.
-4. Se necessário, insere os dois caminhos (ou atualiza profundidades legadas para `3` em `\games` e `2` em `\Content\0000000000000000`) sem substituir caminhos iguais pertencentes a outros dispositivos, e verifica `ScanAutoStart` em `SystemSettings`: o padrão do Aurora (`default.xex` 0.7b Rev1655, `0x823b7df8`) já é `"1"`, então o hook só grava `'1'` quando o valor estiver explicitamente em `'0'` (ex.: desmarcado por engano em **Manage Paths**). A comparação de `deviceid` usa o serial normalizado — sem o prefixo `_` e sem caixa —, porque o mesmo pendrive é enumerado como `Usb0:` com o serial físico e como `Game:` com esse serial prefixado. Comparar cru faria a linha já gravada parecer de outro aparelho, e o hook reinseriria o caminho a cada boot.
-5. Quando o banco muda, o hook grava `.xbox-downloader\ready-to-play-v7.restart` no pendrive, confere que o arquivo ficou lá e só então reinicia o Aurora.
+4. Se necessário, insere os dois caminhos (ou atualiza profundidades legadas para `3` em `\games` e `2` em `\Content\0000000000000000`) sem substituir caminhos iguais pertencentes a outros dispositivos. Desde a `v8` faz o mesmo com `\Games` (`depth = 3`) em cada HD interno montado como `HddN:` (`Hdd1:`; nunca `HddX:`, `System:` ou `Flash:`) com serial não vazio, usando o serial do HD como `deviceid`: é a pasta para onde o envio pela rede (FTP) grava os jogos, e a Aurora do pendrive não a varre sem esse cadastro. O caminho é cadastrado mesmo que a pasta ainda não exista, e uma linha manual do cliente (`Hdd1\Games` em **Manage Paths**, em qualquer caixa) só tem a profundidade ajustada, sem segunda linha. Depois verifica `ScanAutoStart` em `SystemSettings`: o padrão do Aurora (`default.xex` 0.7b Rev1655, `0x823b7df8`) já é `"1"`, então o hook só grava `'1'` quando o valor estiver explicitamente em `'0'` (ex.: desmarcado por engano em **Manage Paths**). A comparação de `deviceid` usa o serial normalizado — sem o prefixo `_` e sem caixa —, porque o mesmo pendrive é enumerado como `Usb0:` com o serial físico e como `Game:` com esse serial prefixado. Comparar cru faria a linha já gravada parecer de outro aparelho, e o hook reinseriria o caminho a cada boot.
+5. Quando o banco muda, o hook grava `.xbox-downloader\ready-to-play-v8.restart` no pendrive, confere que o arquivo ficou lá e só então reinicia o Aurora.
 6. Na segunda inicialização, os caminhos já existem antes de o Content Manager carregar a biblioteca; nenhuma nova reinicialização é solicitada, e o hook **apaga** a marca de reinício.
 7. Em todo boot que não reinicia pelo item 5, o hook olha a varredura de Title Updates (ver abaixo).
 
@@ -135,7 +135,7 @@ horas, e desligar antes do fim faz recomeçar no boot seguinte (chamado #301). O
 dessa etapa e decide assim:
 
 - `TUScanAtBoot` em `0`: apaga a marca de tentativa, se houver;
-- em `1` (ou sem linha, que é o padrão) e sem marca: grava `.xbox-downloader\ready-to-play-v7.tuscan`
+- em `1` (ou sem linha, que é o padrão) e sem marca: grava `.xbox-downloader\ready-to-play-v8.tuscan`
   e deixa a varredura correr. Quem termina na primeira tentativa não vê diferença nenhuma;
 - em `1` com a marca: a tentativa anterior não terminou. O hook grava `TUScanAtBoot = 0`
   (`INSERT OR REPLACE`), apaga a marca e reinicia uma vez pelo mesmo caminho do item 5, porque o
@@ -161,14 +161,14 @@ Para atualizar um dispositivo criado por uma versão anterior:
 5. execute **Preparar** novamente e aguarde a verificação terminar;
 6. ejete com segurança, conecte ao Xbox 360, execute o BadAvatar e entre no perfil.
 
-A nova transação tem escopo de configuração `ready-to-play-v7`, portanto os arquivos de automação são instalados mesmo que uma preparação antiga esteja marcada como concluída. Nas execuções seguintes, qualquer arquivo ausente ou corrompido é reparado.
+A nova transação tem escopo de configuração `ready-to-play-v8`, portanto os arquivos de automação são instalados mesmo que uma preparação antiga esteja marcada como concluída. Nas execuções seguintes, qualquer arquivo ausente ou corrompido é reparado.
 
 O escopo subiu de `v3` para `v4` na 2.12.92 porque os bytes do hook mudaram, e o diário transacional
 que vive no pendrive recusa um plano com outro `planHash` sob o mesmo `transactionId`. O marcador
 gravado passou a ser `.xbox-downloader\ready-to-play-v4.marker`; o `v3` de uma preparação anterior
 continua no dispositivo sem uso e pode ser ignorado. Pelo mesmo motivo o escopo subiu para `v5` na
 2.12.121 (varredura de Title Updates interrompida), para `v6` (patches `contpatch`/`xblapatch`/`licpatch`
-no `launch.ini`) e para `v7` (profundidades `3`/`2` e autorreparo de `ScanAutoStart`); os marcadores antigos
+no `launch.ini`), para `v7` (profundidades `3`/`2` e autorreparo de `ScanAutoStart`) e para `v8` (`\Games` do HD interno); os marcadores antigos
 ficam sem uso do mesmo jeito.
 
 Para remover também o estado original deixado por preparações anteriores à 2.12.68, use a
@@ -204,9 +204,9 @@ O teste automatizado não substitui o ensaio em um Xbox 360 compatível. Em hard
 2. grave ao menos um jogo XEX em `\games` e um GOD em `\Content\0000000000000000`;
 3. confirme que o login no perfil abre o Aurora sem seleção manual de XEX;
 4. aceite a reinicialização única do Aurora no primeiro boot preparado;
-5. confirme os dois caminhos em **Content > Scan Paths** e a presença dos jogos;
+5. confirme os dois caminhos do pendrive em **Content > Scan Paths** (e `Hdd1\Games`, se o console tiver HD interno) e a presença dos jogos;
 6. reinicie novamente e confirme que não ocorre loop de reinicialização; confirme também que
-   `.xbox-downloader\ready-to-play-v7.restart` **desapareceu** do pendrive — a marca sobreviver a um
+   `.xbox-downloader\ready-to-play-v8.restart` **desapareceu** do pendrive — a marca sobreviver a um
    boot em que os caminhos já existiam significa que o hook não chegou ao trecho que a apaga;
 7. consulte `Aurora\Data\Logs\debug.log` e procure por `Load Success: XboxCompanionReady.lua` e por uma das mensagens `Xbox 360 Companion:`; `caminhos configurados; reiniciando Aurora.` deve aparecer **uma vez** por preparação, e `caminhos recadastrados sem reiniciar` só deve aparecer se o cadastro não estiver persistindo — nesse caso o laço foi contido, mas a causa continua de pé e o `debug.log` é o artefato a reportar;
    Num console com Title Updates no HD interno, desligue durante *"Escaneando ...\000B0000\..."* no

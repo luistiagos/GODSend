@@ -81,3 +81,44 @@ acima falhando. Conferir no Lua gerado (`node -e` sobre o `.js` compilado) que `
 - Jogo enviado com a Aurora ja aberta so aparece apos Scan Now ou reinicio (a Aurora varre no boot com AutoScan). O
   texto da fila/guia sobre isso e outro assunto.
 - Num RGH com `Hdd1:\Games` cheio, o 1o boot com o pendrive v8 passa a varrer esses jogos tambem (depth 3, limitado).
+- Sem `pcall` proprio em volta do trecho do HD: tudo o que ele usa (`FileSystem.GetDrives(false)`, os campos
+  `MountPoint`/`Serial`, `ensureScanPath`) ja roda antes, em `findCompanionDrive()` e no laco do pendrive; um erro ali
+  teria abortado antes. Se o revisor preferir o isolamento, e uma linha.
+- Na sessao dev rodei `npx tsc -p .` direto uma vez (fora do helper, contra a regra do prompt) para compilar o `.js` do
+  teste; so escreve os `.js` gitignored ao lado dos `.ts`. Dali em diante so `test:safety` e o `build` do helper.
+
+## Correção (pipeline 20261215-1901, rodada 1)
+
+- `src/electron-app/infrastructure/readyToPlayConfiguration.ts::generateAuroraReadyToPlayFilterLua`:
+  - `HDD_GAME_PATHS = { { path = "\\Games", depth = 3 } }` e `findInternalHardDriveSerials()`: percorre
+    `FileSystem.GetDrives(false)` e devolve o `Serial` de cada drive cujo `MountPoint` em minusculas casa `^hdd%d+:` e
+    tem serial nao vazio (pega `Hdd1:`; `HddX:`, `System:`, `Flash:`, `Game:`, `Usb0:` ficam de fora).
+  - `configureReadyToPlay()`: depois do laco de `READY_TO_PLAY_PATHS` (logo, so quando `findCompanionDrive()` achou o
+    pendrive), `ensureScanPath(path, <serial do HD>, depth)` para cada HD; o resultado soma em `pathsChanged`.
+    `ensureScanPath`, `restartOnce`, a guarda `.restart`, `ensureAutoScanEnabled` e `skipInterruptedTitleUpdateScan` nao
+    mudaram: USB e HD mudando no mesmo boot reiniciam uma vez; cadastro do HD que nao persiste cai no
+    "caminhos recadastrados sem reiniciar".
+  - Nao depende de `Hdd1:\Games\` existir. Lua 5.1 (o teste `luaparse` 5.1 continua verde).
+  - `READY_TO_PLAY_CONFIGURATION_VERSION` 7 -> 8 (marcador, `.restart` e `.tuscan` viram `v8`).
+- `src/electron-app/services/preparedDeviceCopy.ts::OUTDATED_CONFIGURATION_NOTICE.detail`: "Alguns jogos podem nao
+  aparecer ou nao funcionar no console ate atualizar (DLCs, jogos Arcade e os enviados pela rede para o HD do console).
+  Atualizar leva poucos minutos e nao apaga seus jogos: deixe “Formatar antes” desmarcado." (o pendrive v7 ja tem
+  contpatch; o texto antigo daria um motivo falso).
+- `src/server/infrastructure/ftp/client.go::TransferGame` / `::TransferXEX`: so o comentario ("the single folder Aurora
+  scans by default" -> o hook do pendrive cadastra `\Games` no HddN:; outra Aurora precisa do Manage Paths). Nenhuma
+  linha de codigo Go.
+- Doc-sync: `AGENTS.md` (item `readyToPlayConfiguration.ts`), `docs/READY-TO-PLAY-AURORA.md` (passo 4 da sequencia,
+  passo 5 do roteiro de teste no console, `v7` -> `v8` nos nomes de marca, historico de escopo), `docs/features.md`
+  (as duas frases "the folder Aurora scans", linhas 82 e 91), `CHANGELOG.md` `[Unreleased]` / `### Fixed`.
+- Testes (`tests/unit/readyToPlayConfiguration.test.cjs`): `v7` -> `v8`; `GetDrives` do console falso le
+  `console.drives` (padrao `Game:`/`Usb0:`, cenarios antigos intactos); assercoes estaticas de `\\Games` depth 3 e do
+  padrao `^hdd%d+:`; cenarios novos 1, 3, 4 (`\Games` e `\games` depth 7, e a mesma linha de outro aparelho intacta),
+  5 e 6 da task (o 2 e o teste antigo "grava profundidades 3 e 2", sem mudanca). `preparedDeviceCopy.test.cjs`: o
+  `detail` cita "pela rede", "HD do console" e "nao aparecer".
+- Ajuste ao plano de teste: nenhum. Os rows do pendrive sao gravados com o serial do `Game:` (`_ABC123`), como ja era;
+  o teste novo compara com isso.
+
+## Estado
+
+- Feito: hook, versao 8, aviso, comentario Go, docs, CHANGELOG, testes e mutacoes (ver `## Validacao`).
+- Falta: commit do fix, `build` do helper, commit `validacao:` e `entregar --bug TASK-0046` (abre a revisao xhigh).

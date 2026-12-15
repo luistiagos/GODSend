@@ -70,14 +70,17 @@ export const DEVICE_STATE_BADGE: Record<
 /**
  * Pendrive/HD preparado por uma versão anterior do app (`readyToPlayOutdated` da lista de
  * dispositivos): o `launch.ini` antigo não tem `contpatch`/`xblapatch`/`licpatch`, e DLC e Arcade
- * não ativam. Vale para LT e RGH, então não afirma desbloqueio. O conserto é o preparo SEM
- * formatar, que regrava a configuração e não apaga jogos
- * [[badavatar-pendrive-antigo-nunca-recebe-launch-ini-com-contpatch-e-licpatch_2026-12-14T13-00]].
+ * não ativam; o hook anterior à v8 também não cadastra o `\Games` do HD interno, para onde vai o
+ * envio pela rede. O texto cita os dois sem afirmar qual vale para este pendrive. Vale para LT e
+ * RGH, então não afirma desbloqueio. O conserto é o preparo SEM formatar, que regrava a
+ * configuração e não apaga jogos
+ * [[badavatar-pendrive-antigo-nunca-recebe-launch-ini-com-contpatch-e-licpatch_2026-12-14T13-00]]
+ * [[aurora-jogos-enviados-por-ftp-ao-hdd1-de-lt-nao-aparecem-porque-hdd1-games-nao-e-caminho-de-varredura_2026-12-15T11-40]].
  */
 export const OUTDATED_CONFIGURATION_NOTICE = {
   title: "A configuração deste pendrive é de uma versão antiga do app",
   detail:
-    "DLCs e jogos Arcade podem não funcionar no console até atualizar. Atualizar leva poucos minutos e não apaga seus jogos: deixe “Formatar antes” desmarcado.",
+    "Alguns jogos podem não aparecer ou não funcionar no console até atualizar (DLCs, jogos Arcade e os enviados pela rede para o HD do console). Atualizar leva poucos minutos e não apaga seus jogos: deixe “Formatar antes” desmarcado.",
   action: "Atualizar a configuração do pendrive",
 };
 

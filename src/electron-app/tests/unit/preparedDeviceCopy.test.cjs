@@ -114,3 +114,13 @@ test("o aviso de configuracao antiga nao afirma desbloqueio e manda nao formatar
   assert.match(detail, /Formatar antes/);
   assert.match(detail, /desmarcado/);
 });
+
+// [[aurora-jogos-enviados-por-ftp-ao-hdd1-de-lt-nao-aparecem-porque-hdd1-games-nao-e-caminho-de-varredura_2026-12-15T11-40]]
+// Um pendrive v7 ja tem contpatch: o aviso nao pode dar so DLC/Arcade como motivo. A v8 cadastra o
+// HD interno, para onde vai o envio pela rede.
+test("o aviso de configuracao antiga cita os jogos enviados pela rede para o HD", () => {
+  const { detail } = OUTDATED_CONFIGURATION_NOTICE;
+  assert.match(detail, /pela rede/);
+  assert.match(detail, /HD do console/);
+  assert.match(detail, /n[aã]o aparecer/);
+});
