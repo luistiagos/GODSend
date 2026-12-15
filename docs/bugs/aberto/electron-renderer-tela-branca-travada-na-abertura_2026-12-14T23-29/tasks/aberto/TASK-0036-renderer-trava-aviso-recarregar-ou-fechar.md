@@ -78,3 +78,38 @@ Na Aceitação (`## Roteiro E2E` do doc): Home aberta, `showDialog` trocado por 
 escolhida), renderer travado por laço JS + `unresponsive`. Sinais: stub chamado ~10 s depois com os textos em
 português; resposta 0 -> pid do renderer novo (`getOSProcessId`) e Home renderizada de novo, backend no mesmo PID;
 resposta 2 -> `before-quit` no log e o processo sai. Na base: stub nunca chamado e a janela segue travada.
+
+## Estado
+
+**2026-12-15 — análise concluída, implementação a começar.**
+
+Símbolos abertos (base `ad0ebb5f`, com a TASK-0035 já integrada):
+- `src/electron-app/app/window.ts::watchRendererHealth` (l. 81-197) — deps `log/report/now/isQuitting/metrics`;
+  `unresponsive` grava `unresponsiveSince` e reporta; `responsive` zera e reporta a duração; `render-process-gone`
+  reporta `renderer gone` e recarrega com trava de 60 s (`lastReloadAt`). Retorna `void` hoje.
+- `window.ts::focusMainWindow` (l. 40-49) — restore/show/focus só da `mainWindow` do módulo.
+- `window.ts::setIsQuitting`/`getIsQuitting` — flag do módulo; `bootstrap.ts` (l. 218-222) faz `setIsQuitting(true);
+  app.quit()` no "Sair" da bandeja; `quitLifecycle.ts::createBeforeQuitHandler` para o backend no `before-quit`.
+- `bootstrap.ts::bootstrapApp` `second-instance` (l. 163-170) — loga o estado e chama `focusMainWindow()`.
+- Electron 42.4.1 (`electron.d.ts`): `dialog.showMessageBox(window, options): Promise<MessageBoxReturnValue>`
+  (l. 7727); `MessageBoxOptions.signal` — abortado, o diálogo "se comporta como cancelado" (resolve com `cancelId`,
+  l. 21983): por isso o código distingue "abortado" de "Esperar" por `signal.aborted`, não pela resposta.
+  `forcefullyCrashRenderer()` (l. 17908) emite `render-process-gone` com `killed`/`crashed`.
+- Testes rodam `window.js` em Node puro: `require("electron")` ali é uma string, então todo padrão que usa
+  `dialog`/`app` tem de resolver na hora da chamada (lambda), nunca na carga do módulo.
+
+Decisões:
+- Recarregar = o plano (opção B): flag `recoveryRequested` + `forcefullyCrashRenderer()`; o handler de
+  `render-process-gone` consome o flag: loga, não reporta, recarrega 1x sem olhar nem armar a trava de 60 s (a trava é
+  das recargas automáticas). Reusa o caminho de recarga pós-crash já provado no E2E de 2026-10-12.
+- `render-process-gone` (qualquer motivo) encerra a trava: cancela o timer, aborta o aviso e zera `unresponsiveSince`
+  (o renderer travado não existe mais; sem isso o `second-instance` veria `unresponsive=true` depois da recarga).
+- Timer: deps `setTimer`/`clearTimer` (padrão `setTimeout`/`clearTimeout`). Segundo `unresponsive` com timer ou
+  aviso já ativo não rearma (nunca dois avisos).
+- `watchRendererHealth` passa a devolver `{ isUnresponsive, showHangDialogNow }`; `createMainWindow` guarda o da
+  janela principal; `window.ts::restoreMainWindowForSecondInstance` leva o corpo do handler de `second-instance`
+  (log com `unresponsive=<bool>`, foca e, travado, abre o aviso na hora) para ser testável sem o `bootstrap.ts`.
+
+Falta: implementar `window.ts` + `bootstrap.ts`, testes em `rendererHealth.test.cjs` e `singleInstance.test.cjs`,
+`docs/features.md`, `CHANGELOG.md`, build do helper, `node --test` dos 3 arquivos, `test:safety`, `## Validacao`,
+`entregar --bug TASK-0036`.
