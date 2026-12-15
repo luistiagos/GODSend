@@ -1,5 +1,6 @@
 ---
 fecha_por: dono
+tasks: [TASK-0046]
 ---
 # Bug: no Xbox 360 LT com BadAvatar, o jogo enviado por FTP vai para `Hdd1\Games`, mas a Aurora do pendrive só varre os caminhos do USB, e o jogo "Pronto" não aparece
 
@@ -105,3 +106,112 @@ instalação do cliente, e o mesmo vale.
 3. Teste: com `settings.db` sem `Hdd1`, um envio FTP deixa `scanpaths` com `\Xbox360\System\Hdd1\Games`, sem
    duplicar se já existir.
 4. Validação em console LT real: enviar um jogo por FTP e vê-lo na Aurora sem tocar no Manage Paths.
+
+## Planejamento (pipeline 20261215-1901, 2026-12-15)
+
+**Veredito:** corrigir — 1 task `implementacao` (`hook-cadastra-hdd-games`): o hook `XboxCompanionReady.lua` que o
+preparo grava no pendrive passa a cadastrar `\Games` (depth 3) em cada HD interno `HddN:` montado, com o serial do
+HD como `deviceid`, pelo mesmo `ensureScanPath`/`restartOnce` de hoje. A configuracao sobe para v8 (o pendrive v7
+recebe o aviso "configuracao antiga" e se atualiza sem formatar). O comentario/doc que dizem que `Games` e
+"a pasta que a Aurora varre por padrao" sao corrigidos.
+**Complexidade:** media — logica nova no hook Lua do preparo (boot do console com reinicio protegido), sem mexer em
+formatacao nem no pipeline de gravacao; o resto e texto e doc.
+**Severidade:** medio — todo jogo enviado por FTP ao HD de um LT termina "Pronto" e nao aparece; ha contorno
+(cadastrar `Hdd1\Games` a mao no Manage Paths), e so atinge o subconjunto que usa o envio pela rede.
+**Arquivos a alterar (reserva da onda):** por task, no plan.json:
+- `src/electron-app/infrastructure/readyToPlayConfiguration.ts` — Lua gerado cadastra `\Games` nos `HddN:`; versao 7 -> 8
+- `src/electron-app/tests/unit/readyToPlayConfiguration.test.cjs` — v7 -> v8 e cenarios com `Hdd1:` no console falso
+- `src/electron-app/services/preparedDeviceCopy.ts` — `OUTDATED_CONFIGURATION_NOTICE.detail` deixa de falar so de DLC/Arcade
+- `src/electron-app/tests/unit/preparedDeviceCopy.test.cjs` — assercao do texto novo
+- `src/server/infrastructure/ftp/client.go` — comentario de `TransferGame`/`TransferXEX` ("the single folder Aurora scans by default")
+- `AGENTS.md`, `docs/READY-TO-PLAY-AURORA.md`, `docs/features.md` — doc-sync do hook e da afirmacao falsa
+
+### Causa raiz (simbolos abertos)
+- `src/server/infrastructure/ftp/client.go::TransferGame` — grava GOD em `/<drive>/Games/<nome> - <TitleID>/00007000/...`
+  (`contentDir = godDir/<TitleID>`, `rel` a partir dele); `::TransferXEX` grava em `/<drive>/Games/<pasta>/`. Drive padrao
+  `Hdd1:`. Nenhum dos dois (nem `ExecutePendingFTPJob`, que os chama) toca em `scanpaths`. Em erro, devolvem o erro do
+  upload; nada de Aurora.
+- `src/electron-app/infrastructure/readyToPlayConfiguration.ts::generateAuroraReadyToPlayFilterLua` — Lua carregado como
+  Content Filter no boot da Aurora do pendrive. `findCompanionDrive()` acha o pendrive (marcador + serial do `Game:`);
+  `READY_TO_PLAY_PATHS` = `\games` (3) e `\Content\0000000000000000` (2), cadastrados SO com o `deviceId` do pendrive.
+  `ensureScanPath(path, deviceId, depth)` compara path em minusculas e `normalizedSerial(deviceid)`; existe com outra
+  depth -> `UPDATE` e devolve true; existe igual -> false; nao existe -> `insertScanPath` (true se gravou).
+  `configureReadyToPlay()` reinicia uma vez (`restartOnce`, marca `.restart` no pendrive) quando algo mudou. Tudo dentro
+  de `pcall`: erro vira so um `print`.
+- Usado so por `src/electron-app/services/fixedBadAvatarPreparationService.ts` (linhas 884/924: preparo BadAvatar e
+  RGH-only), que grava o hook em `Aurora/User/Scripts/Content/Filters/XboxCompanionReady.lua`.
+- `src/electron-app/services/preparedDeviceState.ts::hasOutdatedReadyToPlayConfiguration` — marcador `ready-to-play-v<N>`
+  sem o atual = configuracao antiga; a Home/BadAvatar mostram `preparedDeviceCopy.ts::OUTDATED_CONFIGURATION_NOTICE` e
+  levam ao preparo sem formatar. Subir `READY_TO_PLAY_CONFIGURATION_VERSION` e o que faz o pendrive v7 do cliente receber o
+  hook novo; o texto atual ("DLCs e jogos Arcade podem nao funcionar") ficaria falso para quem ja tem v7.
+- Conclusao: a Aurora do pendrive (LT, e RGH com pendrive do Companion) so conhece os caminhos do USB; o FTP grava no HD
+  e ninguem cadastra o HD.
+
+### Provas (comando literal -> resultado)
+- `grep -rn "generateAuroraReadyToPlayFilterLua\|READY_TO_PLAY_CONFIGURATION_VERSION" src --include=*.ts --include=*.go`
+  -> so `readyToPlayConfiguration.ts` e `fixedBadAvatarPreparationService.ts` (o hook e do preparo, nao do FTP).
+- `sed -n 360,545p src/server/infrastructure/ftp/client.go` -> `godSubPath := "Games"`, `xexSubPath := "Games"`, sem SQL.
+- `grep -rn "TransferContent(" src/server` -> so `ExecutePendingFTPJob` (`case "content"`): conteudo de instalacao/DLC
+  em `Content/0000000000000000/<TID>/<tipo>`, lido pelo proprio jogo, nao listado pela Aurora como jogo: nao e variante.
+- `docs/READY-TO-PLAY-AURORA.md` linha 93: o `settings.db` do FreeStyle tinha "cinco seriais de dispositivo de um HD
+  interno (`Hdd1:`)" e linha 233: o `FixClonedDrive` oficial le `scanpaths.DeviceId` e corrige pelo serial de
+  `FileSystem.GetDrives(false)` em HD clonado -> o `deviceid` de um caminho no HD e o serial que o `GetDrives(false)` da
+  para o `Hdd1:`, o mesmo mecanismo do pendrive.
+- `src/electron-app/assets/badavatar-1.3/Aurora/Data/Logs/debug.log` linhas 13-16: mounts `Usb0:`, `Flash:`, `System:`,
+  `Game:` com serial (console sem HD); `HddX:`/`System:` sao particoes de sistema: o filtro tem de ser `^hdd%d+:`.
+- Profundidade: GOD do FTP fica em `Games\<nome> - <TID>\00007000\<MediaID>` (nivel 2) e XEX em `Games\<pasta>\default.xex`
+  (nivel 1): `depth = 3`, a mesma do `\games` do USB (AGENTS.md: nao subir), cobre os dois e o multidisco.
+
+### Hipoteses descartadas (e por que)
+- **Cadastrar pelo FTP, no fim do envio** (opcao 1 do doc): o Go so tem FTP. Baixar/editar/subir o `settings.db` com a
+  Aurora rodando disputa o arquivo aberto por ela (ela regrava da memoria); e um script Lua subido pelo FTP so roda no
+  proximo boot, que e exatamente quando o hook do pendrive ja roda. Sem ganho e com risco de corromper o banco.
+- **Cadastrar so se `Hdd1:\Games\` existir:** exigiria mais um boot (o FTP cria a pasta depois do boot) e nao evita nada:
+  caminho cadastrado sem pasta e varredura vazia. Cadastrar sempre que o HD estiver montado.
+- **Variante `Hdd1\Content\0000000000000000`:** o FTP de `content` grava pacote de instalacao/DLC (00000002), que o jogo
+  le sozinho; nao ha jogo listavel ali vindo do app.
+- **Variante "RGH com Aurora no HD do cliente":** o app nunca grava hook nessa Aurora (so no pendrive que prepara); nao
+  ha conserto previsivel aqui (ver Observacoes da task).
+- **H1/H2 do doc (3 jogos sem listar com o caminho a mao; "0 de 0")**: nao sao este defeito e nao se provam sem o
+  `debug.log` da Aurora; ficam como estao no doc. O fix nao promete que jogo enviado com a Aurora ja aberta aparece sem
+  Scan/reinicio (a Aurora so varre no boot com AutoScan ou no Scan Now).
+
+### Tarefas
+- [ ] `hook-cadastra-hdd-games` (implementacao) — `readyToPlayConfiguration.ts::generateAuroraReadyToPlayFilterLua`
+  cadastra `\Games` depth 3 em cada `HddN:` com serial; versao 8; aviso de configuracao antiga generico; comentario do
+  `client.go` e docs — prova: cenarios novos no harness fengari+sql.js de `readyToPlayConfiguration.test.cjs`.
+
+### Plano de teste
+- **Offline (sem slot):** `node --test tests/unit/readyToPlayConfiguration.test.cjs tests/unit/preparedDeviceCopy.test.cjs
+  tests/unit/preparedDeviceState.test.cjs` com os cenarios da task (console falso com `Hdd1:`): HD presente -> 3 linhas e
+  1 reinicio, boot seguinte sem reinicio; sem HD -> exatamente as 2 linhas de hoje; `HddX:`/serial vazio ignorados;
+  linha manual `\Games` depth 7 do HD -> vira 3 sem duplicar; pendrive nao identificado -> nada no HD.
+- **T2 reproducao como o usuario (E2E, no slot):** ver `## Roteiro E2E` (preparo do pendrive de teste pela tela
+  BadAvatar USB e o hook gravado nele executado no console falso). O envio FTP ao console e a Aurora listando o jogo so
+  o console prova: falta para close (fecha_por dono).
+- **Controle positivo:** na base (`deploy --at-base`), o hook gravado no pendrive tem `ready-to-play-v7` e, executado com
+  `Hdd1:` no console falso, deixa `scanpaths` sem linha do HD.
+- **T3 regressao direcionada:** `go test -count=1 ./...` (src/server) e `npm --prefix src/electron-app run test:safety`;
+  todos os cenarios antigos do hook (TUScan, ScanAutoStart, laco de reinicio) verdes; pendrive v7 mostra o aviso de
+  configuracao antiga e o preparo sem formatar nao apaga `games/`.
+
+### Sessoes seguintes
+- dev: effort high, ultrathink sim — logica de boot com reinicio unico e varios caminhos (HD ausente, serial vazio, linha
+  manual, cadastro que nao persiste); erro vira laco de reinicio no console do cliente, que aqui nao se testa.
+- teste: (modo lote) Aceitacao pelo roteiro E2E.
+
+## Roteiro E2E
+
+Sem console de teste: o envio FTP e a Aurora listando o jogo ficam para o dono (`fecha_por: dono`). O que esta maquina prova e o hook que o PRODUTO grava no pendrive do cliente, pelo caminho do usuario (tela BadAvatar USB), e o aviso que leva o pendrive antigo a se atualizar.
+
+**Disco:** so o pendrive de teste `USB DISK 2.0`, serial `247700023090` (lock `C:\projects\.pendrive-teste-247700023090.lock`). Ausente/ocupado: faca so os passos 4 e 5 com o Lua gerado pelo modulo compilado da lane/base (`generateAuroraReadyToPlayFilterLua()`) e registre o preparo como falta para close.
+
+1. **Controle positivo (base, `deploy --at-base`):** `npm start` na pasta da base. Tela **BadAvatar USB**, escolher o pendrive de teste (confirmado pelo serial), **Formatar antes** desmarcado, preparar ate "Pronto". No pendrive: `.xbox-downloader\ready-to-play-v7.marker` e `Aurora\User\Scripts\Content\Filters\XboxCompanionReady.lua` sem nenhum cadastro de HD (`hdd` nao aparece no Lua).
+2. Executar esse `XboxCompanionReady.lua` do pendrive no console falso do teste (`tests/unit/readyToPlayConfiguration.test.cjs`: fengari + sql.js; spec descartavel na evidencia) com `GetDrives` = `Game:` (`_SERIAL`), `Usb0:` (`SERIAL`) e `Hdd1:` (`HDD999`): **sinal do sintoma** = `scanpaths` com so `\games` e `\Content\0000000000000000` do pendrive, nenhuma linha com `DeviceId = HDD999`. Fechar o app da base (so o PID aberto).
+3. **Lane:** `npm start` na lane com o pendrive v7 do passo 1 conectado. Home e tela BadAvatar USB mostram o aviso "A configuracao deste pendrive e de uma versao antiga do app" com o texto novo (cita jogos enviados pela rede para o HD); print da janela.
+4. Clicar **Atualizar a configuracao do pendrive**, **Formatar antes** desmarcado, ate "Pronto". No pendrive: `ready-to-play-v8.marker` presente; a pasta `games\` (Street Fighter do pacote) intacta; o `XboxCompanionReady.lua` regravado.
+5. Executar o Lua do passo 4 no mesmo console falso: **correto** = 3 linhas, a terceira `\Games` depth 3 com `DeviceId = HDD999`; 1 reinicio no 1o boot; 2o boot sem reinicio e sem linha duplicada. Com `GetDrives` sem `Hdd1:`, exatamente as 2 linhas do pendrive.
+
+**Regressao direcionada:** `go test -count=1 ./...` em `src/server` rc 0; `npm --prefix src/electron-app run test:safety` sem `fail` novo (inclui os cenarios antigos do hook: TUScanAtBoot, ScanAutoStart, laco de reinicio); o aviso de configuracao antiga NAO aparece depois do passo 4 (pendrive v8); logs do app dev sem erro novo do preparo.
+
+**Falta para close (dono/cliente):** num LT com BadAvatar v8, enviar um jogo por FTP para `Hdd1:` e, apos reiniciar a Aurora, ve-lo na lista sem tocar no Manage Paths.
