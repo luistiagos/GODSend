@@ -63,3 +63,32 @@ entre regioes; com a entrada nova o `(USA) (Disc 2)` sozinho passa a falhar com 
 ## Plano de teste da task
 
 Offline: os testes acima. E2E fica no Roteiro E2E da demanda (Aceitacao).
+
+## Estado
+
+**2026-12-15, dev (execucao 20261215-0214), antes da primeira edicao de codigo.** Plano conferido contra o codigo; nada o
+desmente.
+
+Simbolos abertos:
+- `models/compat.go::mandatoryInstallDiscs` (L449) so tem `0x545408A7`; `MandatoryInstallDiscInfo` tem `TitleID`,
+  `ContentType`, `DiscNumber`, `Packages`, `Titles`. Unicos leitores de `RequiresMandatoryInstallDisc`:
+  `helpers.go::isInstallDiscFolder` (L368; para o Alien ja era `true` via `DiscCompat {0x5345085E,1}` = content, sem
+  mudanca), `companion_content.go::mandatorySpec` (L317, usado por `nameInstallSet` e `mandatoryPayloadProblem`) e
+  `companion_content.go::requireInstallContent` (L399; `!ok -> return nil`, por isso o Alien nunca era conferido).
+- `requireInstallContent`: `delivered` contem o conjunto -> log "gravado neste job"; destino lido e completo ->
+  "conferido no destino"; destino lido e incompleto, sem tarefa do Disco 1 na fila -> `release incompleta: ... do
+  Disco 1 em Content/0000000000000000/5345085E/00000002 ... (faltam ...)`. `app/user_error.go` (L22, L39-42) traduz
+  pelo `do Disco N em Content/`.
+- `helpers/multi_disc.go::InstallSetProblem` confere so os nomes listados (DLC `LIVE` de hash nao atrapalham);
+  `NameInstallSet` renomeia por TitleID+tipo+nome STFS `0x411`; `FindCompanionContentPayloads` pega o `Content/` ao
+  lado do `default.xex` (`GameRootContentDir`), que e o layout do zip PT-BR.
+- Disco 1 nao e cobrado: ISO do Disco 1 -> `disc_layout.go::resolveISOInstallType` da `content` (DiscCompat), e o
+  caminho de conteudo passa a pasta de pacotes como `gameFolder`, onde `playableTitleID` da 0. Mesmo mecanismo ja
+  testado para o GTA V (`DiscCompat {0x545408A7,1}` = content), entao o Alien herda os caminhos do GTA V.
+- Helpers de teste: `install_content_test.go` (`newInstallContentService`, `localDestination`, `writeInstallPackage`,
+  `installPackageBytes`, `warningOf`), `ztm_release_test.go::writeXEXDisc` (TitleID + numero do disco),
+  `install_set_names_test.go::namedPackageBytes` (fixo no GTA V; o teste novo tem o proprio, com TitleID do Alien).
+
+Proximo passo: (1) entrada em `compat.go::mandatoryInstallDiscs` + comentario; (2) `compat_test.go::TestMandatoryInstallDiscNamesEveryAlienIsolationPackage`;
+(3) `services/pipeline/install_content_alien_test.go` (4 cenarios do "O que mudar" item 3); (4) AGENTS.md,
+`multi-disc-compatibility.md`, CHANGELOG; (5) validacao (revertendo so a entrada) e `entregar --bug TASK-0038`.
