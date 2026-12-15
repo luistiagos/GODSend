@@ -1,6 +1,6 @@
 ---
 fecha_por: dono
-tasks: [TASK-0035, TASK-0036]
+tasks: [TASK-0035, TASK-0036, TASK-0041]
 ---
 
 # Bug: a janela do app abre branca e trava logo depois de iniciar (2.12.151, Windows 10) - passada 1, causa não provada
