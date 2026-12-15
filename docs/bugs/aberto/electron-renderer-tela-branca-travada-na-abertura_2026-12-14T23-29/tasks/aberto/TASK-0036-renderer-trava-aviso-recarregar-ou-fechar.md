@@ -113,3 +113,28 @@ Decisões:
 Falta: implementar `window.ts` + `bootstrap.ts`, testes em `rendererHealth.test.cjs` e `singleInstance.test.cjs`,
 `docs/features.md`, `CHANGELOG.md`, build do helper, `node --test` dos 3 arquivos, `test:safety`, `## Validacao`,
 `entregar --bug TASK-0036`.
+
+## Correcao (pipeline 20261215-0214, rodada 1)
+
+- `src/electron-app/app/window.ts::watchRendererHealth` — novas deps `setTimer`/`clearTimer`/`showDialog`/`quit`
+  (padrões resolvidos na hora da chamada: `dialog.showMessageBox(w, o)`; `setIsQuitting(true); app.quit()`), constante
+  exportada `RENDERER_HANG_DIALOG_DELAY_MS = 10_000`. `unresponsive` arma o timer (se não há timer nem aviso);
+  `responsive` e `render-process-gone` cancelam o timer e abortam o aviso aberto (`AbortController` em
+  `MessageBoxOptions.signal`). O timer, com o renderer ainda travado, janela viva e `!isQuitting()`, mostra a janela
+  (`revealWindow`) e abre o aviso (`HANG_DIALOG_OPTIONS`: warning, 3 botões, `defaultId 0`, `cancelId 1`, `noLink`).
+  Log `RENDERER hang dialog choice=<reload|wait|quit|aborted>` (abortado é distinguido por `signal.aborted`, porque o
+  Electron resolve o aviso abortado como cancelado). 0 = flag `recoveryRequested` + `wc.forcefullyCrashRenderer()`;
+  o `render-process-gone` consome o flag: loga `(hang recovery requested by the user)`, não reporta, recarrega 1x
+  (`reloading after hang recovery`) sem consultar nem armar a trava de 60 s. 1/Esc = rearma o timer se ainda travado.
+  2 = `quit()`. Resposta depois de começar a sair ou com a janela destruída não age. Devolve
+  `RendererHealth { isUnresponsive, showHangDialogNow }`.
+- `window.ts::revealWindow` (novo, extraído de `focusMainWindow`, comportamento igual);
+  `window.ts::restoreMainWindowForSecondInstance` (novo: o corpo do handler `second-instance`, log com
+  `unresponsive=<bool>`, foca e, travado, abre o aviso na hora); `createMainWindow` guarda o `RendererHealth` da janela
+  principal; `setMainWindowForTesting(win, health?)`.
+- `src/electron-app/app/bootstrap.ts::bootstrapApp` — `second-instance` chama `restoreMainWindowForSecondInstance()`.
+- `docs/features.md` (Desktop app, How) e `CHANGELOG.md` `[Unreleased]`/`### Fixed`.
+- Testes: `tests/unit/rendererHealth.test.cjs` (setup com timers/diálogo/quit falsos; 15 casos novos) e
+  `tests/unit/singleInstance.test.cjs` (3 casos de `second-instance`).
+- Ajuste ao Plano de teste: nenhum. No E2E, o stub `dialog.showMessageBox` do roteiro funciona porque o padrão resolve
+  `dialog.showMessageBox` a cada chamada.

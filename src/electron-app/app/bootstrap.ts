@@ -86,7 +86,7 @@ import {
   addOutputLine,
 } from "../services/backendClient";
 import { autoUploadAuroraAssets, doAuroraLibrarySync } from "../services/autoSyncService";
-import { createMainWindow, setIsQuitting, getMainWindow, focusMainWindow } from "./window";
+import { createMainWindow, setIsQuitting, getMainWindow, restoreMainWindowForSecondInstance } from "./window";
 import { createBeforeQuitHandler } from "./quitLifecycle";
 import { checkPendingUpdateResult } from "../services/autoUpdateService";
 import { reportLauncherFailures } from "../services/portableLauncherReport";
@@ -160,14 +160,9 @@ function registerIpcHandlers(): void {
 export function bootstrapApp(): void {
   // Window/renderer state and GPU crashes go to the log so a blank window can be
   // diagnosed ([[electron-main-janela-branca-ao-reabrir-com-o-app-ja-aberto-sem-telemetria-do-renderer_2026-10-07T21-48]]).
-  app.on("second-instance", () => {
-    const win = getMainWindow();
-    const state = win && !win.isDestroyed()
-      ? `minimized=${win.isMinimized()} visible=${win.isVisible()} crashed=${win.webContents.isCrashed()} loading=${win.webContents.isLoading()}`
-      : "window=none";
-    appendAppEvent("LIFECYCLE", `second-instance event received; restoring and focusing window ${state}`);
-    focusMainWindow();
-  });
+  // With the renderer hung, the hang dialog opens right away instead of handing
+  // back the same frozen window ([[electron-renderer-tela-branca-travada-na-abertura_2026-12-14T23-29]]).
+  app.on("second-instance", () => restoreMainWindowForSecondInstance());
 
   app.on("child-process-gone", (_event, details) => {
     if (details.type !== "GPU" || details.reason === "clean-exit") return;

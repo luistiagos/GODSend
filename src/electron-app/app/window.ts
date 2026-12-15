@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell } from "electron";
+import { app, BrowserWindow, dialog, shell } from "electron";
 import path from "path";
 
 import { showTrayBalloon } from "../infrastructure/electronTray";
@@ -9,6 +9,7 @@ import { reportError } from "../infrastructure/telemetry";
 import { setMainWindowRef } from "../services/backendClient";
 
 let mainWindow: BrowserWindow | null = null;
+let mainRendererHealth: RendererHealth | null = null;
 let isQuitting = false;
 
 /**
@@ -28,9 +29,20 @@ export function getMainWindow(): BrowserWindow | null {
   return mainWindow;
 }
 
-/** Testing hook to set the main window reference. */
-export function setMainWindowForTesting(win: any): void {
+/** Testing hook to set the main window reference (and its renderer health watcher). */
+export function setMainWindowForTesting(win: any, health: RendererHealth | null = null): void {
   mainWindow = win;
+  mainRendererHealth = health;
+}
+
+function revealWindow(win: BrowserWindow): void {
+  if (win.isMinimized()) {
+    win.restore();
+  }
+  if (!win.isVisible()) {
+    win.show();
+  }
+  win.focus();
 }
 
 /**
@@ -39,13 +51,23 @@ export function setMainWindowForTesting(win: any): void {
  */
 export function focusMainWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (mainWindow.isMinimized()) {
-    mainWindow.restore();
-  }
-  if (!mainWindow.isVisible()) {
-    mainWindow.show();
-  }
-  mainWindow.focus();
+  revealWindow(mainWindow);
+}
+
+/**
+ * second-instance (the user opened the exe again): restore the window and, if
+ * its renderer is hung, show the hang dialog right away instead of handing back
+ * the same frozen window ([[electron-renderer-tela-branca-travada-na-abertura_2026-12-14T23-29]]).
+ */
+export function restoreMainWindowForSecondInstance(log: (category: string, message: string) => void = appendAppEvent): void {
+  const win = mainWindow;
+  const unresponsive = mainRendererHealth?.isUnresponsive() ?? false;
+  const state = win && !win.isDestroyed()
+    ? `minimized=${win.isMinimized()} visible=${win.isVisible()} crashed=${win.webContents.isCrashed()} loading=${win.webContents.isLoading()} unresponsive=${unresponsive}`
+    : "window=none";
+  log("LIFECYCLE", `second-instance event received; restoring and focusing window ${state}`);
+  focusMainWindow();
+  if (unresponsive) mainRendererHealth?.showHangDialogNow();
 }
 
 
@@ -65,7 +87,36 @@ export interface RendererHealthDeps {
   now: () => number;
   isQuitting: () => boolean;
   metrics: () => Electron.ProcessMetric[];
+  setTimer: (fn: () => void, ms: number) => unknown;
+  clearTimer: (handle: unknown) => void;
+  showDialog: (win: BrowserWindow, options: Electron.MessageBoxOptions) => Promise<{ response: number }>;
+  quit: () => void;
 }
+
+/** What the rest of the main process may ask about the renderer of a watched window. */
+export interface RendererHealth {
+  isUnresponsive: () => boolean;
+  /** Opens the hang dialog now if the renderer is hung and no dialog is open. */
+  showHangDialogNow: () => void;
+}
+
+/** How long a hang lasts before the user is asked what to do (a slow PC may just be loading). */
+export const RENDERER_HANG_DIALOG_DELAY_MS = 10_000;
+
+const HANG_DIALOG_OPTIONS: Electron.MessageBoxOptions = {
+  type: "warning",
+  title: "Xbox 360 Companion",
+  message: "O Xbox 360 Companion parou de responder",
+  detail:
+    "A janela do app travou (ficou em branco ou parada). Os downloads continuam funcionando.\n\n" +
+    "• Recarregar a janela: abre a tela de novo, sem parar os downloads.\n" +
+    "• Esperar: se o computador estiver lento, dê mais um tempo.\n" +
+    "• Fechar o app: se voltar a travar, feche o app, confira se o antivírus bloqueou o Xbox 360 Companion e abra o app de novo.",
+  buttons: ["Recarregar a janela", "Esperar", "Fechar o app"],
+  defaultId: 0,
+  cancelId: 1,
+  noLink: true,
+};
 
 const RENDERER_RELOAD_COOLDOWN_MS = 60_000;
 const MAX_CONSOLE_ERROR_LINES = 50;
@@ -77,8 +128,13 @@ const MAX_CONSOLE_ERROR_CHARS = 500;
  * the window restored from the tray is not left blank. Without this a white
  * window left no trace at all in the log ([[electron-main-janela-branca-ao-reabrir-com-o-app-ja-aberto-sem-telemetria-do-renderer_2026-10-07T21-48]]).
  * Reloading does not restart the backend: bootstrap starts it on a `once`.
+ *
+ * A renderer still hung RENDERER_HANG_DIALOG_DELAY_MS after `unresponsive` gets
+ * a native dialog (the main process is free): Recarregar / Esperar / Fechar o
+ * app. Before it, a hung window stayed white forever and X only hid it to the
+ * tray ([[electron-renderer-tela-branca-travada-na-abertura_2026-12-14T23-29]]).
  */
-export function watchRendererHealth(win: BrowserWindow, deps: Partial<RendererHealthDeps> = {}): void {
+export function watchRendererHealth(win: BrowserWindow, deps: Partial<RendererHealthDeps> = {}): RendererHealth {
   const {
     log = appendAppEvent,
     report = (component: string, file: string, method: string, message: string, extraLogs: string[] = []) =>
@@ -86,11 +142,84 @@ export function watchRendererHealth(win: BrowserWindow, deps: Partial<RendererHe
     now = Date.now,
     isQuitting: quitting = getIsQuitting,
     metrics = () => app.getAppMetrics(),
+    setTimer = (fn: () => void, ms: number) => setTimeout(fn, ms),
+    clearTimer = (handle: unknown) => clearTimeout(handle as NodeJS.Timeout),
+    // Resolved at call time: tests (plain Node) have no `dialog`, and the E2E stubs it.
+    showDialog = (w: BrowserWindow, o: Electron.MessageBoxOptions) => dialog.showMessageBox(w, o),
+    // Same path as the tray's "Sair": before-quit then stops the backend.
+    quit = () => {
+      setIsQuitting(true);
+      app.quit();
+    },
   } = deps;
   const wc = win.webContents;
   let lastReloadAt = -Infinity;
   let unresponsiveSince: number | null = null;
   let consoleErrorLines = 0;
+  let hangTimer: unknown = null;
+  let hangDialog: AbortController | null = null;
+  // "Recarregar a janela" crashes the hung renderer on purpose: the next
+  // render-process-gone is the user's action, not a crash to report.
+  let recoveryRequested = false;
+
+  const cancelHangTimer = () => {
+    if (hangTimer === null) return;
+    clearTimer(hangTimer);
+    hangTimer = null;
+  };
+  const armHangTimer = () => {
+    cancelHangTimer();
+    hangTimer = setTimer(() => {
+      hangTimer = null;
+      openHangDialog();
+    }, RENDERER_HANG_DIALOG_DELAY_MS);
+  };
+  // The hang is over (responsive again or the renderer is gone): no timer, no dialog.
+  const endHang = () => {
+    cancelHangTimer();
+    hangDialog?.abort();
+  };
+  const canAsk = () => unresponsiveSince !== null && !quitting() && !win.isDestroyed();
+
+  function openHangDialog(): void {
+    if (hangDialog || !canAsk()) return;
+    cancelHangTimer();
+    const controller = new AbortController();
+    hangDialog = controller;
+    let answer: Promise<{ response: number }>;
+    try {
+      revealWindow(win); // hidden in the tray, the dialog would show up behind nothing
+      answer = Promise.resolve(showDialog(win, { ...HANG_DIALOG_OPTIONS, signal: controller.signal }));
+    } catch (err) {
+      answer = Promise.reject(err);
+    }
+    answer.then(
+      ({ response }) => {
+        if (hangDialog === controller) hangDialog = null;
+        // An aborted dialog resolves as cancelled (cancelId): tell it apart by the signal.
+        const choice = controller.signal.aborted ? "aborted" : response === 0 ? "reload" : response === 2 ? "quit" : "wait";
+        log("RENDERER", `hang dialog choice=${choice}`);
+        if (choice === "aborted" || quitting() || win.isDestroyed()) return;
+        if (choice === "quit") {
+          quit();
+        } else if (choice === "reload") {
+          recoveryRequested = true;
+          try {
+            wc.forcefullyCrashRenderer();
+          } catch (err: any) {
+            recoveryRequested = false;
+            log("RENDERER", `forcefullyCrashRenderer failed: ${err?.message || err}`);
+          }
+        } else if (unresponsiveSince !== null) {
+          armHangTimer(); // still hung: ask again after the same delay
+        }
+      },
+      (err: any) => {
+        if (hangDialog === controller) hangDialog = null;
+        log("RENDERER", `hang dialog failed: ${err?.message || err}`);
+      },
+    );
+  }
 
   // A hang report alone cannot tell "page stuck loading" from "JS busy" from
   // "blocked from outside" (antivirus, GPU): record the last load stage reached
@@ -143,18 +272,25 @@ export function watchRendererHealth(win: BrowserWindow, deps: Partial<RendererHe
   };
 
   wc.on("render-process-gone", (_event, details) => {
+    const recovery = recoveryRequested;
+    recoveryRequested = false;
+    unresponsiveSince = null; // the hung renderer no longer exists
+    endHang();
     const what = `reason=${details.reason} exitCode=${details.exitCode}`;
-    log("RENDERER", `render-process-gone ${what}`);
+    log("RENDERER", `render-process-gone ${what}${recovery ? " (hang recovery requested by the user)" : ""}`);
     if (details.reason === "clean-exit" || quitting()) return;
-    report("electron-main", "window.ts", "render-process-gone", `renderer gone: ${what}`);
+    if (!recovery) report("electron-main", "window.ts", "render-process-gone", `renderer gone: ${what}`);
     if (win.isDestroyed()) return;
-    const t = now();
-    if (t - lastReloadAt < RENDERER_RELOAD_COOLDOWN_MS) {
-      log("RENDERER", "not reloading: crash loop");
-      return;
+    // The crash-loop guard is for automatic reloads; the user's reload neither checks nor arms it.
+    if (!recovery) {
+      const t = now();
+      if (t - lastReloadAt < RENDERER_RELOAD_COOLDOWN_MS) {
+        log("RENDERER", "not reloading: crash loop");
+        return;
+      }
+      lastReloadAt = t;
     }
-    lastReloadAt = t;
-    log("RENDERER", "reloading after render-process-gone");
+    log("RENDERER", recovery ? "reloading after hang recovery" : "reloading after render-process-gone");
     try {
       wc.reload();
     } catch (err: any) {
@@ -169,11 +305,14 @@ export function watchRendererHealth(win: BrowserWindow, deps: Partial<RendererHe
     log("RENDERER", `unresponsive ${where} ${extra.join(" ")}`);
     // The message carries only the stage: telemetry dedups by component|message.
     report("electron-main", "window.ts", "unresponsive", `renderer unresponsive stage=${stage}`, [where, ...extra]);
+    // A repeated `unresponsive` keeps the pending timer / open dialog: never two dialogs.
+    if (hangTimer === null && !hangDialog) armHangTimer();
   });
 
   wc.on("responsive", () => {
     const since = unresponsiveSince;
     unresponsiveSince = null;
+    endHang();
     if (since === null) {
       log("RENDERER", "responsive");
       return;
@@ -194,6 +333,11 @@ export function watchRendererHealth(win: BrowserWindow, deps: Partial<RendererHe
     const line = `${details.sourceId}:${details.lineNumber} ${details.message}`;
     log("RENDERER", `console error ${line.slice(0, MAX_CONSOLE_ERROR_CHARS)}`);
   });
+
+  return {
+    isUnresponsive: () => unresponsiveSince !== null,
+    showHangDialogNow: openHangDialog,
+  };
 }
 
 export interface CloseToTrayDeps {
@@ -250,7 +394,7 @@ export function createMainWindow(): void {
       devTools:         process.env.NODE_ENV === "development",
     },
   });
-  watchRendererHealth(mainWindow);
+  mainRendererHealth = watchRendererHealth(mainWindow);
 
   mainWindow.maximize();
   mainWindow.show();

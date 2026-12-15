@@ -84,3 +84,72 @@ test("main.ts invoca requestSingleInstanceLock antes de registrar esquemas ou su
     "segunda instância deve chamar app.quit() imediatamente",
   );
 });
+
+// second-instance com o renderer travado abre o aviso na hora
+// ([[electron-renderer-tela-branca-travada-na-abertura_2026-12-14T23-29]]).
+function secondInstanceSetup() {
+  const { EventEmitter } = require("node:events");
+  const { watchRendererHealth } = require("../../app/window.js");
+  const wc = new EventEmitter();
+  wc.isCrashed = () => false;
+  wc.isLoading = () => false;
+  wc.getOSProcessId = () => 1;
+  const win = new EventEmitter();
+  win.webContents = wc;
+  const state = { visible: false, focused: 0 };
+  win.isDestroyed = () => false;
+  win.isMinimized = () => false;
+  win.isVisible = () => state.visible;
+  win.restore = () => {};
+  win.show = () => { state.visible = true; };
+  win.focus = () => { state.focused++; };
+  const dialogs = [];
+  const timers = [];
+  const health = watchRendererHealth(win, {
+    log: () => {},
+    report: () => {},
+    isQuitting: () => false,
+    metrics: () => [],
+    setTimer: (fn, ms) => { const h = { fn, ms }; timers.push(h); return h; },
+    clearTimer: () => {},
+    showDialog: (w, options) => new Promise(() => dialogs.push(options)),
+    quit: () => {},
+  });
+  const logs = [];
+  const { setMainWindowForTesting, restoreMainWindowForSecondInstance } = require("../../app/window.js");
+  setMainWindowForTesting(win, health);
+  const run = () => restoreMainWindowForSecondInstance((cat, msg) => logs.push(`${cat} ${msg}`));
+  return { wc, state, dialogs, logs, run, cleanup: () => setMainWindowForTesting(null) };
+}
+
+test("second-instance com o renderer travado foca a janela e abre o aviso na hora", () => {
+  const s = secondInstanceSetup();
+  s.wc.emit("unresponsive");
+  s.run();
+  assert.equal(s.dialogs.length, 1, "sem esperar o atraso de 10 s");
+  assert.equal(s.state.visible, true);
+  assert.ok(s.state.focused >= 1);
+  assert.match(s.logs[0], /^LIFECYCLE second-instance event received; .* unresponsive=true$/);
+  s.cleanup();
+});
+
+test("second-instance com o renderer saudavel so foca, sem aviso", () => {
+  const s = secondInstanceSetup();
+  s.run();
+  assert.equal(s.dialogs.length, 0);
+  assert.equal(s.state.visible, true);
+  assert.equal(s.state.focused, 1);
+  assert.equal(
+    s.logs[0],
+    "LIFECYCLE second-instance event received; restoring and focusing window minimized=false visible=false crashed=false loading=false unresponsive=false",
+  );
+  s.cleanup();
+});
+
+test("second-instance sem janela so loga", () => {
+  const { setMainWindowForTesting, restoreMainWindowForSecondInstance } = require("../../app/window.js");
+  setMainWindowForTesting(null);
+  const logs = [];
+  assert.doesNotThrow(() => restoreMainWindowForSecondInstance((cat, msg) => logs.push(`${cat} ${msg}`)));
+  assert.deepEqual(logs, ["LIFECYCLE second-instance event received; restoring and focusing window window=none"]);
+});
