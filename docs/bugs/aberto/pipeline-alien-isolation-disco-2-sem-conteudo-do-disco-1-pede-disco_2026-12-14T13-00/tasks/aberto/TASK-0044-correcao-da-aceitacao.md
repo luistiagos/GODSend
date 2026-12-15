@@ -140,8 +140,16 @@ Roteiro reescrito em `a4fa488e`; proximo passo: validacao (secao `## Validacao`)
 
 ## Correção (pipeline 20261215-0214, rodada 1)
 
-Sem mudanca de codigo: o fix da TASK-0038 (`models/compat.go::mandatoryInstallDiscs`, entrada `0x5345085E`) fica como
-esta. O que reprovou foi o roteiro, que nao tinha caminho de usuario para o Disco 2 sem o Disco 1.
+Sem mudanca de producao: o fix da TASK-0038 (`models/compat.go::mandatoryInstallDiscs`, entrada `0x5345085E`) fica
+como esta. O que reprovou foi o roteiro, que nao tinha caminho de usuario para o Disco 2 sem o Disco 1.
+
+- `src/server/services/pipeline/install_content_alien_test.go`:
+  - `TestAlienIncompleteReleaseFallsThroughToTheNextSource` (novo) prende o contrato de que o roteiro novo depende. A
+    recusa do ISO `(USA) (Disc 2)` nao e `isLocalStorageHalt` nem `app.ErrJobCancelled`, entao
+    `ProcessGameWithFallback` tenta a proxima fonte. Ela tambem nao e `isSourceUnavailableError`, entao, com as outras
+    fontes em "jogo nao encontrado no catalogo", `fallbackUserMessage` da o conselho "Baixe também o Disco 1".
+  - `alienDisc2ISO` extrai, sem mudar o comportamento, a montagem do ISO que `TestPlayableAlienISORequiresInstallContent`
+    ja fazia.
 
 - Demanda, nova `### Nota (2026-12-15, TASK-0044)` no fim do `## Planejamento`: explica por que o T2 depende da
   prioridade de fontes, que a ZTM entrou no HF depois do relato do cliente, e que o fallback passa o `release incompleta`
@@ -189,5 +197,17 @@ esta. O que reprovou foi o roteiro, que nao tinha caminho de usuario para o Disc
 
 Nao rodou: o E2E pela UI (download de ~6 GiB do IA mais 8,7 GiB do HF). E a proxima Aceitacao, pelo `## Roteiro E2E`
 reescrito.
+
+6. **Rodada 2: o teste novo** (o 1o `entregar` saiu 2, "nenhum commit de codigo no branch"; o contrato do fallback de que
+   o roteiro depende nao tinha teste):
+   - `go test -count=1 ./services/pipeline/ -run "Alien" -v` -> rc 0, 8 PASS (`go-test-alien-lane-r2.txt`); `gofmt -l` e
+     `go vet ./services/pipeline/` limpos.
+   - **Mutacao 1**, a entrada `0x5345085E` tirada: FAIL com "Disco 2 do Alien entregue sem o conteúdo do Disco 1"
+     (`mutacao1-sem-entrada.txt`).
+   - **Mutacao 2**, o `release incompleta` embrulhado em `ErrLocalDelivery` em `companion_content.go::requireInstallContent`
+     (pararia a cadeia, e o HF nunca seria tentado): FAIL com "a recusa encerraria a cadeia de fontes ..."
+     (`mutacao2-recusa-como-parada.txt`).
+   - As duas copias foram restauradas; o `git status` so mostra o teste.
+   - `go test -count=1 ./...` -> rc 0, 12 `ok` (`go-test-all-r2.txt`).
 
 Proximo passo: `entregar --bug TASK-0044`.

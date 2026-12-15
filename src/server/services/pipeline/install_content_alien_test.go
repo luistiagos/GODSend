@@ -7,6 +7,7 @@ package pipeline
 
 import (
 	"encoding/binary"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,10 +94,9 @@ func TestPlayableAlienDisc2WithoutInstallDiscIsRejected(t *testing.T) {
 	requireAlienIncompleteRelease(t, err)
 }
 
-// TestPlayableAlienISORequiresInstallContent: the client's path — the Redump "(USA) (Disc 2)" ISO
-// converted to GOD — fails before the GOD loop on an empty destination and goes through once the
-// destination holds the Disc 1 set.
-func TestPlayableAlienISORequiresInstallContent(t *testing.T) {
+// alienDisc2ISO is a playable-disc ISO whose default.xex carries Alien: Isolation's Title ID.
+func alienDisc2ISO(t *testing.T) string {
+	t.Helper()
 	iso := buildAc4Disc2XexISO(t)
 	image, err := os.ReadFile(iso)
 	if err != nil {
@@ -107,6 +107,14 @@ func TestPlayableAlienISORequiresInstallContent(t *testing.T) {
 	if err := os.WriteFile(iso, image, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	return iso
+}
+
+// TestPlayableAlienISORequiresInstallContent: the client's path — the Redump "(USA) (Disc 2)" ISO
+// converted to GOD — fails before the GOD loop on an empty destination and goes through once the
+// destination holds the Disc 1 set.
+func TestPlayableAlienISORequiresInstallContent(t *testing.T) {
+	iso := alienDisc2ISO(t)
 	s := newInstallContentService(t)
 	root := t.TempDir()
 
@@ -115,6 +123,29 @@ func TestPlayableAlienISORequiresInstallContent(t *testing.T) {
 	writeAlienInstallSet(t, alienContentDir(root))
 	if err := s.requireInstallContentForISO(alienDisc2USA, iso, localDestination(root)); err != nil {
 		t.Fatalf("ISO jogável recusada com o Disco 1 no destino: %v", err)
+	}
+}
+
+// TestAlienIncompleteReleaseFallsThroughToTheNextSource: the refusal of the Redump ISO is a failure
+// of that source only. ProcessGameWithFallback must go on to the next provider (the HF release
+// carries Disc 1), so the error may not halt the chain; and when every source fails, the queue
+// must give the Disc 1 advice, not "no source has the game". The acceptance route (Internet
+// Archive first in the source priority) reads exactly this in the lane.
+func TestAlienIncompleteReleaseFallsThroughToTheNextSource(t *testing.T) {
+	s := newInstallContentService(t)
+
+	err := s.requireInstallContentForISO(alienDisc2USA, alienDisc2ISO(t), localDestination(t.TempDir()))
+
+	requireAlienIncompleteRelease(t, err)
+	if isLocalStorageHalt(err) || errors.Is(err, app.ErrJobCancelled) {
+		t.Fatalf("a recusa encerraria a cadeia de fontes em vez de tentar a próxima: %v", err)
+	}
+	if isSourceUnavailableError(err) {
+		t.Fatalf("a recusa seria lida como fonte sem o jogo: %v", err)
+	}
+	catalogMiss := errors.New("jogo nao encontrado no catalogo")
+	if msg := fallbackUserMessage([]error{err, catalogMiss, catalogMiss}); !strings.Contains(msg, "Baixe também o Disco 1") {
+		t.Errorf("fontes esgotadas sem o conselho do Disco 1: %q", msg)
 	}
 }
 
