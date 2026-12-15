@@ -1,6 +1,6 @@
 ---
 fecha_por: prova
-tasks: [TASK-0037]
+tasks: [TASK-0037, TASK-0042]
 ---
 # Release com marcador "(Disque N)" (frances) nao e reconhecida como multidisco: o Disco 2 nao e enfileirado junto e nao ha aviso de release incompleta
 
