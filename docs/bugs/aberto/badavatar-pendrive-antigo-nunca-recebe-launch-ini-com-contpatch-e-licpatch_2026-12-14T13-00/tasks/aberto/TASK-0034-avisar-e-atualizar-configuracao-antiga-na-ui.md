@@ -76,4 +76,23 @@ Simbolos abertos:
 
 Plano: `OUTDATED_CONFIGURATION_NOTICE {title, detail, action}` em `preparedDeviceCopy.ts`; HomePage `prepared-detected`: aviso ambar + botao (define `selectedUnlockMode` pelo estado do dispositivo e vai a `usb`); BadAvatarUsbPage: tipo ganha o campo, aviso no `detect` e abaixo do selo; teste do texto; AGENTS.md item `preparedDeviceState.ts`; CHANGELOG.
 
-Proximo passo: implementar e rodar `npm --prefix src/electron-app run test:safety`.
+### Feito (dd15cc6d)
+
+Implementado e validado (secao `## Validacao`). Falta so o `entregar --bug TASK-0034`; o E2E e da Aceitacao (`## Roteiro E2E` da demanda).
+
+## Correcao (pipeline 20261215-0214, rodada 1)
+
+- `services/preparedDeviceCopy.ts::OUTDATED_CONFIGURATION_NOTICE` — `{ title, detail, action }`: "A configuração deste pendrive é de uma versão antiga do app" / DLCs e Arcade podem não funcionar; atualizar não apaga os jogos, deixar "Formatar antes" desmarcado / "Atualizar a configuração do pendrive". Sem "desbloqueio" (vale para LT e RGH).
+- `renderer/components/HomePage.tsx` passo `prepared-detected` — abaixo do cabecalho, se algum `detectedDrives` em `preparado-bloqueado-lt | preparado-rgh` tem `readyToPlayOutdated === true`: aviso ambar + botao `action` que faz `setSelectedUnlockMode(preparedState === "preparado-rgh")`, `setBackAction(null)` e `setWizardStep("usb")` (o `BadAvatarUsbPage` embutido abre no `preparation` porque `initialIsRghOnly !== null`; `formatDrive` comeca `false`; os requisitos LT continuam exigidos por `canPrepare`). O poll de 5 s nao tira do passo `usb` (`nextStepAfterPreparedUsbScan` so mexe em `checking-prepared`/`unlock`).
+- `renderer/components/BadAvatarUsbPage.tsx` — `UsbDrive.readyToPlayOutdated?`; `skipEligibleOutdated` (algum dispositivo que pode pular e esta desatualizado) mostra o aviso no passo `detect` (o caminho e o "Preparar pendrive/HD" de la); no passo `preparation`, o aviso abaixo do selo `DEVICE_STATE_BADGE` quando `selectedDevice?.readyToPlayOutdated`.
+- `tests/unit/preparedDeviceCopy.test.cjs` — teste "o aviso de configuracao antiga nao afirma desbloqueio e manda nao formatar".
+- `AGENTS.md` item `preparedDeviceState.ts` — frase sobre `hasOutdatedReadyToPlayConfiguration`/`readyToPlayOutdated` (informacao; nao muda estado, rank nem `canSkipPreparation`). `CHANGELOG.md` `[Unreleased]/### Fixed` cobrindo as duas tasks. Versao nao sobe (manual).
+
+## Validacao
+
+- `npm --prefix src/electron-app run test:safety` (inclui `tsc` e `renderer:typecheck`) -> rc 0, `tests 583, pass 583, fail 0`; o teste novo passa ("o aviso de configuracao antiga nao afirma desbloqueio e manda nao formatar"). Sem o fix o teste e vermelho por construcao (`OUTDATED_CONFIGURATION_NOTICE` nao existe -> desestruturacao de `undefined`).
+- E2E: na Aceitacao (`## Roteiro E2E` da demanda).
+
+## Observacoes
+
+- Com mais de um pendrive conectado, o `BadAvatarUsbPage` aberto pelo botao da Home pre-seleciona o primeiro dispositivo `safety.allowed` (nao ha prop de dispositivo inicial); o aviso abaixo do selo segue o dispositivo selecionado, entao o cliente ve qual e o desatualizado. Sem cenario de dano medido: so anotado.
