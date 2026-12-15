@@ -136,4 +136,58 @@ O que fazer:
 2. Validacao: sonda de casamento, `go test` do Alien com e sem a entrada (o caminho ISO do IA), `go test ./...`, build do
    helper.
 
-Proximo passo: editar o `## Roteiro E2E` da demanda.
+Roteiro reescrito em `a4fa488e`; proximo passo: validacao (secao `## Validacao`).
+
+## Correção (pipeline 20261215-0214, rodada 1)
+
+Sem mudanca de codigo: o fix da TASK-0038 (`models/compat.go::mandatoryInstallDiscs`, entrada `0x5345085E`) fica como
+esta. O que reprovou foi o roteiro, que nao tinha caminho de usuario para o Disco 2 sem o Disco 1.
+
+- Demanda, nova `### Nota (2026-12-15, TASK-0044)` no fim do `## Planejamento`: explica por que o T2 depende da
+  prioridade de fontes, que a ZTM entrou no HF depois do relato do cliente, e que o fallback passa o `release incompleta`
+  ao proximo provedor.
+- Demanda, `## Roteiro E2E` reescrito:
+  - **T2:** Configuracoes, desmarcar o Modo Simplificado e clicar ▲ no Internet Archive (`ia, huggingface, minerva`);
+    depois Catalogo -> Alien Isolation -> `(USA)` -> Pasta no PC.
+  - **Sinal da base:** `FALLBACK SUCCESS: ia`, "Pronto" com o aviso generico, GOD em `Games/<...> - 5345085E/00007000`,
+    sem `Content/.../00000002`.
+  - **Sinal da lane:** `FALLBACK ERROR: ia ... release incompleta ... (faltam ...101..104)`, depois
+    `FALLBACK SUCCESS: huggingface` com `gravado neste job`, os 4 pacotes no destino e nenhum GOD do ISO recusado.
+  - **T3:** passa a usar destinos novos (`destino-B`, `destino-C`), porque a lane ja grava os 4 pacotes na `destino-A`;
+    o zip PT-BR volta a ordem padrao; no fim, o `config.json` original volta.
+- Ajuste ao Plano de teste: o "com o fix termina em `Error`" do T2 vale so com todas as fontes esgotadas. Pela UI, o HF
+  resgata, e o sinal da correcao passa a ser o IA recusado mais os 4 pacotes no destino.
+
+## Observacoes
+
+- Com a ordem `ia, minerva, huggingface`, a lane baixaria o mesmo ISO Redump duas vezes (IA e torrent Minerva), as duas
+  recusadas por `release incompleta`, antes de chegar a ZTM do HF. O fallback (`fallback.go::ProcessGameWithFallback`)
+  nao distingue "esta fonte entrega uma release incompleta" de uma falha da fonte. E desperdicio de banda, sem resultado
+  errado (o HF entrega a release completa no fim). O roteiro usa `ia, huggingface, minerva` para evitar isso.
+- O ajuste fino da prioridade so aparece fora do Modo Simplificado. Na configuracao padrao (HF primeiro), o cliente leigo
+  recebe hoje a ZTM completa para o `(USA) (Disc 2)`. O defeito so volta com o IA na frente ou com o HF fora do ar.
+
+## Validacao
+
+2026-12-15, lane `wt-1`, branch `bugfix/TASK-0044`. Saidas em `C:\projects\.pg-xbox360\reports\TASK-0044-validacao\`.
+
+1. **Sonda de casamento** (a premissa do roteiro): `zz_scratch_alien_test.go` copiado para `src/server/services/cache/`,
+   `go test -count=1 -run TestZZScratchAlienMatch -v ./services/cache/` -> rc 0 e 20 linhas `score=`
+   (`sonda-casamento.txt`), depois apagado. O `(USA) (Disc 2)` da 989 no HF `alien isolation` (ZTM) e casa a chave
+   exata no IA; o Disco 1 `(USA, Europe)` da -1 no HF; o zip PT-BR da -1 nas chaves Redump. Com o HF primeiro, o
+   Disco 2 vai a ZTM, e com o IA primeiro, ao ISO Redump.
+2. **O caminho do IA na lane:** `cd src/server && go test -count=1 ./models/ ./services/pipeline/ -run "Alien|MandatoryInstall" -v`
+   -> rc 0, 9 PASS (`go-test-alien-lane.txt`). `TestPlayableAlienISORequiresInstallContent` e o ISO `(USA) (Disc 2)`
+   com o destino vazio: o job devolve `release incompleta` antes do GOD.
+3. **O mesmo caminho na base (mutacao):** a entrada `0x5345085E` foi tirada de `models/compat.go` com uma copia de
+   seguranca. `go test -count=1 ./services/pipeline/ -run "TestPlayableAlienISORequiresInstallContent|TestPlayableAlienDisc2WithoutInstallDiscIsRejected" -v`
+   -> rc 1, as 2 FAIL com "Disco 2 do Alien entregue sem o conteúdo do Disco 1" (`go-test-alien-mutacao.txt`). E o
+   `FALLBACK SUCCESS: ia` sem `Content/` que o T2 espera na base. A copia foi restaurada e o `git diff` ficou limpo.
+4. `cd src/server && go test -count=1 ./...` -> rc 0, 12 pacotes `ok`, nenhum `FAIL` (`go-test-all.txt`).
+5. `python pipeline.py --projeto C:\projects\Downloader-XBOX360-XEX-HDD-Games build --bug TASK-0044` -> rc 0
+   (`build:server`, `tsc`, `renderer:typecheck`; `build-helper.txt`).
+
+Nao rodou: o E2E pela UI (download de ~6 GiB do IA mais 8,7 GiB do HF). E a proxima Aceitacao, pelo `## Roteiro E2E`
+reescrito.
+
+Proximo passo: `entregar --bug TASK-0044`.
