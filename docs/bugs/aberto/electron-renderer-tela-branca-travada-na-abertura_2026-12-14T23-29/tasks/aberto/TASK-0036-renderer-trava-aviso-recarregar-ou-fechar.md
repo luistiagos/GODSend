@@ -110,9 +110,7 @@ Decisões:
   janela principal; `window.ts::restoreMainWindowForSecondInstance` leva o corpo do handler de `second-instance`
   (log com `unresponsive=<bool>`, foca e, travado, abre o aviso na hora) para ser testável sem o `bootstrap.ts`.
 
-Falta: implementar `window.ts` + `bootstrap.ts`, testes em `rendererHealth.test.cjs` e `singleInstance.test.cjs`,
-`docs/features.md`, `CHANGELOG.md`, build do helper, `node --test` dos 3 arquivos, `test:safety`, `## Validacao`,
-`entregar --bug TASK-0036`.
+**2026-12-15 — implementado e validado** (fix `f0caf1c2`, ver `## Correcao` e `## Validacao`). Falta só o `entregar --bug TASK-0036`. Se a integração reprovar: ler o fim do log, corrigir em `window.ts`/testes, refazer a `## Validacao` e rodar `entregar` de novo.
 
 ## Correcao (pipeline 20261215-0214, rodada 1)
 
@@ -138,3 +136,15 @@ Falta: implementar `window.ts` + `bootstrap.ts`, testes em `rendererHealth.test.
   `tests/unit/singleInstance.test.cjs` (3 casos de `second-instance`).
 - Ajuste ao Plano de teste: nenhum. No E2E, o stub `dialog.showMessageBox` do roteiro funciona porque o padrão resolve
   `dialog.showMessageBox` a cada chamada.
+
+## Validacao
+
+- `python C:/projects/pipeline-global/skill/scripts/pipeline.py --projeto C:/projects/Downloader-XBOX360-XEX-HDD-Games build --bug TASK-0036`
+  -> rc 0 (`build:server` + `tsc` + `renderer:typecheck`).
+- `node --test tests/unit/rendererHealth.test.cjs tests/unit/singleInstance.test.cjs tests/unit/windowTray.test.cjs`
+  (em `src/electron-app`) -> tests 39, pass 39, fail 0.
+- Os testes falham sem o fix (mutação no `app/window.js` compilado, depois restaurado; rendererHealth + singleInstance):
+  reportar o `render-process-gone` mesmo com `recoveryRequested` -> 2 fail; não armar o timer no `unresponsive` -> 12
+  fail; `responsive` sem `endHang()` (não aborta o aviso) -> 2 fail; original -> 36 pass / 0 fail.
+- `npm --prefix src/electron-app run test:safety` -> tests 600, pass 600, fail 0 (base anterior: 567/0 na TASK-0031;
+  sem `fail` novo).
