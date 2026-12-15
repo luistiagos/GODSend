@@ -28,6 +28,7 @@ import {
 } from "../../services/preparedUsbDetection.ts";
 import {
   CROSS_CONSOLE_NOTICE,
+  OUTDATED_CONFIGURATION_NOTICE,
   PREPARED_DEVICE_NOTICE,
   PREPARED_DEVICE_SUMMARY,
   PREPARED_DEVICE_TITLE,
@@ -945,6 +946,44 @@ export default function HomePage({
                   </p>
                 )}
               </header>
+
+              {(() => {
+                // Pendrive preparado por versão antiga: o "desbloqueio detectado" continua (o exploit
+                // está lá), mas o launch.ini não tem contpatch/licpatch. O botão leva ao preparo SEM
+                // formatar no modo do próprio dispositivo; "Formatar antes" começa desmarcado e os
+                // requisitos continuam a ser confirmados lá
+                // [[badavatar-pendrive-antigo-nunca-recebe-launch-ini-com-contpatch-e-licpatch_2026-12-14T13-00]].
+                const outdatedDrive = detectedDrives.find(
+                  (d) => (d?.preparedState === "preparado-bloqueado-lt" || d?.preparedState === "preparado-rgh")
+                    && d?.readyToPlayOutdated === true,
+                );
+                if (!outdatedDrive) return null;
+                return (
+                  <div className="rounded-lg border border-amber-500/45 bg-amber-950/25 px-3.5 py-3 text-[12px] text-amber-100 flex flex-col gap-3">
+                    <div className="flex items-start gap-2.5">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+                      <div>
+                        <span className="font-semibold block text-amber-300">
+                          {OUTDATED_CONFIGURATION_NOTICE.title}
+                        </span>
+                        {OUTDATED_CONFIGURATION_NOTICE.detail}
+                      </div>
+                    </div>
+                    <Button
+                      variant="default"
+                      className="h-10 w-full text-sm font-semibold flex items-center justify-center gap-2 border-amber-500/50 text-amber-100 hover:bg-amber-500/20"
+                      onClick={() => {
+                        setSelectedUnlockMode(outdatedDrive.preparedState === "preparado-rgh");
+                        setBackAction(null);
+                        setWizardStep("usb");
+                      }}
+                    >
+                      <RefreshCw className="h-4 w-4" />
+                      {OUTDATED_CONFIGURATION_NOTICE.action}
+                    </Button>
+                  </div>
+                );
+              })()}
 
               <section className="card-surface p-5 flex flex-col gap-3">
                 {onNavigateUsbGames && (

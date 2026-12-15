@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 
 const {
   DEVICE_STATE_BADGE,
+  OUTDATED_CONFIGURATION_NOTICE,
   PREPARED_DEVICE_NOTICE,
   PREPARED_DEVICE_SUMMARY,
   PREPARED_DEVICE_TITLE,
@@ -97,4 +98,19 @@ test("sem Formatar antes disponivel, o aviso nao manda marca-lo", () => {
   const notice = notFat32Notice("NTFS", false);
   assert.doesNotMatch(notice.detail, /Formatar antes/);
   assert.match(notice.detail, /use outro pendrive ou HD que já esteja em FAT32/);
+});
+
+// Chamado #546: pendrive preparado por versao antiga ("desbloqueio detectado") ficava sem
+// contpatch/licpatch para sempre. O aviso vale para LT e RGH e leva ao preparo SEM formatar.
+test("o aviso de configuracao antiga nao afirma desbloqueio e manda nao formatar", () => {
+  const { title, detail, action } = OUTDATED_CONFIGURATION_NOTICE;
+  for (const text of [title, detail, action]) {
+    assert.equal(typeof text, "string");
+    assert.ok(text.length > 0);
+  }
+  const all = `${title} ${detail} ${action}`;
+  assert.doesNotMatch(all.toLowerCase(), /desbloqueio/);
+  assert.match(detail, /n[aã]o apaga/);
+  assert.match(detail, /Formatar antes/);
+  assert.match(detail, /desmarcado/);
 });

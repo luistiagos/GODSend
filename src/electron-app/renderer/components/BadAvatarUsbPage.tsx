@@ -25,6 +25,7 @@ import {
 import {
   CROSS_CONSOLE_NOTICE,
   DEVICE_STATE_BADGE,
+  OUTDATED_CONFIGURATION_NOTICE,
   SKIP_SCREEN_TEXT,
   isXbox360FileSystem,
   notFat32Notice,
@@ -52,6 +53,8 @@ interface UsbDrive {
     reasons: string[];
   };
   preparedState?: PreparedDeviceState;
+  /** Preparado com configuração ready-to-play de versão anterior (`badAvatarUsbService.ts`). */
+  readyToPlayOutdated?: boolean;
   xboxOneSeriesState?: XboxOneSeriesDeviceState;
   needsRepair?: boolean;
   healthStatus?: string;
@@ -268,6 +271,12 @@ export default function BadAvatarUsbPage({
     () => drives.find((drive) => canSkipPreparation(drive.preparedState, declaredRghOrPersisted))?.preparedState,
     [drives, declaredRghOrPersisted],
   );
+  // [[badavatar-pendrive-antigo-nunca-recebe-launch-ini-com-contpatch-e-licpatch_2026-12-14T13-00]]
+  const skipEligibleOutdated = useMemo(
+    () => drives.some((drive) =>
+      canSkipPreparation(drive.preparedState, declaredRghOrPersisted) && drive.readyToPlayOutdated === true),
+    [drives, declaredRghOrPersisted],
+  );
   const deviceAllowed = selectedDevice?.safety?.allowed === true;
   const deviceUnhealthy = Boolean(
     selectedDevice &&
@@ -433,6 +442,17 @@ export default function BadAvatarUsbPage({
               {SKIP_SCREEN_TEXT[skipEligibleState === "preparado-rgh" ? "preparado-rgh" : "preparado-bloqueado-lt"].detail}
             </p>
           </header>
+
+          {/* O caminho é o "Preparar pendrive/HD" abaixo, sem marcar "Formatar antes". */}
+          {skipEligibleOutdated && (
+            <div className="rounded-lg border border-amber-500/45 bg-amber-950/25 px-3.5 py-3 text-[12px] text-amber-100 flex items-start gap-2.5">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+              <div>
+                <span className="font-semibold block text-amber-300">{OUTDATED_CONFIGURATION_NOTICE.title}</span>
+                {OUTDATED_CONFIGURATION_NOTICE.detail}
+              </div>
+            </div>
+          )}
 
           <section className="card-surface p-5 flex flex-col gap-3">
             {onBrowseGames && (
@@ -691,6 +711,16 @@ export default function BadAvatarUsbPage({
                   </div>
                 );
               })()}
+
+              {selectedDevice?.readyToPlayOutdated === true && (
+                <div className="mt-3 rounded-lg border border-amber-500/40 bg-amber-950/20 px-3 py-3 text-[12px] text-amber-200 flex items-start gap-2.5">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+                  <div>
+                    <span className="font-semibold block text-amber-400">{OUTDATED_CONFIGURATION_NOTICE.title}</span>
+                    {OUTDATED_CONFIGURATION_NOTICE.detail}
+                  </div>
+                </div>
+              )}
 
               {/* Bloqueado já tem o motivo abaixo; o preparado para Xenia já tem o aviso dele, que diz o mesmo. */}
               {selectedDevice?.fileSystem && deviceAllowed && deviceUnhealthy && needsXboxFormat &&

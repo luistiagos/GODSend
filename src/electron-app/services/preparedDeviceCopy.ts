@@ -68,6 +68,20 @@ export const DEVICE_STATE_BADGE: Record<
 };
 
 /**
+ * Pendrive/HD preparado por uma versão anterior do app (`readyToPlayOutdated` da lista de
+ * dispositivos): o `launch.ini` antigo não tem `contpatch`/`xblapatch`/`licpatch`, e DLC e Arcade
+ * não ativam. Vale para LT e RGH, então não afirma desbloqueio. O conserto é o preparo SEM
+ * formatar, que regrava a configuração e não apaga jogos
+ * [[badavatar-pendrive-antigo-nunca-recebe-launch-ini-com-contpatch-e-licpatch_2026-12-14T13-00]].
+ */
+export const OUTDATED_CONFIGURATION_NOTICE = {
+  title: "A configuração deste pendrive é de uma versão antiga do app",
+  detail:
+    "DLCs e jogos Arcade podem não funcionar no console até atualizar. Atualizar leva poucos minutos e não apaga seus jogos: deixe “Formatar antes” desmarcado.",
+  action: "Atualizar a configuração do pendrive",
+};
+
+/**
  * Avisos explícitos de console trocado (isolamento total entre Xbox 360 e Xbox One/Series).
  * Nunca confundir um console com o outro — ambos são explicados em linguagem direta para leigos.
  */
