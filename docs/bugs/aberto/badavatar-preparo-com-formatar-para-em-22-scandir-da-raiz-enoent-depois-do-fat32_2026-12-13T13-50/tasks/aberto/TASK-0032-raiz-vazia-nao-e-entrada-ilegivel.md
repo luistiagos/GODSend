@@ -49,3 +49,26 @@ Em `src/electron-app/tests/unit/driveRepairService.test.cjs` (mesmo padrao de mo
 - Plano confere com o codigo; nada a corrigir no Planejamento.
 - Proximo passo: fix no `catch` do `readdir` (raiz + ENOENT + `lstat(rootPath).isDirectory()` -> `continue`), 3 testes
   novos em `tests/unit/driveRepairService.test.cjs`, entrada no `CHANGELOG.md`.
+
+## Correção (pipeline 20261215-0214, rodada 1)
+
+- `src/electron-app/services/driveRepairService.ts::findBrokenEntries`: no `catch` do `readdir`, se a pasta e o
+  `rootPath`, o codigo e `ENOENT` e `fsPromises.lstat(rootPath).isDirectory()` e verdadeiro, a raiz conta como vazia
+  (`continue`, sem suspeito). `lstat` que falha -> `false` -> segue o caminho antigo (raiz acusada). Subpasta inalterada.
+- `src/electron-app/tests/unit/driveRepairService.test.cjs`: 3 testes novos (casos 1-3 do "Teste que prova").
+- `CHANGELOG.md`: entrada em `[Unreleased] / ### Fixed`, sem subir versao.
+- Commit `ddaaf167`.
+
+## Validacao
+
+- Vermelho antes do fix (testes ja escritos, fix ainda nao aplicado): `npm run tsc && node --test
+  tests/unit/driveRepairService.test.cjs` em `src/electron-app` -> `✖ findBrokenEntries: raiz FAT32 vazia (readdir
+  ENOENT, lstat diretório) não é dano`; casos 2 e 3 verdes.
+- Depois do fix, o mesmo comando: `pass 20, fail 0`.
+- `npm --prefix src/electron-app run test:safety` (tsc + renderer:typecheck + `node --test tests/unit/*.test.cjs`):
+  rc 0, `tests 567, pass 567, fail 0`.
+- `python pipeline.py --projeto ... build --bug TASK-0032`: rc 0.
+
+## Estado (atualizado)
+
+- Feito: fix, testes, CHANGELOG, validacao individual. Proximo passo: `entregar --bug TASK-0032`.
