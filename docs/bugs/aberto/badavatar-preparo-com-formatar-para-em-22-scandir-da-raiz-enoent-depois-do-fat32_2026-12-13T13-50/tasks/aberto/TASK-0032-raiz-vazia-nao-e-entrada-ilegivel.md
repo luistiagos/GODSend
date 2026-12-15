@@ -38,3 +38,14 @@ Em `src/electron-app/tests/unit/driveRepairService.test.cjs` (mesmo padrao de mo
 - `npm --prefix src/electron-app run test:safety`: verde; caso 1 vermelho com o fix revertido.
 - Build do helper rc 0.
 - E2E na Aceitacao (`## Roteiro E2E`, passo do preparo sem formatar no pendrive vazio).
+
+## Estado
+
+- Analise (2026-12-15, dev): `src/electron-app/services/driveRepairService.ts::findBrokenEntries` aberto. O `readdir`
+  de cada pasta (inclusive o `rootPath`) cai no `catch`; codigo em `DAMAGED_ENTRY_CODES` (inclui `ENOENT`) vira suspeito
+  com `open` = o mesmo `readdir`, que a reconferencia repete e falha igual -> `"E:\\ (ENOENT)"`. Nenhum caso especial
+  para a raiz. Imports: `fsPromises` (`fs.promises`) ja no topo; os testes mockam `fs.promises.readdir/lstat` via
+  `t.mock.method`, entao `fsPromises.lstat` no fix e alcancado pelo mock.
+- Plano confere com o codigo; nada a corrigir no Planejamento.
+- Proximo passo: fix no `catch` do `readdir` (raiz + ENOENT + `lstat(rootPath).isDirectory()` -> `continue`), 3 testes
+  novos em `tests/unit/driveRepairService.test.cjs`, entrada no `CHANGELOG.md`.
