@@ -2,6 +2,7 @@
 tipo: implementacao
 demandas: [multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21]
 depende_de: [TASK-0049]
+integrado_em: 97b216bff8d08d565a1a26e67f5d1fd3c294bc9a
 ---
 # Catalogo: o dump alternativo de um disco fica no lancamento, mas nao e contado nem enfileirado
 

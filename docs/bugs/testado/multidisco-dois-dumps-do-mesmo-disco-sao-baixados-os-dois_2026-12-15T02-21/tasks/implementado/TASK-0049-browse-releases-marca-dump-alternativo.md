@@ -2,6 +2,7 @@
 tipo: implementacao
 demandas: [multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21]
 depende_de: [TASK-0048]
+integrado_em: 5e408e84e77817ac0c1da439928c4004bf248c51
 ---
 # /browse/releases lista o mesmo dump que a fila busca e diz quais nomes sao dumps alternativos de cada disco
 

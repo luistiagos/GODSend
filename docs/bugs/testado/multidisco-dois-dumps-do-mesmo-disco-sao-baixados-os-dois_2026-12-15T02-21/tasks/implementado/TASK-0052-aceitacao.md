@@ -2,6 +2,7 @@
 tipo: prova
 demandas: [multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21]
 depende_de: [TASK-0048, TASK-0049, TASK-0050]
+integrado_em: bba6eed6dff21c437c4553f93097eecab8c50e73
 ---
 # Aceitação de multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21
 

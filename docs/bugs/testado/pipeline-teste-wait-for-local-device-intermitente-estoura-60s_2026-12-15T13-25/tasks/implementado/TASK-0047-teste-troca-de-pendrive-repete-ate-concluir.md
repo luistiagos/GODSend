@@ -2,6 +2,7 @@
 tipo: implementacao
 demandas: [pipeline-teste-wait-for-local-device-intermitente-estoura-60s_2026-12-15T13-25]
 depende_de: []
+integrado_em: ec4ebcb0e1daf1ee516a67672bd2d319cb538971
 ---
 # Teste da troca de pendrive repete a troca ate concluir e falha rapido (sem estourar 60 s no Windows)
 

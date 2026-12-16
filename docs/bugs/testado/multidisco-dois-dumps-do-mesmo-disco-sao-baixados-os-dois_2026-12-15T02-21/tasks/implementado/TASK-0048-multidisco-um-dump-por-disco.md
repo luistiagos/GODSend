@@ -2,6 +2,7 @@
 tipo: implementacao
 demandas: [multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21]
 depende_de: []
+integrado_em: 2e4fc370de863a7b7377e11bb42434483d094910
 ---
 # FindCompanionDiscs devolve um dump por numero de disco, o mais parecido com o disco escolhido
 

@@ -2,6 +2,7 @@
 tipo: prova
 demandas: [aurora-jogos-enviados-por-ftp-ao-hdd1-de-lt-nao-aparecem-porque-hdd1-games-nao-e-caminho-de-varredura_2026-12-15T11-40]
 depende_de: [TASK-0046]
+integrado_em: e9d552083b75ddd5f6ca262c19f95a1b6edc464e
 ---
 # Aceitação de aurora-jogos-enviados-por-ftp-ao-hdd1-de-lt-nao-aparecem-porque-hdd1-games-nao-e-caminho-de-varredura_2026-12-15T11-40
 

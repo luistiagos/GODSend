@@ -3,19 +3,17 @@
 
 Gerado em 2026-12-15. O estado de cada demanda é a pasta dela (`docs/<tipo>/<estado>/<id>/`). A **idade** conta os dias desde o primeiro commit do doc da demanda, seguindo as mudanças de pasta, ou desde a data com que o id começa ou termina, se for mais antiga. As tasks de cada demanda estão no `README.md` dela.
 
-131 demandas: 5 em aberto, 3 em implementado, 15 em testado, 71 em no-ar, 27 em concluido, 9 em bloqueado, 1 em descartado. 45 tasks: 45 em implementado.
+133 demandas: 3 em aberto, 3 em implementado, 18 em testado, 71 em no-ar, 27 em concluido, 10 em bloqueado, 1 em descartado. 53 tasks: 53 em implementado.
 
-## aberto (5)
+## aberto (3)
 
 _registrada; inclui as demandas com tasks em execução._
 
 | idade | tipo | demanda | tasks |
 |---:|---|---|---|
 | 65d | feature | [xbox-companion-android-v1-preparo_2026-10-11](features/aberto/xbox-companion-android-v1-preparo_2026-10-11/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
-| 0d | bug | [aurora-jogos-enviados-por-ftp-ao-hdd1-de-lt-nao-aparecem-porque-hdd1-games-nao-e-caminho-de-varredura_2026-12-15T11-40](bugs/aberto/aurora-jogos-enviados-por-ftp-ao-hdd1-de-lt-nao-aparecem-porque-hdd1-games-nao-e-caminho-de-varredura_2026-12-15T11-40/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
-| 0d | bug | [badavatar-far-cry-4-abre-fica-em-tela-preta-e-volta-a-aurora-com-impossivel-ler-o-jogo-no-pendrive-lt_2026-12-15T12-30](bugs/aberto/badavatar-far-cry-4-abre-fica-em-tela-preta-e-volta-a-aurora-com-impossivel-ler-o-jogo-no-pendrive-lt_2026-12-15T12-30/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
-| 0d | bug | [multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21](bugs/aberto/multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
-| 0d | bug | [pipeline-teste-wait-for-local-device-intermitente-estoura-60s_2026-12-15T13-25](bugs/aberto/pipeline-teste-wait-for-local-device-intermitente-estoura-60s_2026-12-15T13-25/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
+| 0d | bug | [teste-go-scratch-falha-com-unidade-z-montada_2026-12-15T19-35](bugs/aberto/teste-go-scratch-falha-com-unidade-z-montada_2026-12-15T19-35/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
+| 0d | bug | [torrent-teste-stall-sem-eta-estoura-3s-no-go-test-all_2026-12-15T22-20](bugs/aberto/torrent-teste-stall-sem-eta-estoura-3s-no-go-test-all_2026-12-15T22-20/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
 
 ## implementado (3)
 
@@ -27,7 +25,7 @@ _toda task de implementação concluída e integrada no ramo principal; falta a 
 | 23d | bug | [badavatar-ajuda-17559-manda-formatar-pendrive-sem-avisar-que-apaga-os_2026-11-22T16-45](bugs/implementado/badavatar-ajuda-17559-manda-formatar-pendrive-sem-avisar-que-apaga-os_2026-11-22T16-45/README.md) | 2/2 |
 | 20d | feature | [xbox-one-series-devmode-usb-preparo_2026-11-25](features/implementado/xbox-one-series-devmode-usb-preparo_2026-11-25/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "Migrar + init") |
 
-## testado (15)
+## testado (18)
 
 _a Aceitação passou; falta publicar._
 
@@ -47,7 +45,10 @@ _a Aceitação passou; falta publicar._
 | 1d | bug | [badavatar-pendrive-antigo-nunca-recebe-launch-ini-com-contpatch-e-licpatch_2026-12-14T13-00](bugs/testado/badavatar-pendrive-antigo-nunca-recebe-launch-ini-com-contpatch-e-licpatch_2026-12-14T13-00/README.md) | 3/3 |
 | 1d | bug | [multidisco-release-com-disque-n-frances-nao-agrupa-os-discos_2026-12-14T13-10](bugs/testado/multidisco-release-com-disque-n-frances-nao-agrupa-os-discos_2026-12-14T13-10/README.md) | 2/2 |
 | 1d | bug | [pipeline-alien-isolation-disco-2-sem-conteudo-do-disco-1-pede-disco_2026-12-14T13-00](bugs/testado/pipeline-alien-isolation-disco-2-sem-conteudo-do-disco-1-pede-disco_2026-12-14T13-00/README.md) | 4/4 |
+| 0d | bug | [aurora-jogos-enviados-por-ftp-ao-hdd1-de-lt-nao-aparecem-porque-hdd1-games-nao-e-caminho-de-varredura_2026-12-15T11-40](bugs/testado/aurora-jogos-enviados-por-ftp-ao-hdd1-de-lt-nao-aparecem-porque-hdd1-games-nao-e-caminho-de-varredura_2026-12-15T11-40/README.md) | 2/2 |
 | 0d | bug | [electron-renderer-tela-branca-travada-na-abertura_2026-12-14T23-29](bugs/testado/electron-renderer-tela-branca-travada-na-abertura_2026-12-14T23-29/README.md) | 3/3 |
+| 0d | bug | [multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21](bugs/testado/multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21/README.md) | 4/4 |
+| 0d | bug | [pipeline-teste-wait-for-local-device-intermitente-estoura-60s_2026-12-15T13-25](bugs/testado/pipeline-teste-wait-for-local-device-intermitente-estoura-60s_2026-12-15T13-25/README.md) | 2/2 |
 
 ## no-ar (71)
 
@@ -161,7 +162,7 @@ _fechada: pela prova na máquina, pela medida do caso ou pelo dono._
 | 45d | bug | [badavatar-hook-cadastra-scan-path-sem-optionsflag-porque-a-primeira-query_2026-10-31T12-27](bugs/concluido/badavatar-hook-cadastra-scan-path-sem-optionsflag-porque-a-primeira-query_2026-10-31T12-27/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "Migrar + init") |
 | 11d | bug | [electron-main-minimizar-ou-fechar-esconde-a-janela-na-bandeja-sem-aviso-e_2026-12-04T20-00](bugs/concluido/electron-main-minimizar-ou-fechar-esconde-a-janela-na-bandeja-sem-aviso-e_2026-12-04T20-00/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "Migrar + init") |
 
-## bloqueado (9)
+## bloqueado (10)
 
 _depende de algo externo; o motivo diz o que destrava._
 
@@ -176,6 +177,7 @@ _depende de algo externo; o motivo diz o que destrava._
 | 1d | bug | [badavatar-hd-externo-rgh-preparado-corrompe-a-fat32-na-gravacao-e-xbox-fica-em-tela-preta-sem-aurora_2026-12-14T21-30](bugs/bloqueado/badavatar-hd-externo-rgh-preparado-corrompe-a-fat32-na-gravacao-e-xbox-fica-em-tela-preta-sem-aurora_2026-12-14T21-30/README.md) | 0 tasks: Nenhuma das 4 hipoteses (FAT32 danificada no HD grande, falta do AuroraCrashPatcher no launch.ini RGH, conflito com o DashLaunch do HD interno, varredura inicial) tem prova; destrava com o launch.ini, o .xbox-downloader/preparo.json e o CHKDSK do HD do cliente, o launch.ini do pacote manual xbox360rgh, ou bancada com console RGH e HD externo > 400 GB (esta maquina nao tem HD externo nem console). |
 | 1d | bug | [badavatar-jogos-xex-pedem-senha-do-xbox-live-ao-abrir-pela-aurora-e-god_2026-12-10T13-50](bugs/bloqueado/badavatar-jogos-xex-pedem-senha-do-xbox-live-ao-abrir-pela-aurora-e-god_2026-12-10T13-50/README.md) | 0 tasks: So reproduz no console LT com BadAvatar (tela de senha do Xbox Live ao abrir jogo XEX pela Aurora) e nenhuma hipotese foi medida; destrava com a matriz do Planejamento num console (dono ou cliente do #546): perfil local x Live, pendrive antigo x re-preparado com launch.ini v7, XEX x GOD do mesmo jogo. |
 | 1d | bug | [pipeline-gta5-rar-ztm-trava-na-extracao-em-5450-mib-8-arquivos_2026-11-14T03-46](bugs/bloqueado/pipeline-gta5-rar-ztm-trava-na-extracao-em-5450-mib-8-arquivos_2026-11-14T03-46/README.md) | 0 tasks: O .rar real (RAR4 nao solido) extrai a faixa do travamento com o rardecode v2.4.1 do app sem degradar, e dado corrompido falha rapido com erro; resta o disco D: do cliente. Destrava: nova ocorrencia numa versao >= 2.12.131 com o EXTRACT STALL (op/vol/livre) na telemetria, ou o chkdsk/antivirus de D: do cliente. |
+| 0d | bug | [badavatar-far-cry-4-abre-fica-em-tela-preta-e-volta-a-aurora-com-impossivel-ler-o-jogo-no-pendrive-lt_2026-12-15T12-30](bugs/bloqueado/badavatar-far-cry-4-abre-fica-em-tela-preta-e-volta-a-aurora-com-impossivel-ler-o-jogo-no-pendrive-lt_2026-12-15T12-30/README.md) | 0 tasks: O pacote baixado esta integro e e de um disco so (H1/H2 derrubadas por HTTP Range) e o Companion nao participa do caminho (celular + OTG); o crash e no console LT. Destrava: o suporte obter do cliente do #605 o crashlog.txt da raiz do pendrive, o tamanho no ZArchiver dos arquivos listados na Prova 3 do doc e o video/print da mensagem. |
 
 ## descartado (1)
 

@@ -2,6 +2,7 @@
 tipo: implementacao
 demandas: [aurora-jogos-enviados-por-ftp-ao-hdd1-de-lt-nao-aparecem-porque-hdd1-games-nao-e-caminho-de-varredura_2026-12-15T11-40]
 depende_de: []
+integrado_em: 9a94aa077840057b1c55896fd7829d2058d31002
 ---
 # Hook do pendrive cadastra `\Games` do HD interno como caminho de varredura da Aurora
 

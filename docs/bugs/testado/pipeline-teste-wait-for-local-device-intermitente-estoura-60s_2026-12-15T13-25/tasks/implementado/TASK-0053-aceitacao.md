@@ -2,6 +2,7 @@
 tipo: prova
 demandas: [pipeline-teste-wait-for-local-device-intermitente-estoura-60s_2026-12-15T13-25]
 depende_de: [TASK-0047]
+integrado_em: b6a58349f834457bb194acc0666ecf652171da67
 ---
 # Aceitação de pipeline-teste-wait-for-local-device-intermitente-estoura-60s_2026-12-15T13-25
 
