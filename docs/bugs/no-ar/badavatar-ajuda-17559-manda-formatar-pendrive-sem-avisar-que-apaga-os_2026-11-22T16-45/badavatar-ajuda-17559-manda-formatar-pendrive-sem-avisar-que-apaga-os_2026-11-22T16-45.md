@@ -1,5 +1,7 @@
 ---
-fecha_por: prova
+fecha_por: dono
+versao_minima: 2.12.151
+movido_por: Luis Tiago - 2026-12-16 - "#56 pode fechar como corrigida, pois só o usuário consegue testar"
 tasks: [TASK-0017, TASK-0018]
 ---
 # Bug: ajuda "Como corrigir os avatares cinzas" manda formatar "um pendrive em FAT32" sem avisar que apaga o pendrive do BadAvatar nem que o Windows não faz FAT32 acima de 32 GB

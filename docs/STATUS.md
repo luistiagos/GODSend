@@ -3,7 +3,7 @@
 
 Gerado em 2026-12-16. O estado de cada demanda é a pasta dela (`docs/<tipo>/<estado>/<id>/`). A **idade** conta os dias desde o primeiro commit do doc da demanda, seguindo as mudanças de pasta, ou desde a data com que o id começa ou termina, se for mais antiga. As tasks de cada demanda estão no `README.md` dela.
 
-135 demandas: 5 em aberto, 3 em implementado, 74 em no-ar, 42 em concluido, 10 em bloqueado, 1 em descartado. 53 tasks: 53 em no-ar.
+135 demandas: 5 em aberto, 2 em implementado, 75 em no-ar, 42 em concluido, 10 em bloqueado, 1 em descartado. 53 tasks: 53 em no-ar.
 
 ## aberto (5)
 
@@ -17,14 +17,13 @@ _registrada; inclui as demandas com tasks em execução._
 | 0d | bug | [minecraft-xbox360-nao-salva-o-jogo_2026-12-16T11-25](bugs/aberto/minecraft-xbox360-nao-salva-o-jogo_2026-12-16T11-25/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
 | 0d | bug | [publicacao-build-and-upload-republica-o-mesmo-numero-de-versao_2026-12-16T16-33](bugs/aberto/publicacao-build-and-upload-republica-o-mesmo-numero-de-versao_2026-12-16T16-33/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
 
-## implementado (3)
+## implementado (2)
 
 _toda task de implementação concluída e integrada no ramo principal; falta a Aceitação._
 
 | idade | tipo | demanda | tasks |
 |---:|---|---|---|
 | 61d | bug | [pipeline-conjunto-de-instalacao-do-disco-1-conferido-pelo-nome-recusa_2026-10-16T06-24](bugs/implementado/pipeline-conjunto-de-instalacao-do-disco-1-conferido-pelo-nome-recusa_2026-10-16T06-24/README.md) | 1/1 |
-| 24d | bug | [badavatar-ajuda-17559-manda-formatar-pendrive-sem-avisar-que-apaga-os_2026-11-22T16-45](bugs/implementado/badavatar-ajuda-17559-manda-formatar-pendrive-sem-avisar-que-apaga-os_2026-11-22T16-45/README.md) | 2/2 |
 | 21d | feature | [xbox-one-series-devmode-usb-preparo_2026-11-25](features/implementado/xbox-one-series-devmode-usb-preparo_2026-11-25/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "Migrar + init") |
 
 ## testado (0)
@@ -33,7 +32,7 @@ _a Aceitação passou; falta publicar._
 
 Nenhuma.
 
-## no-ar (74)
+## no-ar (75)
 
 _a versão publicada contém a solução; espera o fechamento (a medida do caso ou o dono)._
 
@@ -98,6 +97,7 @@ _a versão publicada contém a solução; espera o fechamento (a medida do caso 
 | 28d | bug | [electron-browse-modal-enfileiramento-exibe-status-triggered-e-botao_2026-11-18T09-15](bugs/no-ar/electron-browse-modal-enfileiramento-exibe-status-triggered-e-botao_2026-11-18T09-15/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "Migrar + init") |
 | 28d | bug | [electron-renderer-modo-rgh-aviso-verificar-pendrive-confunde-e-nao_2026-11-18T09-15](bugs/no-ar/electron-renderer-modo-rgh-aviso-verificar-pendrive-confunde-e-nao_2026-11-18T09-15/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "Migrar + init") |
 | 24d | bug | [aurora-jogos-novos-nao-aparecem-autoscan-desmarcado-e-fila-trava_2026-11-20T02-25](bugs/no-ar/aurora-jogos-novos-nao-aparecem-autoscan-desmarcado-e-fila-trava_2026-11-20T02-25/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "Migrar + init") |
+| 24d | bug | [badavatar-ajuda-17559-manda-formatar-pendrive-sem-avisar-que-apaga-os_2026-11-22T16-45](bugs/no-ar/badavatar-ajuda-17559-manda-formatar-pendrive-sem-avisar-que-apaga-os_2026-11-22T16-45/README.md) | 2/2 |
 | 24d | bug | [torrent-minerva-trava-em-starting-quando-aria2c-sem-eta_2026-11-17T22-26](bugs/no-ar/torrent-minerva-trava-em-starting-quando-aria2c-sem-eta_2026-11-17T22-26/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "Migrar + init") |
 | 22d | bug | [cache-ia-lista-fixa-de-colecoes-quebra-quando-o-archive-renomeia-e_2026-11-24T21-07](bugs/no-ar/cache-ia-lista-fixa-de-colecoes-quebra-quando-o-archive-renomeia-e_2026-11-24T21-07/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "Migrar + init") |
 | 22d | bug | [pipeline-original-xbox-colecoes-ia-c-d-m-n-o-s-t-divididas-em-part1-part2_2026-11-24T21-30](bugs/no-ar/pipeline-original-xbox-colecoes-ia-c-d-m-n-o-s-t-divididas-em-part1-part2_2026-11-24T21-30/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "Migrar + init") |
