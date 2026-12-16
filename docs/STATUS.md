@@ -3,9 +3,9 @@
 
 Gerado em 2026-12-16. O estado de cada demanda é a pasta dela (`docs/<tipo>/<estado>/<id>/`). A **idade** conta os dias desde o primeiro commit do doc da demanda, seguindo as mudanças de pasta, ou desde a data com que o id começa ou termina, se for mais antiga. As tasks de cada demanda estão no `README.md` dela.
 
-134 demandas: 4 em aberto, 3 em implementado, 8 em testado, 71 em no-ar, 37 em concluido, 10 em bloqueado, 1 em descartado. 53 tasks: 23 em implementado, 30 em no-ar.
+135 demandas: 5 em aberto, 3 em implementado, 74 em no-ar, 42 em concluido, 10 em bloqueado, 1 em descartado. 53 tasks: 53 em no-ar.
 
-## aberto (4)
+## aberto (5)
 
 _registrada; inclui as demandas com tasks em execução._
 
@@ -15,6 +15,7 @@ _registrada; inclui as demandas com tasks em execução._
 | 1d | bug | [teste-go-scratch-falha-com-unidade-z-montada_2026-12-15T19-35](bugs/aberto/teste-go-scratch-falha-com-unidade-z-montada_2026-12-15T19-35/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
 | 1d | bug | [torrent-teste-stall-sem-eta-estoura-3s-no-go-test-all_2026-12-15T22-20](bugs/aberto/torrent-teste-stall-sem-eta-estoura-3s-no-go-test-all_2026-12-15T22-20/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
 | 0d | bug | [minecraft-xbox360-nao-salva-o-jogo_2026-12-16T11-25](bugs/aberto/minecraft-xbox360-nao-salva-o-jogo_2026-12-16T11-25/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
+| 0d | bug | [publicacao-build-and-upload-republica-o-mesmo-numero-de-versao_2026-12-16T16-33](bugs/aberto/publicacao-build-and-upload-republica-o-mesmo-numero-de-versao_2026-12-16T16-33/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
 
 ## implementado (3)
 
@@ -26,22 +27,13 @@ _toda task de implementação concluída e integrada no ramo principal; falta a 
 | 24d | bug | [badavatar-ajuda-17559-manda-formatar-pendrive-sem-avisar-que-apaga-os_2026-11-22T16-45](bugs/implementado/badavatar-ajuda-17559-manda-formatar-pendrive-sem-avisar-que-apaga-os_2026-11-22T16-45/README.md) | 2/2 |
 | 21d | feature | [xbox-one-series-devmode-usb-preparo_2026-11-25](features/implementado/xbox-one-series-devmode-usb-preparo_2026-11-25/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "Migrar + init") |
 
-## testado (8)
+## testado (0)
 
 _a Aceitação passou; falta publicar._
 
-| idade | tipo | demanda | tasks |
-|---:|---|---|---|
-| 3d | bug | [badavatar-preparo-com-formatar-para-em-22-scandir-da-raiz-enoent-depois-do-fat32_2026-12-13T13-50](bugs/testado/badavatar-preparo-com-formatar-para-em-22-scandir-da-raiz-enoent-depois-do-fat32_2026-12-13T13-50/README.md) | 3/3 |
-| 2d | bug | [badavatar-pendrive-antigo-nunca-recebe-launch-ini-com-contpatch-e-licpatch_2026-12-14T13-00](bugs/testado/badavatar-pendrive-antigo-nunca-recebe-launch-ini-com-contpatch-e-licpatch_2026-12-14T13-00/README.md) | 3/3 |
-| 2d | bug | [multidisco-release-com-disque-n-frances-nao-agrupa-os-discos_2026-12-14T13-10](bugs/testado/multidisco-release-com-disque-n-frances-nao-agrupa-os-discos_2026-12-14T13-10/README.md) | 2/2 |
-| 2d | bug | [pipeline-alien-isolation-disco-2-sem-conteudo-do-disco-1-pede-disco_2026-12-14T13-00](bugs/testado/pipeline-alien-isolation-disco-2-sem-conteudo-do-disco-1-pede-disco_2026-12-14T13-00/README.md) | 4/4 |
-| 1d | bug | [aurora-jogos-enviados-por-ftp-ao-hdd1-de-lt-nao-aparecem-porque-hdd1-games-nao-e-caminho-de-varredura_2026-12-15T11-40](bugs/testado/aurora-jogos-enviados-por-ftp-ao-hdd1-de-lt-nao-aparecem-porque-hdd1-games-nao-e-caminho-de-varredura_2026-12-15T11-40/README.md) | 2/2 |
-| 1d | bug | [electron-renderer-tela-branca-travada-na-abertura_2026-12-14T23-29](bugs/testado/electron-renderer-tela-branca-travada-na-abertura_2026-12-14T23-29/README.md) | 3/3 |
-| 1d | bug | [multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21](bugs/testado/multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21/README.md) | 4/4 |
-| 1d | bug | [pipeline-teste-wait-for-local-device-intermitente-estoura-60s_2026-12-15T13-25](bugs/testado/pipeline-teste-wait-for-local-device-intermitente-estoura-60s_2026-12-15T13-25/README.md) | 2/2 |
+Nenhuma.
 
-## no-ar (71)
+## no-ar (74)
 
 _a versão publicada contém a solução; espera o fechamento (a medida do caso ou o dono)._
 
@@ -118,8 +110,11 @@ _a versão publicada contém a solução; espera o fechamento (a medida do caso 
 | 8d | bug | [backend-pipeline-http-401-do-archive-org-manda-o-cliente-criar-conta-e_2026-12-08T12-30](bugs/no-ar/backend-pipeline-http-401-do-archive-org-manda-o-cliente-criar-conta-e_2026-12-08T12-30/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "Migrar + init") |
 | 7d | bug | [electron-app-catalogo-mostra-capa-de-ps4-em-jogos-de-xbox-360_2026-12-07T17-45](bugs/no-ar/electron-app-catalogo-mostra-capa-de-ps4-em-jogos-de-xbox-360_2026-12-07T17-45/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "no-ar: 44d3da4 publicado na 2.12.149 (movimento no commit e91f892; carimbo gravado pela finalizacao 20261211-1319)") |
 | 6d | bug | [badavatar-aviso-de-reparo-chkdsk-promete-corrigir-a-tabela-fat32-num-hd_2026-12-01T14-33](bugs/no-ar/badavatar-aviso-de-reparo-chkdsk-promete-corrigir-a-tabela-fat32-num-hd_2026-12-01T14-33/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "Migrar + init") |
+| 3d | bug | [badavatar-preparo-com-formatar-para-em-22-scandir-da-raiz-enoent-depois-do-fat32_2026-12-13T13-50](bugs/no-ar/badavatar-preparo-com-formatar-para-em-22-scandir-da-raiz-enoent-depois-do-fat32_2026-12-13T13-50/README.md) | 3/3 |
+| 1d | bug | [aurora-jogos-enviados-por-ftp-ao-hdd1-de-lt-nao-aparecem-porque-hdd1-games-nao-e-caminho-de-varredura_2026-12-15T11-40](bugs/no-ar/aurora-jogos-enviados-por-ftp-ao-hdd1-de-lt-nao-aparecem-porque-hdd1-games-nao-e-caminho-de-varredura_2026-12-15T11-40/README.md) | 2/2 |
+| 1d | bug | [electron-renderer-tela-branca-travada-na-abertura_2026-12-14T23-29](bugs/no-ar/electron-renderer-tela-branca-travada-na-abertura_2026-12-14T23-29/README.md) | 3/3 |
 
-## concluido (37)
+## concluido (42)
 
 _fechada: pela prova na máquina, pela medida do caso ou pelo dono._
 
@@ -162,6 +157,11 @@ _fechada: pela prova na máquina, pela medida do caso ou pelo dono._
 | 6d | bug | [testes-e2e-electron-estouram-o-goto-de-15s-com-o-vite-sem-cache_2026-12-10T13-37](bugs/concluido/testes-e2e-electron-estouram-o-goto-de-15s-com-o-vite-sem-cache_2026-12-10T13-37/README.md) | 5/5 |
 | 5d | bug | [renderer-csp-bloqueia-google-fonts-e-loga-erro-a-cada-abertura](bugs/concluido/renderer-csp-bloqueia-google-fonts-e-loga-erro-a-cada-abertura/README.md) | 2/2 |
 | 4d | bug | [electron-smoke-home-initial-flow-falha-no-cenario-do-pendrive-preparado_2026-12-12T23-10](bugs/concluido/electron-smoke-home-initial-flow-falha-no-cenario-do-pendrive-preparado_2026-12-12T23-10/README.md) | 2/2 |
+| 2d | bug | [badavatar-pendrive-antigo-nunca-recebe-launch-ini-com-contpatch-e-licpatch_2026-12-14T13-00](bugs/concluido/badavatar-pendrive-antigo-nunca-recebe-launch-ini-com-contpatch-e-licpatch_2026-12-14T13-00/README.md) | 3/3 |
+| 2d | bug | [multidisco-release-com-disque-n-frances-nao-agrupa-os-discos_2026-12-14T13-10](bugs/concluido/multidisco-release-com-disque-n-frances-nao-agrupa-os-discos_2026-12-14T13-10/README.md) | 2/2 |
+| 2d | bug | [pipeline-alien-isolation-disco-2-sem-conteudo-do-disco-1-pede-disco_2026-12-14T13-00](bugs/concluido/pipeline-alien-isolation-disco-2-sem-conteudo-do-disco-1-pede-disco_2026-12-14T13-00/README.md) | 4/4 |
+| 1d | bug | [multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21](bugs/concluido/multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21/README.md) | 4/4 |
+| 1d | bug | [pipeline-teste-wait-for-local-device-intermitente-estoura-60s_2026-12-15T13-25](bugs/concluido/pipeline-teste-wait-for-local-device-intermitente-estoura-60s_2026-12-15T13-25/README.md) | 2/2 |
 
 ## bloqueado (10)
 
