@@ -5,6 +5,13 @@
 .DESCRIPTION
     Passo a passo completo, para cada arquitetura pedida em -Arch (padrao: x64 e ia32):
 
+    0. VERSAO
+       - Se a versao do package.json nao for maior que a do version.json publicado, sobe o
+         patch e grava nos 4 lugares (package.json, src/electron-app/package.json,
+         src/server/main.go, aurora-scripts/main.lua). O app so oferece versao maior:
+         republicar o mesmo numero deixa de fora quem ja o tem.
+       - Na main, commita so esses 4 arquivos, antes do build.
+
     1. BUILD
        - Executa npm run build:server na raiz do projeto (gera o backend x64 e ia32)
        - x64:  npm run build:electron:win:portable:x64  -> dist/xbox-360-companion-Portable-<VERSION>.exe
@@ -31,12 +38,19 @@
        - O version.json publicado e MESCLADO: publicar so uma arquitetura preserva
          o bloco da outra.
 
+    5. POS-PUBLICACAO (so na main e com o anuncio feito; falha aqui so avisa)
+       - Tag publicado/<VERSION> no commit que foi compilado.
+       - Gerador do pipeline: leva os bugs testados a no-ar/ ou concluido/ e commita docs/.
+       - Push da main e da tag.
+       - Verificacao dos problemas conhecidos (tela whatsapp-problemas).
+
 .PARAMETER Arch
     x64, ia32 ou all (padrao). Publicar so ia32 exige que o version.json publicado ja
     exista, porque os campos de topo (x64) vem dele.
 
 .PARAMETER SkipBuild
     Pula o build (usa portable existente em dist/).
+    Recusa se essa versao ja foi publicada: o numero esta dentro do .exe.
 
 .PARAMETER SkipHF
     Pula upload para HuggingFace.
@@ -188,6 +202,169 @@ function Invoke-AuthenticodeSign {
     }
 }
 
+# Le o version.json publicado. $null quando nao existe ou nao responde.
+function Get-PublishedManifest {
+    param([string]$Url)
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        return Invoke-RestMethod -Uri "$Url`?t=$((Get-Date).Ticks)" -TimeoutSec 30 -Headers @{ 'Cache-Control' = 'no-cache' }
+    } catch {
+        Write-Host "  Aviso: nao foi possivel ler ${Url}: $($_.Exception.Message)" -ForegroundColor Yellow
+        return $null
+    }
+}
+
+# Versao a publicar: a local, se for maior que todas as publicadas; senao, a maior + 1 no patch.
+# A local maior e usada como esta: subida no commit da correcao, ou publicacao anterior que falhou.
+function Resolve-PublishVersion {
+    param([string]$Current, [string[]]$Published, [switch]$SkipBuild)
+    $max = $Published | Where-Object { $_ } | ForEach-Object { [version]$_ } | Sort-Object | Select-Object -Last 1
+    if (-not $max) {
+        throw "Nao foi possivel ler a versao publicada no version.json, entao nao da para garantir um numero novo. Nada foi publicado: confira a internet e rode de novo."
+    }
+    if ([version]$Current -gt $max) { return $Current }
+    $next = "$($max.Major).$($max.Minor).$($max.Build + 1)"
+    if ($SkipBuild) {
+        throw "A versao $Current ja foi publicada (no ar: $max) e -SkipBuild nao muda o numero que esta dentro do .exe. Rode sem -SkipBuild para gerar a $next."
+    }
+    return $next
+}
+
+# Grava a versao nos 4 lugares obrigatorios. Confere todos antes de gravar o primeiro.
+function Set-ProjectVersion {
+    param([string]$Root, [string]$From, [string]$To)
+    $places = [ordered]@{
+        "package.json"                  = '"version": "{0}"'
+        "src/electron-app/package.json" = '"version": "{0}"'
+        "src/server/main.go"            = 'const appVersion = "{0}"'
+        "aurora-scripts/main.lua"       = 'scriptVersion     = "{0}"'
+    }
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $texts = [ordered]@{}
+    foreach ($rel in $places.Keys) {
+        $path = Join-Path $Root $rel
+        $text = [System.IO.File]::ReadAllText($path, $utf8)
+        $old = $places[$rel] -f $From
+        if (([regex]::Matches($text, [regex]::Escape($old))).Count -ne 1) {
+            throw "Versao $From nao encontrada uma unica vez em $rel (esperado: $old). Nada foi gravado: deixe os 4 arquivos com a mesma versao."
+        }
+        $texts[$path] = $text.Replace($old, ($places[$rel] -f $To))
+    }
+    foreach ($path in $texts.Keys) { [System.IO.File]::WriteAllText($path, $texts[$path], $utf8) }
+}
+
+function Invoke-ReleaseGit {
+    param([string]$Root, [string[]]$GitArgs)
+    $ErrorActionPreference = "Continue"  # o git escreve progresso no stderr
+    & git -C $Root @GitArgs
+    if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs[0]) falhou (codigo $LASTEXITCODE)" }
+}
+
+$VERSION_FILES = @("package.json", "src/electron-app/package.json", "src/server/main.go", "aurora-scripts/main.lua")
+
+# O commit que o .exe publicado contem, tirado ANTES do build: a tag nunca pode afirmar uma correcao
+# commitada por outra sessao durante o build. $null fora da main: a publicacao segue sem tag.
+function Get-ReleaseCommit {
+    param([string]$Root, [string]$Version, [string[]]$CommitFiles, [switch]$SkipBuild)
+    try {
+        $branch = Invoke-ReleaseGit $Root @("rev-parse", "--abbrev-ref", "HEAD")
+        if ($branch -ne "main") {
+            Write-Host "AVISO: branch '$branch', nao main: a publicacao segue sem commit da versao, tag e atualizacao dos problemas" -ForegroundColor Yellow
+            return $null
+        }
+        if ($CommitFiles) {
+            Invoke-ReleaseGit $Root (@("commit", "-q", "-m", "chore(release): versao $Version", "--") + $CommitFiles) | Out-Host
+        }
+        # O portable ja pronto saiu do commit da versao ou de depois: o da versao nunca promete demais.
+        if ($SkipBuild) { return Invoke-ReleaseGit $Root @("log", "-1", "--format=%H", "--", "package.json") }
+        $dirty = @(Invoke-ReleaseGit $Root @("status", "--porcelain", "--untracked-files=no"))
+        if ($dirty) {
+            Write-Host "AVISO: mudancas sem commit entram no .exe, mas nao na tag:" -ForegroundColor Yellow
+            $dirty | Select-Object -First 10 | Out-Host
+        }
+        return Invoke-ReleaseGit $Root @("rev-parse", "HEAD")
+    } catch {
+        Write-Host "AVISO: $($_.Exception.Message): a publicacao segue sem tag e sem atualizar os problemas" -ForegroundColor Yellow
+        return $null
+    }
+}
+
+# Depois do anuncio: tag, pastas dos bugs e tela de problemas conhecidos. A versao ja esta no ar, entao
+# falha aqui so avisa. (docs/backlog/build-and-upload-cumpre-o-contrato-de-publicacao_2026-12-10.md)
+function Complete-Release {
+    param([string]$Root, [string]$Version, [string]$Commit, [string]$Pipeline, [string]$Problems)
+    $ErrorActionPreference = "Continue"
+    $tag = "publicado/$Version"
+    try {
+        if (Invoke-ReleaseGit $Root @("tag", "--list", $tag)) {
+            $tagged = Invoke-ReleaseGit $Root @("rev-list", "-n", "1", $tag)
+            if ($tagged -ne $Commit) { throw "a tag $tag ja existe em outro commit ($tagged); tag publicada nunca se move" }
+        } else {
+            Invoke-ReleaseGit $Root @("tag", "-a", $tag, $Commit, "-m", "Xbox 360 Companion $Version publicado") | Out-Host
+        }
+    } catch {
+        Write-Host "AVISO: $($_.Exception.Message). Bugs e problemas nao foram atualizados." -ForegroundColor Yellow
+        return
+    }
+
+    try {
+        if (-not (Test-Path -LiteralPath $Pipeline)) { throw "gerador nao instalado nesta maquina: $Pipeline" }
+        if (Invoke-ReleaseGit $Root @("status", "--porcelain", "--", "docs")) {
+            throw "ha mudancas sem commit em docs/, e o commit das pastas as levaria junto"
+        }
+        & python $Pipeline gerar --finalizacao --projeto $Root | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "o gerador saiu com codigo $LASTEXITCODE" }
+        if (Invoke-ReleaseGit $Root @("status", "--porcelain", "--", "docs")) {
+            Invoke-ReleaseGit $Root @("add", "-A", "--", "docs") | Out-Host
+            Invoke-ReleaseGit $Root @("commit", "-q", "-m", "docs(bugs): pastas pela publicacao da $Version", "--", "docs") | Out-Host
+        }
+    } catch {
+        Write-Host "AVISO: pastas dos bugs nao atualizadas: $($_.Exception.Message)" -ForegroundColor Yellow
+    }
+
+    foreach ($ref in @("main", "refs/tags/$tag")) {
+        try { Invoke-ReleaseGit $Root @("push", "-q", "origin", $ref) | Out-Host }
+        catch { Write-Host "AVISO: $ref nao foi enviado ao GitHub: $($_.Exception.Message)" -ForegroundColor Yellow }
+    }
+
+    if (Test-Path -LiteralPath $Problems) {
+        & python $Problems --executar --gatilho xbox360-companion | Out-Host
+        if ($LASTEXITCODE -ne 0) { Write-Host "AVISO: a verificacao dos problemas conhecidos saiu com codigo $LASTEXITCODE" -ForegroundColor Yellow }
+    } else {
+        Write-Host "AVISO: verificacao de problemas nao instalada nesta maquina: rode o scripts/bootstrap-maquina.ps1 do retrobatnew" -ForegroundColor Yellow
+    }
+}
+
+# ─── STEP 0: VERSAO ─────────────────────────────────
+# Sem R2 nada e anunciado ao app, entao o numero pode se repetir.
+$releaseCommit = $null
+if (-not $SkipR2) {
+    # O endereco fixo que o app instalado le (autoUpdateService.ts).
+    $announced = Get-PublishedManifest "$DEFAULT_PUBLIC_BASE/$HF_FOLDER/version.json"
+    $announcedVersions = @()
+    if ($Arch -ne "ia32") { $announcedVersions += $announced.version }
+    if ($Arch -ne "x64") { $announcedVersions += $announced.ia32.version }
+
+    if ($DryRun) {
+        Write-Host "DRY-RUN: local $VERSION, publicada(s) $($announcedVersions -join ', '). A publicacao real sobe o patch se a local nao for maior." -ForegroundColor Yellow
+    } else {
+        $nextVersion = Resolve-PublishVersion -Current $VERSION -Published $announcedVersions -SkipBuild:$SkipBuild
+        $bumpedFiles = @()
+        if ($nextVersion -ne $VERSION) {
+            $dirtyVersionFiles = & git -C $PROJECT_ROOT status --porcelain -- $VERSION_FILES
+            Set-ProjectVersion -Root $PROJECT_ROOT -From $VERSION -To $nextVersion
+            Write-Host "Versao $VERSION ja publicada: subiu para $nextVersion nos 4 arquivos" -ForegroundColor Green
+            $VERSION = $nextVersion
+            if ($dirtyVersionFiles) {
+                Write-Host "AVISO: os arquivos de versao ja tinham mudanca sem commit: commite a $VERSION a mao" -ForegroundColor Yellow
+            } else {
+                $bumpedFiles = $VERSION_FILES
+            }
+        }
+        $releaseCommit = Get-ReleaseCommit -Root $PROJECT_ROOT -Version $VERSION -CommitFiles $bumpedFiles -SkipBuild:$SkipBuild
+    }
+}
+
 # Uma entrada por arquitetura publicada. O x64 mantem os nomes de sempre: e o que
 # os apps antigos baixam e o link que o suporte manda.
 $ALL_TARGETS = @(
@@ -258,18 +435,6 @@ function Find-Rclone {
     if ($candidate) { return $candidate }
 
     throw "rclone.exe not found. Install with: winget install Rclone.Rclone (then restart shell)."
-}
-
-# Le o version.json publicado. $null quando nao existe ou nao responde.
-function Get-PublishedManifest {
-    param([string]$Url)
-    try {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        return Invoke-RestMethod -Uri "$Url`?t=$((Get-Date).Ticks)" -TimeoutSec 30 -Headers @{ 'Cache-Control' = 'no-cache' }
-    } catch {
-        Write-Host "  Aviso: nao foi possivel ler ${Url}: $($_.Exception.Message)" -ForegroundColor Yellow
-        return $null
-    }
 }
 
 # version.json novo: campos de topo do x64, bloco ia32 do 32 bits. A arquitetura que
@@ -631,4 +796,10 @@ if ($DryRun) {
     Write-Host "DRY-RUN concluido: nada foi enviado." -ForegroundColor Yellow
 } else {
     Write-Host "Todos os passos concluidos com sucesso!" -ForegroundColor Green
+    if ($releaseCommit) {
+        Print-Step "POS-PUBLICACAO: tag, bugs e problemas conhecidos"
+        Complete-Release -Root $PROJECT_ROOT -Version $VERSION -Commit $releaseCommit `
+            -Pipeline (Join-Path $HOME ".claude\skills\pipeline-global\scripts\pipeline.py") `
+            -Problems (Join-Path $HOME ".claude\skills\problemas-corrigidos\scripts\problemas_corrigidos.py")
+    }
 }

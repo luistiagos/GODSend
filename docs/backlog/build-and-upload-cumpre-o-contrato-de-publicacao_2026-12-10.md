@@ -1,6 +1,6 @@
 # Backlog: o `build-and-upload.ps1` cumpre o contrato de publicação (tag e verificação)
 
-- **Estado:** backlog. Só análise: a implementação fica para uma sessão própria aqui.
+- **Estado:** implementado em 2026-12-16 (ver a revisão no fim). Falta a prova: a próxima publicação do dono.
 - **Data:** 2026-12-10
 - **Origem:** contrato de publicação (EARS-17, decisão D6 do dono) da change
   `docs/modules/chatbot-whatsapp/changes/2026-12-10-problema-corrigido-pela-publicacao/` do digitalstoregamesproject
@@ -73,3 +73,26 @@ que falhou não põe tag. `-DryRun` não põe tag nem roda a verificação.
   commit não move e pula a verificação; falha do push da tag ou da verificação não muda a saída.
 - **Prova:** a primeira publicação real do dono: `git ls-remote --tags origin "publicado/<v>"` mostra a tag; o terminal
   mostra o resumo da verificação do DSG ("N mudaram, M divergencia(s)").
+
+## Revisão de 2026-12-16 (dono aprovou a implementação)
+
+O que mudou desde 2026-12-10: o repositório migrou para o layout do pipeline, então o passo 2 (gerador) passou a valer; e o
+`build-and-upload.ps1` passou a subir a versão sozinho, então precisa commitar o número. Substitui "a tag vai no HEAD".
+
+Símbolos abertos:
+- `pipeline.py::gerar_docs` / `executar_movimentos`: `git mv` pela evidência das tags `publicado/*`, reescreve README/STATUS e
+  nunca commita. `ledger_do_gerar`: execução aberta do pipeline -> saída 2 antes de escrever.
+- `problemas_corrigidos.py::rodar`: lê as pastas do disco; saída 1 se algo falhou.
+
+Desenho:
+1. O número é commitado **antes do build** (só os 4 arquivos, por caminho, e só se estavam limpos). O commit publicado é o
+   `HEAD` do início do build: outra sessão pode commitar durante o build, e a tag no `HEAD` do fim afirmaria uma correção
+   que não está no `.exe`. Com `-SkipBuild`, é o último commit do `package.json` (o portable saiu dele ou de depois).
+2. Depois do anúncio: tag `publicado/<v>` (noutro commit: avisa e para) -> gerador -> commit de `docs/` -> push da `main` e
+   da tag -> verificação de problemas.
+3. `docs/` com mudança não commitada: pula o gerador, para não levar trabalho de outra sessão no commit.
+4. Fora da `main`: nada disso roda. Qualquer falha só avisa.
+
+Tasks: T1 `build-and-upload.ps1::Get-ReleaseCommit`/`Complete-Release`; teste
+`src/electron-app/tests/unit/publishContract.test.cjs` (repositório temporário com remoto local e ferramentas falsas). Prova:
+a publicação da 2.12.152.

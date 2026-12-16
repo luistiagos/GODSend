@@ -194,7 +194,7 @@ O arquivo de configurações em `%APPDATA%\Xbox 360 Companion\config.json` armaz
 
 Para compilar e publicar uma nova versão com atualização automática garantida:
 
-1. Atualize a versão no `package.json`, `src/electron-app/package.json`, `src/server/main.go` e `aurora-scripts/main.lua`.
+1. A versão é garantida pelo script: se a do `package.json` não for maior que a publicada, ele sobe o patch nos 4 arquivos (`package.json`, `src/electron-app/package.json`, `src/server/main.go` e `aurora-scripts/main.lua`) e os commita antes do build. Para minor/major, atualize à mão antes. Com `-SkipBuild`, uma versão já publicada é recusada.
 2. Adicione as notas no `CHANGELOG.md`.
 3. Execute o script de publicação na raiz do repositório:
    ```powershell
@@ -206,3 +206,4 @@ Para compilar e publicar uma nova versão com atualização automática garantid
    - Geração e upload do `version.json` e do sidecar `xboxcompanion.exe.sha256`.
    - Purga do cache de borda do Cloudflare.
    - Validação imediata por download público.
+   - Na `main`: tag `publicado/<versão>`, pastas dos bugs pelo gerador do pipeline, push da `main` e da tag, e atualização da tela de problemas conhecidos. Falha nessa parte só avisa, porque a versão já está no ar. Com mudança sem commit em `docs/`, as pastas dos bugs não são atualizadas.

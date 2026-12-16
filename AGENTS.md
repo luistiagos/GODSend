@@ -199,7 +199,7 @@ npm run build:electron:linux
 
 Para automação de compilação e publicação dos binários compilados:
 
-* **`build-and-upload.ps1`**: Compila o executável portátil e envia automaticamente para o repositório no HuggingFace (com versionamento) e para o bucket Cloudflare R2 (como `xboxcompanion.exe`).
+* **`build-and-upload.ps1`**: Compila o executável portátil e envia automaticamente para o repositório no HuggingFace (com versionamento) e para o bucket Cloudflare R2 (como `xboxcompanion.exe`). Nunca republica um número: se a versão local não for maior que a do `version.json` público, sobe o patch nos 4 arquivos de versão e os commita antes do build (`-SkipBuild` nesse caso recusa). Depois do anúncio, na `main`: tag `publicado/<versão>`, gerador do pipeline (pastas dos bugs), push da `main` e da tag e verificação dos problemas conhecidos; falha nessa parte só avisa.
 * **`upload-hf.ps1`**: Faz o upload apenas do executável para a pasta `XBOX360Companion/` no HuggingFace.
 * **`upload-r2.ps1`**: Faz o upload do executável atualizado como `xboxcompanion.exe` no Cloudflare R2.
 * **`build-portable-local.ps1`**: Compila localmente a versão portátil do Windows sem realizar o upload.
