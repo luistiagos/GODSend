@@ -1,8 +1,10 @@
 ---
 fecha_por: dono
-motivo: "O fatal crash ocorre no console (DashLaunch) durante o jogo; sem console de teste e sem o crashlog.txt do HD do cliente nao ha causa a corrigir. Destrava: suporte obter o crashlog.txt da raiz do HD (e Aurora/Data/Logs) do cliente do chamado #254, ou reproducao numa versao >= 2.12.128 com badavatar-1.3."
+movido_por: Luis Tiago - 2026-12-16 - "sobre estes bloqueados vamos colocar como corrigido, pois todas dependem de testes do cliente"
 ---
 # Bug: Jogos pesados (`GTA V`, `Red Dead Redemption`) fecham com `"fatal interceptor crash"` em HD externo preparado no BadAvatar (jogos leves abrem)
+
+> **2026-12-16 — em `no-ar/` por decisão do dono** (problema #72 marcado como `corrigido`; só o cliente consegue testar). Só o diagnóstico mudou: desde a 2.12.151 o app envia o crashlog.txt. A causa não está provada. Reabrir com o crashlog.txt ou com relato na versão atual.
 
 - **Detectado em:** 2026-11-17 22:26 (triagem do chamado `#254` do painel, sessao `268796283584649@lid`, `guilhermeportoexpress@gmail.com`)
 - **Origem:** conversa de suporte + leitura de `src/electron-app/infrastructure/readyToPlayConfiguration.ts::generateReadyToPlayLaunchIni` e `src/electron-app/infrastructure/consoleCrashArtifacts.ts`

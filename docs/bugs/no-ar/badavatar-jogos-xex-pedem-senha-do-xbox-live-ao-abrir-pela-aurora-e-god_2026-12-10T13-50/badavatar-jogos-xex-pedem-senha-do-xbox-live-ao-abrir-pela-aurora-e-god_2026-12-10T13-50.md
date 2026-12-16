@@ -1,8 +1,10 @@
 ---
 fecha_por: dono
-motivo: "So reproduz no console LT com BadAvatar (tela de senha do Xbox Live ao abrir jogo XEX pela Aurora) e nenhuma hipotese foi medida; destrava com a matriz do Planejamento num console (dono ou cliente do #546): perfil local x Live, pendrive antigo x re-preparado com launch.ini v7, XEX x GOD do mesmo jogo."
+movido_por: Luis Tiago - 2026-12-16 - "sobre estes bloqueados vamos colocar como corrigido, pois todas dependem de testes do cliente"
 ---
 # Bug: no Xbox 360 LT com BadAvatar, jogos XEX pedem a "senha do Xbox Live" ao abrir pela Aurora (os GOD abrem), e ninguém sabe dizer por quê
+
+> **2026-12-16 — em `no-ar/` por decisão do dono** (problema #39 marcado como `corrigido`; só o cliente consegue testar). Sem causa provada. Mudança relacionada na 2.12.152 (aviso para preparar de novo o pendrive de versão antiga). Reabrir se um cliente com a 2.12.152 e o pendrive preparado de novo ainda vir a senha.
 
 Prioridade: P2 — o cliente joga a maior parte do catálogo, mas 5 jogos que ele quer não abrem, e o suporte não tem explicação
 

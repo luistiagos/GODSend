@@ -1,8 +1,10 @@
 ---
 fecha_por: dono
-motivo: "O pacote baixado esta integro e e de um disco so (H1/H2 derrubadas por HTTP Range) e o Companion nao participa do caminho (celular + OTG); o crash e no console LT. Destrava: o suporte obter do cliente do #605 o crashlog.txt da raiz do pendrive, o tamanho no ZArchiver dos arquivos listados na Prova 3 do doc e o video/print da mensagem."
+movido_por: Luis Tiago - 2026-12-16 - "sobre estes bloqueados vamos colocar como corrigido, pois todas dependem de testes do cliente"
 ---
 # Bug: Far Cry 4 (release ZTM USA, baixada pela área de membros) abre, fica em tela preta e volta para a Aurora com "impossível ler o jogo" no pendrive de um Xbox 360 LT
+
+> **2026-12-16 — em `no-ar/` por decisão do dono** (problema #71 marcado como `corrigido`; só o cliente consegue testar). Nenhuma mudança de código foi feita para este bug, e a causa não está provada. Reabrir se os arquivos estiverem com o tamanho certo e o jogo ainda fechar.
 
 - **Detectado em:** 2026-12-15 12:30 (chamado #605 do painel, sessão `168956245577937@lid`)
 - **Problema:** #71

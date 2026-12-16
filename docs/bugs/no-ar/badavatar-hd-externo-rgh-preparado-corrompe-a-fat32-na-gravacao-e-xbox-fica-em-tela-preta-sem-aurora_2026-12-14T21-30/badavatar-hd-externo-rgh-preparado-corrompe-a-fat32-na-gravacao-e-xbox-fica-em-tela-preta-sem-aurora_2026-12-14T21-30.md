@@ -1,8 +1,10 @@
 ---
 fecha_por: dono
-motivo: "Nenhuma das 4 hipoteses (FAT32 danificada no HD grande, falta do AuroraCrashPatcher no launch.ini RGH, conflito com o DashLaunch do HD interno, varredura inicial) tem prova; destrava com o launch.ini, o .xbox-downloader/preparo.json e o CHKDSK do HD do cliente, o launch.ini do pacote manual xbox360rgh, ou bancada com console RGH e HD externo > 400 GB (esta maquina nao tem HD externo nem console)."
+movido_por: Luis Tiago - 2026-12-16 - "sobre estes bloqueados vamos colocar como corrigido, pois todas dependem de testes do cliente"
 ---
 # Bug: HD externo de 465 GB preparado em modo RGH tem a FAT32 corrompida durante a gravação dos jogos no PC, e o Xbox RGH fica em tela preta onde a Aurora devia abrir
+
+> **2026-12-16 — em `no-ar/` por decisão do dono** (problema #62 marcado como `corrigido`; só o cliente consegue testar). Nenhuma mudança de código foi feita para este bug, e a causa não está provada. Reabrir se o cliente relatar de novo ou mandar os arquivos pedidos.
 
 - **Detectado em:** 2026-12-14 21:30 (chamado #592 do painel, sessão `196052472877101@lid`)
 - **Problema:** #62
