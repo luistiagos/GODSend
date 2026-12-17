@@ -1,10 +1,12 @@
 ---
 fecha_por: dono
-movido_por: Luis Tiago - 2026-12-16 - "sobre estes bloqueados vamos colocar como corrigido, pois todas dependem de testes do cliente"
+movido_por: triagem - 2026-12-16 - "Bug corrigido que volta: conferir a versao do cliente e reabrir"
 ---
 # Bug: Jogos pesados (`GTA V`, `Red Dead Redemption`) fecham com `"fatal interceptor crash"` em HD externo preparado no BadAvatar (jogos leves abrem)
 
-> **2026-12-16 — em `no-ar/` por decisão do dono** (problema #72 marcado como `corrigido`; só o cliente consegue testar). Só o diagnóstico mudou: desde a 2.12.151 o app envia o crashlog.txt. A causa não está provada. Reabrir com o crashlog.txt ou com relato na versão atual.
+> **REABERTO em 2026-12-16 (21:45, UTC-3):** o cliente do #605 (agora #611) repetiu o "fatal crash intercepted" no GTA V com os 4 pacotes do Disco 1 no lugar certo, painel 17559 e o pacote atual. Ver "Reaberto 2026-12-16" no fim.
+>
+> **2026-12-16 — esteve em `no-ar/` por decisão do dono** (problema #72 marcado como `corrigido`; só o cliente consegue testar). Só o diagnóstico mudou: desde a 2.12.151 o app envia o crashlog.txt. A causa não está provada. Reabrir com o crashlog.txt ou com relato na versão atual.
 
 - **Detectado em:** 2026-11-17 22:26 (triagem do chamado `#254` do painel, sessao `268796283584649@lid`, `guilhermeportoexpress@gmail.com`)
 - **Origem:** conversa de suporte + leitura de `src/electron-app/infrastructure/readyToPlayConfiguration.ts::generateReadyToPlayLaunchIni` e `src/electron-app/infrastructure/consoleCrashArtifacts.ts`
@@ -123,3 +125,58 @@ Problema: #72
   [[badavatar-far-cry-4-abre-fica-em-tela-preta-e-volta-a-aurora-com-impossivel-ler-o-jogo-no-pendrive-lt_2026-12-15T12-30]])
   e o `launch.ini` do pacote grava `Usb:\crashlog.txt`. Pedir a ele o `crashlog.txt` da raiz do pendrive pelo
   ZArchiver; depois de mover os pacotes do GTA V para `Content/`, um "fatal crash" que continue vale como evidencia aqui.
+
+## Reaberto 2026-12-16 — chamado #611 (sessão `168956245577937@lid`): o Disco 1 está certo e o GTA V continua fechando
+
+Cumpre o critério escrito no topo ("reabrir com relato na versão atual") e o da evidência do #605 ("depois de mover os
+pacotes para `Content/`, um fatal crash que continue vale como evidência aqui"). Horários em UTC; as fotos foram abertas
+uma a uma (a descrição automática de `[243298]` e `[243299]` veio vazia, então o agente não as viu).
+
+| Conferido | Prova |
+|---|---|
+| Os 4 pacotes estão em `Usb0\Content\0000000000000000\545408A7\00000002\`: `545408A700000000` a `...03`, com 2.0, 2.0, 2.0 e 1.7 GB | `[243297]`, `[243298]`, `[243299]` (2026-12-17 00:21); tamanhos compatíveis com os medidos (2.146.643.968, 2.147.262.464, 2.146.807.808 e 1.817.518.080 B) no arredondamento da tela |
+| O painel é `2.0.17559.0` | `[243265]` (legível na foto); o agente disse o contrário, ver "Escopo" |
+| Pacote atual: o `launch.ini` tem `contpatch`, `xblapatch`, `licpatch` = true e `Dumpfile = Usb:\crashlog.txt` | `badavatar-1.3.zip` publicado (Last-Modified 2026-12-04, marcador `ready-to-play-v7`), lido por HTTP Range; o cliente baixou em 2026-12-13 |
+| O crash continua | `[243324]` 00:25: *"Acontece a mesma coisa, fatal crash intercepted"* |
+
+Mudou também a release: depois do #605 ele baixou **fora do nosso catálogo** a `GTA V XEX PTBR - TokyoGames`
+(`[240924]`, `[241808]`, `[241820]`), com as pastas `disc2` e `GTA V DISCO 1 INSTALAÇÃO`. O crash de agora pode ser dela,
+e não da ZTM. O conteúdo dessa release nunca foi medido.
+
+### Hipóteses descartadas
+
+- **Disco 1 ausente ou no lugar errado:** descartada pelas fotos acima. Era a outra falha ativa que deixava o #605 inconclusivo.
+- **Painel fora da 17559:** descartada pela foto `[243265]`.
+- **`launch.ini` sem `contpatch`/`licpatch` no pacote do celular:** descartada pela leitura do `.zip`.
+
+### Hipóteses em aberto, nenhuma verificada (na ordem em que custa menos testar)
+
+1. **H4 — Disco 2 incompleto ou corrompido no pendrive.** É a única parte que nunca foi fotografada: só há o *"Tá sim"* de
+   `[243316]`. Os dois discos somam ~16,4 GB (Disco 1 = 8.258.232.320 B; jogável da ZTM = 8,15 GB), logo **não cabem** num
+   pendrive de 16 GB, capacidade que o cliente citou em `[236152]`; a capacidade real não foi confirmada. A cópia foi por
+   FTP e OTG, sem conferência. A favor: no mesmo pendrive, o Far Cry 4 fecha com a caixa do console "Impossível ler o disco"
+   (ver [[badavatar-far-cry-4-abre-fica-em-tela-preta-e-volta-a-aurora-com-impossivel-ler-o-jogo-no-pendrive-lt_2026-12-15T12-30]]).
+2. **H5 — a Aurora abre a cópia errada.** Pode haver mais de um GTA V na lista: a ZTM antiga, com o instalador em `Disc2/`
+   (tem `default.xex` próprio), a release TokyoGames e, talvez, uma cópia parcial em `Hdd1` (`[242799]`).
+3. **H1/H2** (FAT32 sujo; leitura USB sob carga) seguem como estavam. H2 ganha um caso em **pendrive**: deixa de ser só HD externo.
+
+### O que pedir ao cliente (uma mensagem só)
+
+1. `crashlog.txt` da raiz do pendrive. É o que identifica o módulo e o endereço da exceção.
+2. Foto, no gerenciador da Aurora, da pasta do GTA V em `games` com os tamanhos. Referência da ZTM (print `[240917]`):
+   `default.xex` 25,39 MB, `common.rpf` 12,31 MB, `audio_rel.rpf` 2,96 MB, `xbox360a.rpf` 678,87 MB, `xbox360b.rpf` 1,33 GB;
+   em `sfx/`, 4 itens, entre eles `audio_misc.rpf` 2,76 GB, `audio_radio.rpf` 1,39 GB e `audio_music.rpf` 1,14 GB. A release TokyoGames pode
+   ter outros tamanhos.
+3. Capacidade do pendrive, espaço livre, e quantos GTA V aparecem na Aurora.
+
+### Recorrência geral do GTA V
+
+`Wpp_proccess`, mensagens de cliente com "gta v/5" (256 mensagens, 110 clientes, todos os produtos): **nenhuma** confirma o
+jogo rodando em console com BadAvatar. Ausência de relato não prova que não roda, mas o boot no console, pendente desde
+28/09 em [[catalogo-gta5-hf-incompleto-sem-disco-instalacao-trava-boot_2026-09-26T01-05]], nunca foi provado. Um teste num
+console real com a saída do Companion separa "arquivo do cliente" de "GTA V não roda nesse ambiente".
+
+### Escopo
+
+O agente afirmou que o painel estava errado (`[243262]`, `[243327]`) e mandou atualizar o console. Isso é do DSG:
+`docs/modules/chatbot-whatsapp/areas/prompt-kb/bugs/2026-11-22-agente-xbox360-conclui-dashboard-fora-da-17559-sem-ler-o-numero-e-manda-formatar-o-pendrive-com-os-jogos.md`.

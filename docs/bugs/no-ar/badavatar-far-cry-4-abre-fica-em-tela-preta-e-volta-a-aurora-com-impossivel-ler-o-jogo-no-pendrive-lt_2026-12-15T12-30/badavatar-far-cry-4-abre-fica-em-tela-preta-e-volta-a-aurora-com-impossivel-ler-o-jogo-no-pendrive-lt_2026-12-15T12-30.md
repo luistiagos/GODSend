@@ -171,3 +171,15 @@ Com os tamanhos certos e um `crashlog.txt` de exceção dentro do jogo, o caso s
 
 - dev: nenhuma (zero tasks).
 - teste: nenhuma.
+
+## Evidência adicional — 2026-12-16 (chamado #611): o texto exato da caixa de erro
+
+O vídeo `[240889]` foi aberto quadro a quadro. Aos ~5 s, depois da tela "Carregando...", o console mostra por menos de 1 s:
+
+> **Erro no Jogo** — Impossível ler o disco. 1. Limpe o disco com um pano macio 2. Reinicie o console.
+> Para obter mais ajuda, visite www.xbox.com/support
+
+É a caixa do próprio console para falha de leitura dos arquivos do jogo, não o "Fatal Crash Intercepted" do DashLaunch.
+Isso enfraquece a H3 e é coerente com H1 (dado que falta na release) e com H2/cópia ruim (arquivo truncado no pendrive).
+Não separa as duas: falta comparar os tamanhos no pendrive com os do `.rar` da ZTM. O doc fica em `no-ar/`: o critério de
+reabertura (arquivos com o tamanho certo e o jogo ainda fechando) não foi cumprido.
