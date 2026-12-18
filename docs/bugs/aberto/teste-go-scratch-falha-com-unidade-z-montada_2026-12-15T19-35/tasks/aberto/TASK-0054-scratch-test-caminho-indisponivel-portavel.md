@@ -55,3 +55,22 @@ Nao mexer em `app/app.go` nem em `app/config.go`: o comportamento de producao es
    remover `$d`. Se Z: ja existir na maquina, nao use subst: rode so o passo 1 e registre que a Z: real ja e o
    cenario (o teste deve passar e nao criar nada em Z:).
 3. `go test -count=1 ./...` em `src/server` -> rc 0.
+
+## Correcao (pipeline 20261218-1325, rodada 1)
+
+- `src/server/app/scratch_test.go::unavailableDir` (novo helper): cria o arquivo `volume-indisponivel` no `t.TempDir()` e devolve uma subpasta dele (nunca criavel: ENOTDIR).
+- `TestEnsureWorkingVolumeFallbackWhenUnavailable`, `TestAcquireGameJobTriggersEnsureWorkingVolume`, `TestEnsureWorkingVolumeRevertsReadyDir`: `Z:\godsend-temp-unmounted*` trocado por `unavailableDir(t, root, "proc"|"torrent-dl"|"ready")`. Nenhum codigo de producao alterado.
+
+## Validacao
+
+Em `src/server`:
+- `go test -count=1 ./app/` -> `ok godsend/app` (rc 0).
+- `go test -count=1 ./...` -> todos os pacotes `ok` (rc 0).
+- `grep -n 'Z:' app/scratch_test.go` -> nenhuma linha.
+- Z: livre; `subst Z: %TEMP%\zprobe-<pid>`; `go test -count=1 -run 'TestEnsureWorkingVolume|TestAcquireGameJobTriggersEnsureWorkingVolume' -v ./app/` -> 4 PASS, `ok godsend/app`; itens na pasta do subst: 0; `subst Z: /D` e pasta removida no finally.
+
+Verde nos tres.
+
+## Estado
+
+Feito: correcao e validacao. Proximo passo: `entregar --bug TASK-0054`.
