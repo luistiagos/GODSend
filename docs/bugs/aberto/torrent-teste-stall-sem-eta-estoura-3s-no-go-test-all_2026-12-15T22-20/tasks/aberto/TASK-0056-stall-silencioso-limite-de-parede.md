@@ -53,7 +53,7 @@ Em `src/server`:
 - Mutacao (`DownloadStallTimeout` do teste = 4 s): FAIL `expected the configured 150ms ... got: Minerva torrent sem
   resposta por 4s ...`; desfeita.
 - `go test -count=1 ./...` -> rc 0.
-- Build do helper: ver abaixo.
+- `pipeline.py build --bug TASK-0056` -> rc 0 (build:server + tsc + renderer:typecheck).
 
 ## Estado
 
