@@ -53,3 +53,27 @@ doc do bug). Versao NAO sobe.
 - `go test -count=1 ./...` em `src/server`: rc 0 (linha de base: 9+ pacotes `ok`; o `app/scratch_test.go` com unidade Z:
   e outro bug, ver `teste-go-scratch-falha-com-unidade-z-montada_2026-12-15T19-35`).
 - Build do helper (`build`) verde.
+
+## Correcao (pipeline 20261218-1325, rodada 1)
+
+- `src/server/infrastructure/torrent/torrent_test.go::stallTestWallLimit` (novo, 15 s, comentario cita o bug):
+  guarda de travamento; a partida do aria2c falso fica antes do relogio do watchdog.
+- `torrent_test.go::TestDownloadViaTorrentStallsWhenAria2cOmitsETA`: `elapsed > 3*time.Second` -> `elapsed >
+  stallTestWallLimit`; a assercao da mensagem passa a exigir `Minerva sem fontes ativas (peers: 50, seeders: 0) por
+  500ms`. `torrent.go` intocado. CHANGELOG `[Unreleased]/### Fixed`. Commit f076421a.
+
+## Validacao
+
+- Sonda nao commitada (`zz_probe_test.go`, copia do teste com `commandContextFn` dormindo 3,5 s; apagada):
+  antes `zz_probe_test.go:39: stall took too long: 4.8185662s` FAIL; depois (limite `stallTestWallLimit` + `por
+  500ms`) `ok godsend/infrastructure/torrent 5.866s`.
+- `go test -count=20 -run 'TestDownloadViaTorrentStallsWhenAria2cOmitsETA$' -v ./infrastructure/torrent/`: 20/20
+  `--- PASS`; sem -v: `ok ... 16.571s`.
+- Mutacao `app.DownloadStallTimeout = 4 * time.Second` no teste: FAIL `expected peer/seeder diagnostic and the
+  configured 500ms stall timeout ... got: Minerva sem fontes ativas (peers: 50, seeders: 0) por 4s: ...`. Desfeita.
+- `go test -count=1 ./...` em `src/server`: rc 0, 12 pacotes `ok`, nenhum FAIL.
+- `pipeline.py build --bug TASK-0055`: rc 0.
+
+## Estado
+
+Feito: fix, validacao. Falta: so o `entregar --bug TASK-0055`.
