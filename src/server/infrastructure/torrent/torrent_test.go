@@ -374,7 +374,7 @@ func TestDownloadViaTorrentCancelsWhileAria2cSilent(t *testing.T) {
 	if !errors.Is(err, app.ErrJobCancelled) {
 		t.Fatalf("expected ErrJobCancelled, got: %v", err)
 	}
-	if time.Since(start) > 2*time.Second {
+	if time.Since(start) > stallTestWallLimit {
 		t.Fatalf("cancel while silent took too long: %s", time.Since(start))
 	}
 }
