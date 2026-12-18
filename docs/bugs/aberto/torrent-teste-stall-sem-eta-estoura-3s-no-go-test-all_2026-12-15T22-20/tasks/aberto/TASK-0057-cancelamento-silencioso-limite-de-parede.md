@@ -34,3 +34,19 @@ sob carga. Hoje so passa por rodar depois de outros testes que aquecem o binario
 - `go test -count=20 -run 'TestDownloadViaTorrentCancelsWhileAria2cSilent$' -v ./infrastructure/torrent/` em
   `src/server`: 20/20 PASS.
 - `go test -count=1 ./...` em `src/server`: rc 0. Build do helper verde.
+
+## Correcao (pipeline 20261218-1325, rodada 1)
+
+- `src/server/infrastructure/torrent/torrent_test.go::TestDownloadViaTorrentCancelsWhileAria2cSilent`: `2*time.Second` -> `stallTestWallLimit` (15 s, guarda de travamento). O `errors.Is(err, app.ErrJobCancelled)` segue provando o cancelamento.
+- `CHANGELOG.md`: mesma entrada `### Fixed` estendida.
+
+## Validacao
+
+- Sonda nao commitada (`zz_probe_test.go`, copia do teste com `time.Sleep(2500ms)` no `commandContextFn`): antes `FAIL cancel while silent took too long: 3.2979529s`; depois `PASS (3.30s)` com `ErrJobCancelled`. Arquivo removido.
+- `go test -count=20 -run 'TestDownloadViaTorrentCancelsWhileAria2cSilent$' -v ./infrastructure/torrent/` (src/server): 20/20 PASS.
+- `go test -count=1 ./...` (src/server): rc 0.
+- `pipeline.py build --bug TASK-0057`: rc 0.
+
+## Estado
+
+Feito: correcao, sonda, 20/20, go test ./..., build verde; proximo: `entregar --bug TASK-0057`.
