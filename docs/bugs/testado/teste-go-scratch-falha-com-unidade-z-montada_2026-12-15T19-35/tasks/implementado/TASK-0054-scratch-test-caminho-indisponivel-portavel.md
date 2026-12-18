@@ -2,6 +2,7 @@
 tipo: implementacao
 demandas: [teste-go-scratch-falha-com-unidade-z-montada_2026-12-15T19-35]
 depende_de: []
+integrado_em: cf3de1ef58774279a7717f783d1cd289b06edfc9
 ---
 # Testes de app/scratch_test.go: trocar o caminho "indisponivel" Z:\ por um caminho que nunca se cria (pasta sob um arquivo)
 

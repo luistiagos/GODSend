@@ -2,6 +2,7 @@
 tipo: implementacao
 demandas: [torrent-teste-stall-sem-eta-estoura-3s-no-go-test-all_2026-12-15T22-20]
 depende_de: []
+integrado_em: 3b6604d2de1c6ae785beea9f850e788c45386c6e
 ---
 # Teste StallsWhenAria2cOmitsETA: tirar a partida do processo do limite de parede e provar o timeout pela mensagem
 

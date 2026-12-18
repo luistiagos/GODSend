@@ -3,24 +3,17 @@
 
 Gerado em 2026-12-18. O estado de cada demanda é a pasta dela (`docs/<tipo>/<estado>/<id>/`). A **idade** conta os dias desde o primeiro commit do doc da demanda, seguindo as mudanças de pasta, ou desde a data com que o id começa ou termina, se for mais antiga. As tasks de cada demanda estão no `README.md` dela.
 
-136 demandas: 8 em aberto, 2 em implementado, 78 em no-ar, 42 em concluido, 5 em bloqueado, 1 em descartado. 53 tasks: 53 em no-ar.
+136 demandas: 1 em aberto, 3 em implementado, 2 em testado, 78 em no-ar, 42 em concluido, 9 em bloqueado, 1 em descartado. 59 tasks: 6 em implementado, 53 em no-ar.
 
-## aberto (8)
+## aberto (1)
 
 _registrada; inclui as demandas com tasks em execução._
 
 | idade | tipo | demanda | tasks |
 |---:|---|---|---|
-| 85d | bug | [badavatar-perfil-do-exploit-nao-aparece-na-tela-de-perfis_2026-09-23T15-20](bugs/aberto/badavatar-perfil-do-exploit-nao-aparece-na-tela-de-perfis_2026-09-23T15-20/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
 | 68d | feature | [xbox-companion-android-v1-preparo_2026-10-11](features/aberto/xbox-companion-android-v1-preparo_2026-10-11/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
-| 30d | bug | [badavatar-fatal-crash-intercepted-em-jogos-pesados-hd-externo_2026-11-17T22-26](bugs/aberto/badavatar-fatal-crash-intercepted-em-jogos-pesados-hd-externo_2026-11-17T22-26/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
-| 3d | bug | [teste-go-scratch-falha-com-unidade-z-montada_2026-12-15T19-35](bugs/aberto/teste-go-scratch-falha-com-unidade-z-montada_2026-12-15T19-35/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
-| 3d | bug | [torrent-teste-stall-sem-eta-estoura-3s-no-go-test-all_2026-12-15T22-20](bugs/aberto/torrent-teste-stall-sem-eta-estoura-3s-no-go-test-all_2026-12-15T22-20/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
-| 2d | bug | [minecraft-xbox360-nao-salva-o-jogo_2026-12-16T11-25](bugs/aberto/minecraft-xbox360-nao-salva-o-jogo_2026-12-16T11-25/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
-| 2d | bug | [publicacao-build-and-upload-republica-o-mesmo-numero-de-versao_2026-12-16T16-33](bugs/aberto/publicacao-build-and-upload-republica-o-mesmo-numero-de-versao_2026-12-16T16-33/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
-| 1d | bug | [aurora-vazia-no-primeiro-boot-de-pendrive-preparado-pelo-celular-com-o-zip-badavatar_2026-12-16T23-55](bugs/aberto/aurora-vazia-no-primeiro-boot-de-pendrive-preparado-pelo-celular-com-o-zip-badavatar_2026-12-16T23-55/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
 
-## implementado (2)
+## implementado (3)
 
 _toda task de implementação concluída e integrada no ramo principal; falta a Aceitação._
 
@@ -28,12 +21,16 @@ _toda task de implementação concluída e integrada no ramo principal; falta a 
 |---:|---|---|---|
 | 63d | bug | [pipeline-conjunto-de-instalacao-do-disco-1-conferido-pelo-nome-recusa_2026-10-16T06-24](bugs/implementado/pipeline-conjunto-de-instalacao-do-disco-1-conferido-pelo-nome-recusa_2026-10-16T06-24/README.md) | 1/1 |
 | 23d | feature | [xbox-one-series-devmode-usb-preparo_2026-11-25](features/implementado/xbox-one-series-devmode-usb-preparo_2026-11-25/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "Migrar + init") |
+| 2d | bug | [publicacao-build-and-upload-republica-o-mesmo-numero-de-versao_2026-12-16T16-33](bugs/implementado/publicacao-build-and-upload-republica-o-mesmo-numero-de-versao_2026-12-16T16-33/README.md) | 0 tasks: pasta escolhida à mão (movido_por: pipeline - 2026-12-18 - "fix feito fora do motor: 39ef2e78") |
 
-## testado (0)
+## testado (2)
 
 _a Aceitação passou; falta publicar._
 
-Nenhuma.
+| idade | tipo | demanda | tasks |
+|---:|---|---|---|
+| 3d | bug | [teste-go-scratch-falha-com-unidade-z-montada_2026-12-15T19-35](bugs/testado/teste-go-scratch-falha-com-unidade-z-montada_2026-12-15T19-35/README.md) | 2/2 |
+| 3d | bug | [torrent-teste-stall-sem-eta-estoura-3s-no-go-test-all_2026-12-15T22-20](bugs/testado/torrent-teste-stall-sem-eta-estoura-3s-no-go-test-all_2026-12-15T22-20/README.md) | 4/4 |
 
 ## no-ar (78)
 
@@ -169,17 +166,21 @@ _fechada: pela prova na máquina, pela medida do caso ou pelo dono._
 | 3d | bug | [multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21](bugs/concluido/multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21/README.md) | 4/4 |
 | 3d | bug | [pipeline-teste-wait-for-local-device-intermitente-estoura-60s_2026-12-15T13-25](bugs/concluido/pipeline-teste-wait-for-local-device-intermitente-estoura-60s_2026-12-15T13-25/README.md) | 2/2 |
 
-## bloqueado (5)
+## bloqueado (9)
 
 _depende de algo externo; o motivo diz o que destrava._
 
 | idade | tipo | demanda | tasks |
 |---:|---|---|---|
+| 85d | bug | [badavatar-perfil-do-exploit-nao-aparece-na-tela-de-perfis_2026-09-23T15-20](bugs/bloqueado/badavatar-perfil-do-exploit-nao-aparece-na-tela-de-perfis_2026-09-23T15-20/README.md) | 0 tasks: So o console prova o resto: falta do cliente do #585 o print da versao do Companion, de Armazenamento (HD listado? Perfis em 0 KB?) e de Content/E0002FF78DFBDE7B/FFFE07D1/00010000/, ou teste do dono em console travado na 17559; sem isso nao ha correcao de codigo a planejar. |
 | 73d | bug | [release-xboxcompanion-exe-sem-assinatura-barrado-no-download-pelo_2026-10-06T17-49](bugs/bloqueado/release-xboxcompanion-exe-sem-assinatura-barrado-no-download-pelo_2026-10-06T17-49/README.md) | 0 tasks: Depende do dono: a 2.12.150 publicada continua sem assinatura Authenticode porque nao ha certificado configurado; build-and-upload.ps1::Invoke-AuthenticodeSign ja assina backend e portatil quando SIGNING_CERT_PATH/SIGNING_CERT_PASSWORD estao no build.properties - destrava contratando o certificado de assinatura de codigo e configurando-o antes da proxima publicacao. |
 | 63d | bug | [pipeline-xex-com-default-xex-na-raiz-do-arquivo-nao-ve-o-content-ao-lado_2026-10-16T06-24](bugs/bloqueado/pipeline-xex-com-default-xex-na-raiz-do-arquivo-nao-ve-o-content-ao-lado_2026-10-16T06-24/README.md) | 0 tasks: Codigo ja corrigido (a108ebc, ae9cf2f) e publicado na 2.12.149, com teste do formato (root_content_test.go) e medicao de ponta a ponta em 2026-12-13 (Ready com os 4 PIRS do Disco 1); falta so o boot do GTA V Definitive 1.5.1 no console, que destrava com o teste do dono ou a confirmacao do cliente do chamado #473. |
 | 50d | bug | [pipeline-xex-com-dois-discos-jogaveis-no-mesmo-arquivo-grava-so-o-disco-1_2026-10-29T18-19](bugs/bloqueado/pipeline-xex-com-dois-discos-jogaveis-no-mesmo-arquivo-grava-so-o-disco-1_2026-10-29T18-19/README.md) | 0 tasks: Correcao ja no ar (2.12.119/2.12.120, installSiblingDiscs nos 5 ramos XEX) e rip real gravado inteiro no destino local (T4); falta so o cliente ou o dono confirmar no console que o Disco 2 do Mass Effect 2 + PT-BR + DLC segue apos a troca de disco. |
+| 30d | bug | [badavatar-fatal-crash-intercepted-em-jogos-pesados-hd-externo_2026-11-17T22-26](bugs/bloqueado/badavatar-fatal-crash-intercepted-em-jogos-pesados-hd-externo_2026-11-17T22-26/README.md) | 0 tasks: o crash acontece no console (DashLaunch exchandler) com release de GTA V fora do catalogo copiada sem o Companion; so o crashlog.txt do cliente do #611 ou um teste num console real isolam a causa, e esta maquina nao tem console |
 | 4d | bug | [badavatar-crashlog-do-console-so-e-coletado-no-proximo-preparo_2026-12-14T13-00](bugs/bloqueado/badavatar-crashlog-do-console-so-e-coletado-no-proximo-preparo_2026-12-14T13-00/README.md) | 0 tasks: Codigo ja corrigido (b63e0bcb) e publicado na 2.12.151, com testes (consoleCrashReportOnConnect.test.cjs, 19/19); falta so a prova de campo. Destrava: o primeiro erro xbox-360-companion/badavatar-console-crash com method = reportConsoleCrashesOnConnectedDevice na telemetria errors, de versao >= 2.12.151 (ou o dono ligar no PC um dispositivo preparado com crashlog.txt). Chegou: mover para concluido/. |
 | 4d | bug | [pipeline-gta5-rar-ztm-trava-na-extracao-em-5450-mib-8-arquivos_2026-11-14T03-46](bugs/bloqueado/pipeline-gta5-rar-ztm-trava-na-extracao-em-5450-mib-8-arquivos_2026-11-14T03-46/README.md) | 0 tasks: O .rar real (RAR4 nao solido) extrai a faixa do travamento com o rardecode v2.4.1 do app sem degradar, e dado corrompido falha rapido com erro; resta o disco D: do cliente. Destrava: nova ocorrencia numa versao >= 2.12.131 com o EXTRACT STALL (op/vol/livre) na telemetria, ou o chkdsk/antivirus de D: do cliente. |
+| 0d | bug | [aurora-vazia-no-primeiro-boot-de-pendrive-preparado-pelo-celular-com-o-zip-badavatar_2026-12-16T23-55](bugs/bloqueado/aurora-vazia-no-primeiro-boot-de-pendrive-preparado-pelo-celular-com-o-zip-badavatar_2026-12-16T23-55/README.md) | 0 tasks: A causa (extrator do celular sem a pasta .xbox-downloader, Street Fighter nao extraido, ou varredura da Aurora) so se decide com dados do pendrive e da Aurora do cliente (Manage Paths, raiz com ocultos, debug.log) ou com o dono reproduzindo num console; o zip publicado esta integro (614 entradas Deflate) e nao ha console de teste. |
+| 0d | bug | [minecraft-xbox360-nao-salva-o-jogo_2026-12-16T11-25](bugs/bloqueado/minecraft-xbox360-nao-salva-o-jogo_2026-12-16T11-25/README.md) | 0 tasks: So reproduz no console (gravar o save no Xbox 360) e nao ha console de teste; os 5 pacotes do catalogo sao de origens distintas e o launch.ini ja liga licpatch, entao nada no app foi ligado a falha. Destrava: o cliente responder perfil/tipo de console/modo avaliacao (chamado #575) ou o dono reproduzir num console com BadAvatar. |
 
 ## descartado (1)
 
@@ -188,5 +189,3 @@ _duplicada, não reproduz ou sem código._
 | idade | tipo | demanda | tasks |
 |---:|---|---|---|
 | 4d | bug | [badavatar-primeiro-boot-aurora-abre-e-console-volta-ao-painel-normal_2026-11-23T21-50](bugs/descartado/badavatar-primeiro-boot-aurora-abre-e-console-volta-ao-painel-normal_2026-11-23T21-50/README.md) | 0 tasks: A causa no app (o Aurora.Restart() do hook levaria ao painel sob BadAvatar) foi refutada: o binario mostra que Restart relanca o .xex (XamLoaderLaunchTitle), sem reiniciar o console, e em 4/4 consoles BadAvatar da telemetria a Aurora voltou em 1,1-1,5 s; a queda restante e instabilidade do exploit BadUpdate, sem conserto neste repo, e a KB do agente ja manda repetir a ativacao. |
-
-Pastas fora do layout (não entram aqui): `docs/bugs/open`.

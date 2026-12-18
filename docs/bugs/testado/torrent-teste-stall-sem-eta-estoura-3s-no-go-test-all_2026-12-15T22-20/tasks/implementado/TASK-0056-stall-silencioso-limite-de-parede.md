@@ -2,6 +2,7 @@
 tipo: implementacao
 demandas: [torrent-teste-stall-sem-eta-estoura-3s-no-go-test-all_2026-12-15T22-20]
 depende_de: [TASK-0055]
+integrado_em: da6fd59df183bcd93c8fcbcc72b393877fa3b53c
 ---
 # Teste StallsWhenAria2cSilent: mesmo limite de parede de 3 s que conta a partida do processo
 

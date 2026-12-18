@@ -2,6 +2,7 @@
 tipo: prova
 demandas: [teste-go-scratch-falha-com-unidade-z-montada_2026-12-15T19-35]
 depende_de: [TASK-0054]
+integrado_em: 8fd12cd7fe69802c0a390686c0f018619551a04d
 ---
 # Aceitação de teste-go-scratch-falha-com-unidade-z-montada_2026-12-15T19-35
 

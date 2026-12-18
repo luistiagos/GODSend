@@ -2,6 +2,7 @@
 tipo: prova
 demandas: [torrent-teste-stall-sem-eta-estoura-3s-no-go-test-all_2026-12-15T22-20]
 depende_de: [TASK-0055, TASK-0056, TASK-0057]
+integrado_em: 65895ede2c8e5b44dd2b94a363c3687b4d231702
 ---
 # Aceitação de torrent-teste-stall-sem-eta-estoura-3s-no-go-test-all_2026-12-15T22-20
 

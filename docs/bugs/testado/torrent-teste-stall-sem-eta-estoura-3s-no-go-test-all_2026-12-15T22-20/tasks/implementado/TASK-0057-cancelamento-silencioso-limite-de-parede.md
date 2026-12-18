@@ -2,6 +2,7 @@
 tipo: implementacao
 demandas: [torrent-teste-stall-sem-eta-estoura-3s-no-go-test-all_2026-12-15T22-20]
 depende_de: [TASK-0056]
+integrado_em: fb42ea91b8cf47a056b039e08a23a971813b729a
 ---
 # Teste CancelsWhileAria2cSilent: limite de parede de 2 s conta a partida do processo (ja estoura frio, isolado)
 
