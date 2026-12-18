@@ -1,3 +1,6 @@
+---
+movido_por: pipeline - 2026-12-18 - "fix feito fora do motor: 39ef2e78"
+---
 # Bug: `build-and-upload.ps1` publica de novo com o mesmo número de versão, e quem já tem esse número não recebe a atualização
 
 - **Detectado em:** 2026-12-16 16:33 (relato do dono + `version.json` público)
