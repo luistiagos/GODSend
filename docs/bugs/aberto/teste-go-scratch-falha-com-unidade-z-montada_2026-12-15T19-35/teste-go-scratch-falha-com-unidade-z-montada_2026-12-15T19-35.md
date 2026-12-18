@@ -1,6 +1,6 @@
 ---
 fecha_por: prova
-tasks: [TASK-0054]
+tasks: [TASK-0054, TASK-0058]
 ---
 # Testes de app/scratch_test.go falham quando existe uma unidade Z: na maquina (usam Z:\ como caminho "indisponivel")
 
