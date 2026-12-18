@@ -97,14 +97,26 @@ func TestEnsureWorkingVolumeWhenValid(t *testing.T) {
 	}
 }
 
+// unavailableDir returns a path under t.TempDir() that can never be created: a
+// subfolder of a regular file. Avoids assuming a drive letter is unmounted
+// [[teste-go-scratch-falha-com-unidade-z-montada_2026-12-15T19-35]].
+func unavailableDir(t *testing.T, root, name string) string {
+	t.Helper()
+	blocker := filepath.Join(root, "volume-indisponivel")
+	if err := os.WriteFile(blocker, []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(blocker, name)
+}
+
 func TestEnsureWorkingVolumeFallbackWhenUnavailable(t *testing.T) {
 	root := t.TempDir()
 	a := NewApp()
 	a.ToolsDir = root
-	// Point TempDir to an un-creatable/invalid path
-	invalidTemp := "Z:\\godsend-temp-unmounted-device\\proc"
+	// Point TempDir to an un-creatable path (subfolder of a regular file)
+	invalidTemp := unavailableDir(t, root, "proc")
 	a.TempDir = invalidTemp
-	a.TorrentTempDir = "Z:\\godsend-temp-unmounted-device\\torrent-dl"
+	a.TorrentTempDir = unavailableDir(t, root, "torrent-dl")
 
 	failed := a.EnsureWorkingVolume()
 	if failed != invalidTemp {
@@ -128,9 +140,9 @@ func TestAcquireGameJobTriggersEnsureWorkingVolume(t *testing.T) {
 	root := t.TempDir()
 	a := NewApp()
 	a.ToolsDir = root
-	invalidTemp := "Z:\\godsend-temp-unmounted\\proc"
+	invalidTemp := unavailableDir(t, root, "proc")
 	a.TempDir = invalidTemp
-	a.TorrentTempDir = "Z:\\godsend-temp-unmounted\\torrent-dl"
+	a.TorrentTempDir = unavailableDir(t, root, "torrent-dl")
 
 	token := a.RegisterGameJob("Lego Batman 1")
 	if !a.AcquireGameJob("Lego Batman 1", token) {
@@ -169,7 +181,7 @@ func TestEnsureWorkingVolumeRevertsReadyDir(t *testing.T) {
 	a.ToolsDir = root
 	a.TempDir = filepath.Join(root, "Temp")
 	a.TorrentTempDir = filepath.Join(a.TempDir, "torrent-dl")
-	invalidReady := "Z:\\godsend-temp-unmounted\\ready"
+	invalidReady := unavailableDir(t, root, "ready")
 	a.ReadyDir = invalidReady
 
 	_ = a.EnsureWorkingVolume()
