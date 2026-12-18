@@ -320,11 +320,15 @@ func TestDownloadViaTorrentStallsWhenAria2cSilent(t *testing.T) {
 
 	start := time.Now()
 	_, err := svc.DownloadViaTorrent("xbox", destDir, "SilentGame", entry)
+	elapsed := time.Since(start)
 	if !errors.Is(err, app.ErrDownloadStalled) {
 		t.Fatalf("expected ErrDownloadStalled, got: %v", err)
 	}
-	if time.Since(start) > 3*time.Second {
-		t.Fatalf("silent watchdog took too long: %s", time.Since(start))
+	if !strings.Contains(err.Error(), "sem resposta por 150ms") {
+		t.Fatalf("expected the configured 150ms stall timeout in silent stall error, got: %v", err)
+	}
+	if elapsed > stallTestWallLimit {
+		t.Fatalf("silent watchdog took too long: %s", elapsed)
 	}
 }
 

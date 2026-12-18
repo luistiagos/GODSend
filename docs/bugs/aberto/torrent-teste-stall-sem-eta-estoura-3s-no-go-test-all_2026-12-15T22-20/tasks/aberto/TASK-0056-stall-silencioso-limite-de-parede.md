@@ -35,3 +35,26 @@ carga, falha igual.
   20/20 PASS (rodar SOZINHO e o caso que expunha a partida fria).
 - Mutacao: `app.DownloadStallTimeout` do teste para 4 s sem mudar a assercao `150ms`: tem de FALHAR. Desfazer.
 - `go test -count=1 ./...` em `src/server`: rc 0. Build do helper verde.
+
+## Correcao (pipeline 20261218-1325, rodada 1)
+
+- `src/server/infrastructure/torrent/torrent_test.go::TestDownloadViaTorrentStallsWhenAria2cSilent`: `elapsed` medido
+  uma vez; limite `3*time.Second` -> `stallTestWallLimit` (15 s, guarda de travamento criada na TASK-0055); nova
+  assercao `strings.Contains(err.Error(), "sem resposta por 150ms")`, que prova o disparo pelo timeout configurado
+  (`torrent.go` L595). Producao nao muda.
+- `CHANGELOG.md`: a entrada `### Fixed` da TASK-0055 cita tambem este teste.
+
+## Validacao
+
+Em `src/server`:
+- Sonda (nao commitada, `zz_probe_test.go`, copia do teste com `commandContextFn` dormindo 3,5 s):
+  antes `--- FAIL (4.11s) silent watchdog took too long: 4.1010672s`; depois `ok` (5.295s).
+- `go test -count=20 -run 'TestDownloadViaTorrentStallsWhenAria2cSilent$' -v ./infrastructure/torrent/` -> 20 `--- PASS`.
+- Mutacao (`DownloadStallTimeout` do teste = 4 s): FAIL `expected the configured 150ms ... got: Minerva torrent sem
+  resposta por 4s ...`; desfeita.
+- `go test -count=1 ./...` -> rc 0.
+- Build do helper: ver abaixo.
+
+## Estado
+
+Feito: fix, validacao. Falta: `entregar --bug TASK-0056`.
