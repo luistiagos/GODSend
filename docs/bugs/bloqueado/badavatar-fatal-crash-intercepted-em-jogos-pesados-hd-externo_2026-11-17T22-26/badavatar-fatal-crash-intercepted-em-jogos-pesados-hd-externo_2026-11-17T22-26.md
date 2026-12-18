@@ -1,6 +1,7 @@
 ---
 fecha_por: dono
 movido_por: triagem - 2026-12-16 - "Bug corrigido que volta: conferir a versao do cliente e reabrir"
+motivo: "o crash acontece no console (DashLaunch exchandler) com release de GTA V fora do catalogo copiada sem o Companion; so o crashlog.txt do cliente do #611 ou um teste num console real isolam a causa, e esta maquina nao tem console"
 ---
 # Bug: Jogos pesados (`GTA V`, `Red Dead Redemption`) fecham com `"fatal interceptor crash"` em HD externo preparado no BadAvatar (jogos leves abrem)
 
@@ -180,3 +181,52 @@ console real com a saída do Companion separa "arquivo do cliente" de "GTA V nã
 
 O agente afirmou que o painel estava errado (`[243262]`, `[243327]`) e mandou atualizar o console. Isso é do DSG:
 `docs/modules/chatbot-whatsapp/areas/prompt-kb/bugs/2026-11-22-agente-xbox360-conclui-dashboard-fora-da-17559-sem-ler-o-numero-e-manda-formatar-o-pendrive-com-os-jogos.md`.
+
+## Planejamento (pipeline 20261218-1325, 2026-12-18)
+
+**Veredito:** bloqueado — zero tasks: a reabertura do #611 trouxe um caso novo, mas a causa continua sem prova e nada nesta maquina reproduz o crash (falta console e o `crashlog.txt`). Destrava com o `crashlog.txt` da raiz do pendrive do cliente do #611 (ou de qualquer cliente com GTA V), ou com um teste do GTA V num console real.
+**Complexidade:** alta — crash em runtime no console, causa nao isolada; o manual classifica "so reproduz no console" como `bloqueado`.
+**Severidade:** alto — GTA V (e, no #254, Red Dead Redemption) fecha no meio do jogo, sem contorno conhecido; jogos leves abrem.
+**fecha_por:** `dono` (mantido; o roteiro nao troca um `fecha_por` existente).
+**Arquivos a alterar (reserva da onda):** nenhum.
+
+### Causa raiz (simbolos abertos nesta sessao, worktree em `22baf7f9`)
+
+Nao isolada. O que mudou desde o planning de 2026-12-14:
+
+- `src/electron-app/services/fixedBadAvatarPreparationService.ts::reportConsoleCrashesOnConnectedDevice` — novo desde a 2.12.151 (achado lateral `badavatar-crashlog-do-console-so-e-coletado-no-proximo-preparo_2026-12-14T13-00`, hoje em `bloqueado/`): le o dispositivo com `collectConsoleCrashArtifacts` e reporta `badavatar-console-crash` so com registro de falha ainda nao enviado; em erro registra uma vez no log e devolve sem lancar. Call-site provado: `src/electron-app/services/localGameScannerService.ts::scanUsbAndLocalGames` (linha ~801, `void reportConsoleCrashesOnConnectedDevice(drive.rootPath)`), que roda a cada varredura de jogos instalados.
+- Consequencia para o #611: o dump so chega se o cliente ligar o pendrive num PC com o Companion aberto. O cliente do #611 preparou tudo **pelo celular, sem Companion** (secao "Evidencia adicional — chamado #605"), entao nenhum caminho do app traz o dump dele: so o suporte pode pedir o arquivo.
+- `src/electron-app/infrastructure/readyToPlayConfiguration.ts::generateReadyToPlayLaunchIni` (versao `8`) — continua sem `plugin*`, com `Dumpfile = Usb:\crashlog.txt` (linha 21). O pacote publicado que o cliente usou ja foi lido na reabertura (`contpatch`/`xblapatch`/`licpatch` = true).
+- O jogo que crasha no #611 e uma release **fora do catalogo** (`GTA V XEX PTBR - TokyoGames`), copiada por FTP/OTG, sem o Companion: nenhum codigo deste repo gravou os arquivos.
+
+### Provas (comando literal -> resultado)
+
+- `grep -rn "consoleCrashArtifacts\|collectConsoleCrash\|badavatar-console-crash\|crashlog" src/electron-app --include=*.ts` -> chamadores `fixedBadAvatarPreparationService.ts:294` (preparo) e `:386` (dispositivo ligado), este chamado por `localGameScannerService.ts:801`.
+- `grep -n "plugin\|Dumpfile\|exchandler" src/electron-app/infrastructure/readyToPlayConfiguration.ts` -> so `Dumpfile = Usb:\\crashlog.txt` (linha 21); nenhum plugin.
+- `grep -n crashlog CHANGELOG.md` -> linha 43: a coleta ao ligar o dispositivo entrou na 2.12.151.
+
+### Hipoteses descartadas (e por que)
+
+- **Codigo do app gravou os arquivos do GTA V do #611:** descartada — release de fora do catalogo, copiada a mao pelo celular.
+- **`launch.ini` gerado pelo app carrega plugin que come memoria em jogo pesado:** descartada de novo (grep acima).
+- **"O dump existe mas o app nao o coleta":** resolvido para quem usa o Companion (2.12.151); nao se aplica ao #611 (sem Companion).
+- H1, H2, H4 e H5 (secao "Reaberto 2026-12-16") seguem abertas: so o `crashlog.txt`, fotos do pendrive ou um console real as separam; nenhuma tem cenario que esta maquina reproduza.
+
+### Tarefas
+
+Nenhuma (`bloqueado`). O que destrava, e quem faz:
+1. **Suporte/dono:** mandar ao cliente do #611 a mensagem unica da secao "O que pedir ao cliente" (`crashlog.txt` pelo ZArchiver, foto da pasta do GTA V com os tamanhos, capacidade/espaco livre e quantos GTA V a Aurora lista).
+2. **Dono:** procurar `badavatar-console-crash` em `errors` desde a 2.12.151 com GTA V/Red Dead; qualquer dump de jogo pesado serve de evidencia aqui.
+3. **Dono (opcional, decisivo):** teste do GTA V da saida do Companion num console real com BadAvatar (pendente desde [[catalogo-gta5-hf-incompleto-sem-disco-instalacao-trava-boot_2026-09-26T01-05]]).
+4. Com o dump ou o teste: reabrir para planning com modulo/endereco da excecao.
+
+### Plano de teste
+
+- **Offline (sem slot):** nada a provar: nao ha codigo a mudar.
+- **T2 reproducao como o usuario:** so no console Xbox 360 com BadAvatar, abrindo GTA V pela Aurora; sinal: banner `Fatal Crash Intercepted!` e `crashlog.txt` na raiz. Sem console de teste (manual, secao Teste).
+- **Controle positivo:** nao ha (sem console).
+- **T3 regressao direcionada:** nao se aplica.
+
+### Sessoes seguintes
+
+- Nenhuma nesta execucao (zero tasks).
