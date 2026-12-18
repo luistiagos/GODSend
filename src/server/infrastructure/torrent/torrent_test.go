@@ -251,6 +251,13 @@ func TestParseAria2cSummary(t *testing.T) {
 	}
 }
 
+// stallTestWallLimit only guards against a hung DownloadViaTorrent. The wall time
+// includes starting the fake aria2c process (2-4 s measured under `go test ./...`
+// load on Windows), which happens before the watchdog clock starts; the timeout
+// itself is proven by the error type and the "por <timeout>" in its message.
+// [[torrent-teste-stall-sem-eta-estoura-3s-no-go-test-all_2026-12-15T22-20]]
+const stallTestWallLimit = 15 * time.Second
+
 func TestDownloadViaTorrentStallsWhenAria2cOmitsETA(t *testing.T) {
 	prevStall := app.DownloadStallTimeout
 	app.DownloadStallTimeout = 500 * time.Millisecond
@@ -269,10 +276,10 @@ func TestDownloadViaTorrentStallsWhenAria2cOmitsETA(t *testing.T) {
 	if !errors.Is(err, app.ErrDownloadStalled) {
 		t.Fatalf("expected ErrDownloadStalled, got: %v", err)
 	}
-	if !strings.Contains(err.Error(), "Minerva sem fontes ativas (peers: 50, seeders: 0)") {
-		t.Fatalf("expected peer/seeder diagnostic in stall error, got: %v", err)
+	if !strings.Contains(err.Error(), "Minerva sem fontes ativas (peers: 50, seeders: 0) por 500ms") {
+		t.Fatalf("expected peer/seeder diagnostic and the configured 500ms stall timeout in stall error, got: %v", err)
 	}
-	if elapsed > 3*time.Second {
+	if elapsed > stallTestWallLimit {
 		t.Fatalf("stall took too long: %s", elapsed)
 	}
 
