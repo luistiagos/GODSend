@@ -1,6 +1,6 @@
 ---
 fecha_por: prova
-tasks: [TASK-0055, TASK-0056, TASK-0057]
+tasks: [TASK-0055, TASK-0056, TASK-0057, TASK-0059]
 ---
 # Teste Go TestDownloadViaTorrentStallsWhenAria2cOmitsETA estoura o limite de 3 s sob carga e deixa o go test ./... vermelho
 
