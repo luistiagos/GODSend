@@ -3,7 +3,7 @@
 
 Gerado em 2026-12-20. O estado de cada demanda é a pasta dela (`docs/<tipo>/<estado>/<id>/`). A **idade** conta os dias desde o primeiro commit do doc da demanda, seguindo as mudanças de pasta, ou desde a data com que o id começa ou termina, se for mais antiga. As tasks de cada demanda estão no `README.md` dela.
 
-136 demandas: 3 em aberto, 3 em implementado, 2 em testado, 76 em no-ar, 42 em concluido, 9 em bloqueado, 1 em descartado. 59 tasks: 6 em implementado, 53 em no-ar.
+136 demandas: 3 em aberto, 3 em implementado, 76 em no-ar, 44 em concluido, 9 em bloqueado, 1 em descartado. 59 tasks: 59 em no-ar.
 
 ## aberto (3)
 
@@ -25,14 +25,11 @@ _toda task de implementação concluída e integrada no ramo principal; falta a 
 | 25d | feature | [xbox-one-series-devmode-usb-preparo_2026-11-25](features/implementado/xbox-one-series-devmode-usb-preparo_2026-11-25/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "Migrar + init") |
 | 4d | bug | [publicacao-build-and-upload-republica-o-mesmo-numero-de-versao_2026-12-16T16-33](bugs/implementado/publicacao-build-and-upload-republica-o-mesmo-numero-de-versao_2026-12-16T16-33/README.md) | 0 tasks: pasta escolhida à mão (movido_por: pipeline - 2026-12-18 - "fix feito fora do motor: 39ef2e78") |
 
-## testado (2)
+## testado (0)
 
 _a Aceitação passou; falta publicar._
 
-| idade | tipo | demanda | tasks |
-|---:|---|---|---|
-| 5d | bug | [teste-go-scratch-falha-com-unidade-z-montada_2026-12-15T19-35](bugs/testado/teste-go-scratch-falha-com-unidade-z-montada_2026-12-15T19-35/README.md) | 2/2 |
-| 5d | bug | [torrent-teste-stall-sem-eta-estoura-3s-no-go-test-all_2026-12-15T22-20](bugs/testado/torrent-teste-stall-sem-eta-estoura-3s-no-go-test-all_2026-12-15T22-20/README.md) | 4/4 |
+Nenhuma.
 
 ## no-ar (76)
 
@@ -117,7 +114,7 @@ _a versão publicada contém a solução; espera o fechamento (a medida do caso 
 | 5d | bug | [badavatar-far-cry-4-abre-fica-em-tela-preta-e-volta-a-aurora-com-impossivel-ler-o-jogo-no-pendrive-lt_2026-12-15T12-30](bugs/no-ar/badavatar-far-cry-4-abre-fica-em-tela-preta-e-volta-a-aurora-com-impossivel-ler-o-jogo-no-pendrive-lt_2026-12-15T12-30/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-16 - "sobre estes bloqueados vamos colocar como corrigido, pois todas dependem de testes do cliente") |
 | 5d | bug | [electron-renderer-tela-branca-travada-na-abertura_2026-12-14T23-29](bugs/no-ar/electron-renderer-tela-branca-travada-na-abertura_2026-12-14T23-29/README.md) | 3/3 |
 
-## concluido (42)
+## concluido (44)
 
 _fechada: pela prova na máquina, pela medida do caso ou pelo dono._
 
@@ -165,6 +162,8 @@ _fechada: pela prova na máquina, pela medida do caso ou pelo dono._
 | 6d | bug | [pipeline-alien-isolation-disco-2-sem-conteudo-do-disco-1-pede-disco_2026-12-14T13-00](bugs/concluido/pipeline-alien-isolation-disco-2-sem-conteudo-do-disco-1-pede-disco_2026-12-14T13-00/README.md) | 4/4 |
 | 5d | bug | [multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21](bugs/concluido/multidisco-dois-dumps-do-mesmo-disco-sao-baixados-os-dois_2026-12-15T02-21/README.md) | 4/4 |
 | 5d | bug | [pipeline-teste-wait-for-local-device-intermitente-estoura-60s_2026-12-15T13-25](bugs/concluido/pipeline-teste-wait-for-local-device-intermitente-estoura-60s_2026-12-15T13-25/README.md) | 2/2 |
+| 5d | bug | [teste-go-scratch-falha-com-unidade-z-montada_2026-12-15T19-35](bugs/concluido/teste-go-scratch-falha-com-unidade-z-montada_2026-12-15T19-35/README.md) | 2/2 |
+| 5d | bug | [torrent-teste-stall-sem-eta-estoura-3s-no-go-test-all_2026-12-15T22-20](bugs/concluido/torrent-teste-stall-sem-eta-estoura-3s-no-go-test-all_2026-12-15T22-20/README.md) | 4/4 |
 
 ## bloqueado (9)
 

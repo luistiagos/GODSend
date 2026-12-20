@@ -1,6 +1,7 @@
 ---
 fecha_por: prova
 tasks: [TASK-0055, TASK-0056, TASK-0057, TASK-0059]
+versao_minima: 2.12.156
 ---
 # Teste Go TestDownloadViaTorrentStallsWhenAria2cOmitsETA estoura o limite de 3 s sob carga e deixa o go test ./... vermelho
 
@@ -145,3 +146,8 @@ Bug de harness (sem caminho na UI): o "usuario" e o pipeline rodando `go test -c
 2. **Ramo principal (lane):** o mesmo comando, duas suites em paralelo, 3 vezes: pacote `godsend/infrastructure/torrent` `ok` em todas; nenhuma linha `took too long`.
 3. `go test -count=1 -run 'TestDownloadViaTorrent(StallsWhenAria2cOmitsETA|StallsWhenAria2cSilent|CancelsWhileAria2cSilent)$' -v ./infrastructure/torrent/` em `src/server` (frio, logo apos o build): 3 PASS; os de stall com a mensagem `por 500ms`/`por 150ms` no log `WARN`.
 4. **Regressao direcionada:** `go test -count=1 -v ./infrastructure/torrent/` todos PASS (`Rounded99PercentStillStalls`, `StallsEvenWithSpeedCheckBypass`, `FindsDownloadedFileWithHTMLEntityAndReusesCache`, `SlowSpeedAndBypass`, `ParseAria2cSummary`); `go test -count=1 ./...` sem falha nova em relacao a base (falha do `app/scratch_test.go` com unidade Z: montada e outro bug).
+
+## Concluída pela prova em 2026-12-20
+
+- `fecha_por: prova`: a Aceitação passou na máquina (`evidencias/aceitacao.md`) e a versão 2.12.156 (tag `publicado/2.12.156`) contém todas as tasks; conclui ao entrar no ar, sem esperar telemetria.
+- Sem `casador`: nada a reabre sozinha; um erro novo vira bug novo na triagem.

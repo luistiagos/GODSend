@@ -1,6 +1,7 @@
 ---
 fecha_por: prova
 tasks: [TASK-0054, TASK-0058]
+versao_minima: 2.12.156
 ---
 # Testes de app/scratch_test.go falham quando existe uma unidade Z: na maquina (usam Z:\ como caminho "indisponivel")
 
@@ -122,3 +123,8 @@ Bug de harness de teste Go: nao ha caminho de usuario nem UI (T2 pela UI dispens
 **Com o fix (lane):** o mesmo comando em `src\server` da lane -> todos PASS, e `Get-ChildItem $d` vazio (nada criado na Z:). `grep -n 'Z:' src/server/app/scratch_test.go` sem linhas.
 
 **Regressao direcionada:** `go test -count=1 ./...` em `src\server` da lane, com a Z: do subst ainda montada e depois sem ela -> rc 0 nas duas; `npm --prefix src/electron-app run test:safety` sem fail novo (nao deveria mudar: so um _test.go mudou).
+
+## Concluída pela prova em 2026-12-20
+
+- `fecha_por: prova`: a Aceitação passou na máquina (`evidencias/aceitacao.md`) e a versão 2.12.156 (tag `publicado/2.12.156`) contém todas as tasks; conclui ao entrar no ar, sem esperar telemetria.
+- Sem `casador`: nada a reabre sozinha; um erro novo vira bug novo na triagem.
