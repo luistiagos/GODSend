@@ -1,10 +1,11 @@
 ---
-movido_por: Luis Tiago - 2026-12-11 - "Migrar + init"
+movido_por: triagem - 2026-12-20 - "Bug corrigido que volta: conferir a versao do cliente e reabrir"
 ---
 # Bug: em PC lento o PowerShell passa do prazo fixo da enumeração USB e o preparo do pendrive/HD falha com "O Windows ainda está reconhecendo seu pendrive ou HD", com o dispositivo listado e liberado
 
 ## Status
 
+- **REABERTO em 2026-12-20** (triagem `triagem-bugs-prod`, erros `17519`/`17520`, 2.12.152): com a 2.12.144 no PC, o teto de 30 s já é usado e o PowerShell continua estourando; a lista fica sem o pendrive. Ver "Reaberto 2026-12-20" no fim.
 - **Em `retest/` desde 2026-12-08:** reabertura do #541 corrigida na 2.12.144, **publicada em 2026-12-08** (commit `0a985ac`; `version.json`, tamanhos e sha256 conferidos, x64 e ia32). Falta o reteste de campo. Ver "Correção aplicada (2.12.144)" no fim.
 - **REABERTO em 2026-12-07** (chamado #541, 2.12.143): a mesma mensagem, com o pendrive presente em `D:`, e **nenhum** PowerShell termina no prazo — como o prazo só cresce depois de um sucesso, nessa máquina ele nunca cresce. Ver "Reaberto 2026-12-07" no fim.
 - Movido de `open/` para `retest/` em 2026-10-12 a pedido do dono, depois da execucao 20261010-2242 do pipeline (planning: correcao ja em `origin/main`, sem codigo a mudar).
@@ -526,3 +527,59 @@ só troca a mensagem.
 Contorno para este cliente: o envio por rede (RGH + Aurora) funcionou — [224327] e [224663], jogando Limbo.
 
 Fora desta correção (docs próprios): capa de PS4 no catálogo e o agente que insiste em "a versão nova corrige".
+
+## Reaberto 2026-12-20 — com a 2.12.144, o teto de 30 s já liga e o PowerShell ainda não termina
+
+Origem: triagem de telemetria de 2026-12-20 (`triagem-bugs-prod`). Erros triados e fechados: `17519` (sem log anexo) e
+`17520` (`xbox-360-companion/electron-main`, `badAvatarHandlers.ts::tools:badavatar-list-drives`), os dois às
+19:49 e 19:56 UTC, `ElectronApp v2.12.152`, Windows 10.0.19045 x64. Provavelmente a mesma máquina (mesmo build do
+Windows e da app, 7 min de diferença; não há identificador de host nos dois).
+
+### Versão do cliente x fix
+
+2.12.152 contém o `0a985ac` (2.12.144, 2026-12-08) e o `1ea25b6` (2.12.108). A mensagem que o cliente recebeu já é a
+nova (T2 do #541): `O Windows não respondeu à busca por pendrives e HDs. Retire o pendrive ou HD do computador e clique
+em “Atualizar”.` (`17519`) e `Seu pendrive ou HD está conectado, mas o computador está demorando para responder à
+verificação de segurança do Windows...` (`17520`, de `explainSlowEnumeration`).
+
+A falha é a que este doc diz ter corrigido: em PC lento a listagem não traz o pendrive e o preparo não começa.
+
+### Evidência (`17520`, `seq=0`, linhas `APP_USB`, UTC)
+
+```
+19:53:37  powershell (enumeracao nativa, nova tentativa) excedeu o prazo de 30000 ms
+19:53:50  powershell (enumeracao fisica) excedeu o prazo de 12000 ms
+19:53:50  falha ao listar unidades: O Windows não respondeu à busca por pendrives e HDs. ...
+... (a mesma rodada se repete às 19:54, 19:55 e 19:55)
+19:55:49  powershell (enumeracao nativa) excedeu o prazo de 5000 ms
+19:56:07  powershell (enumeracao nativa, nova tentativa) respondeu em 16432 ms (prazo 30000 ms)
+19:56:37  powershell (enumeracao fisica) excedeu o prazo de 30000 ms
+19:56:37  falha ao listar unidades: Seu pendrive ou HD está conectado, mas o computador está demorando ...
+```
+
+`ambiente de execução: ... powershellNoDisco=true pathTemSystem32=true pathTemWindowsPowerShell=true` em todas as
+rodadas: o PowerShell existe e está no PATH.
+
+### O que isso responde das hipóteses de 2026-12-07
+
+- **"Se só for lento: partida a frio com o teto (30 s) resolveria"**: refutada nesta máquina. A T1 funcionou (a nova
+  tentativa já usa 30 s) e ainda assim 4 de 5 rodadas estouraram os 30 s. A única medida de sucesso é **16,4 s**,
+  e a enumeração física seguinte, também com 30 s, estourou.
+- **"Se travar: nenhum prazo resolve"**: é o que os dados sustentam. Fica a hipótese da unidade que trava o
+  `IsReady` do `ENUMERATE_REMOVABLE_SCRIPT`, ou de um antivírus examinando cada `powershell.exe`; nenhuma das duas foi
+  medida.
+
+### Volume
+
+Em `all.json` do `telemetria.py open` (2026-12-20, método `tools:badavatar-list-drives`, versão lida do `user_agent`):
+32 erros "O Windows não respondeu à busca por pendrives e HDs" e 7 "Seu pendrive ou HD está conectado, mas..." em
+versões >= 2.12.144, qualquer status. Quantas máquinas são, não medido (o reporte não traz host).
+
+### O que deve ser feito
+
+- Medir numa máquina afetada quanto o `ENUMERATE_REMOVABLE_SCRIPT` e o script físico levam, unidade por unidade
+  (`IsReady` de cada letra), para separar "PowerShell lento" de "uma unidade trava".
+- Caminho de listagem que não dependa do PowerShell terminar: as letras já vêm de `readMountedVolumes` (`fs.stat`); falta
+  a checagem "é USB" por outra via (WMI por processo único reaproveitado, ou um utilitário nativo), sem afrouxar a regra
+  de segurança de não listar disco interno.
+

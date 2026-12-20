@@ -1,8 +1,9 @@
 ---
-movido_por: Luis Tiago - 2026-12-11 - "Migrar + init"
+movido_por: triagem - 2026-12-20 - "Bug corrigido que volta: conferir a versao do cliente e reabrir"
 ---
 # Bug: HTTP 401 do archive.org vira "crie uma conta" na tela do app, e o jogo fica sem nenhuma fonte
 
+- **REABERTO em 2026-12-20** (triagem `triagem-bugs-prod`): 5 erros de telemetria em 2.12.145, 2.12.150 e 2.12.152, todos com `login_compartilhado=em_andamento`. Causa provável: corrida entre os segmentos do download. Ver "Reaberto 2026-12-20" no fim.
 - **Status:** em `retest/` desde 2026-12-08. Corrigido na 2.12.145 (commit `7840c4a`) e **publicada em 2026-12-08** (HF + R2 + `version.json` conferidos, x64 e ia32: tamanhos e sha256 iguais aos locais). **Falta o reteste de campo**: o PC do cliente do #541 ainda não rodou a 2.12.145 e a causa do 401 nele segue não provada; se voltar, o erro de telemetria traz `IAAuthDiagnostic()` (cookie do usuário, sessão no jar, estado do login compartilhado) e mostra qual caminho falhou. O bug do agente (prompt) é outro doc, no `digitalstoregamesproject`, e **não** está corrigido.
 - **Detectado em:** 2026-12-08 11:30 (UTC-3), chamado #541, sessão `118232245641292@lid`
 - **Origem:** conversa de suporte + telemetria 16080 (com os 4 logs de provedor) + leitura de `user_error.go`, `fallback.go`, `ia_auth.go`, `ia.go`
@@ -117,3 +118,58 @@ Limite conhecido: não há `-race` nesta máquina (sem compilador C); a concorr�
    do mesmo jeito.
 4. **Agente:** ver o doc irmão no `digitalstoregamesproject` (moratória de prompts: caso de eval e aprovação do dono).
 5. ~~Bump, `CHANGELOG.md` e doc-sync~~ feitos na 2.12.145 (commit `7840c4a`); publicada em 2026-12-08.
+
+## Reaberto 2026-12-20 — o 401 voltou com o fix, e o diagnóstico aponta uma corrida entre segmentos
+
+Origem: triagem de telemetria de 2026-12-20 (`triagem-bugs-prod`). Erro triado e fechado: `17513`. Mesma assinatura,
+ainda abertos fora do escopo pedido: `16470`, `16819`, `17396`, `17490`.
+
+### Versão do cliente x fix
+
+O fix `7840c4a` é de 2026-12-08 (2.12.145). Os 5 erros rodavam versões com ele (`user_agent` = `pipeline vX`):
+
+| erro | data (UTC) | versão | diagnóstico anexado ao 401 |
+|---|---|---|---|
+| `16470` | 2026-12-13 00:14 | 2.12.145 | `cookie_do_usuario=nao authorization_do_usuario=nao sessao_no_jar=nao login_compartilhado=em_andamento` |
+| `16819` | 2026-12-15 00:02 | 2.12.150 | idem |
+| `17396` | 2026-12-19 23:32 | 2.12.152 | idem |
+| `17490` | 2026-12-20 14:38 | 2.12.152 | idem |
+| `17513` | 2026-12-20 18:25 | 2.12.152 | idem |
+
+Medido no `all.json` do `telemetria.py open` (busca por `HTTP 401 from archive.org` na `message`, qualquer status): 5 erros,
+os 5 acima. No `17513` o jogo (`Call of Duty - Advanced Warfare (Japan) (Game Disc)`) ficou sem fonte nenhuma: `huggingface:
+jogo nao encontrado no catalogo`, `ia:` o 401 acima e `minerva: ... seeders: 0 por 45s`.
+
+É a mesma falha que este doc diz ter corrigido ("o login compartilhado se refaz sozinho"): um 401 com a conta
+compartilhada que derruba a fonte `ia`.
+
+### O que o diagnóstico diz, lido no código
+
+- `src/server/app/ia_auth.go::IAAuthDiagnostic` (linha 320): `login_compartilhado=em_andamento` sai quando
+  `iaAutoLoginMu.TryLock()` falha, ou seja, **outro goroutine está com o login compartilhado em curso** no instante em
+  que o erro é montado. Isso nos 5 de 5.
+- `src/server/infrastructure/download/ia.go` (função dos segmentos, `authRefreshed *atomic.Bool`): no 401/403, só o
+  segmento que ganha o `authRefreshed.CompareAndSwap(false, true)` (linha 1078) chama `RefreshIAAuthSession`. Os
+  outros segmentos do mesmo download que também tomam 401 pulam o refresh e caem em
+  `return nil, 0, iaHTTPError(status, originalURL, s.App.IAAuthDiagnostic())` (linha 1093). O terceiro valor de retorno é
+  o erro **fatal** do segmento (o mesmo formato da linha 1062, `return nil, 0, wrapped`, quando as tentativas acabam).
+- `ia_auth.go::RefreshIAAuthSession` segura `iaAutoLoginMu` durante `loginSharedWithRetryLocked`, que pode dormir
+  `archiveAutoLoginRetryDelay` (5 s) e tentar `archiveAutoLoginAttempts` vezes.
+
+Conclusão provável (não reproduzida): o segmento 1 está refazendo o login, o segmento 2 toma o mesmo 401, encontra o
+`authRefreshed` já marcado e mata o download com erro fatal, antes de o login do segmento 1 terminar. O teste de
+"8 refreshes paralelos = 1 login" (`app/ia_auth_refresh_test.go`) prova que o login não se repete, mas não que os
+segmentos perdedores **esperam** o resultado dele.
+
+`sessao_no_jar=nao` também nos 5: a primeira requisição já saiu sem sessão. `EnsureIAAuthSession` faz uma tentativa só
+e o erro dela é ignorado em `config.go::ApplyArchiveOrgHeaders` (já descrito em "Por que a conta compartilhada tomou 401").
+Por que o login inicial não deixou sessão no jar continua sem prova.
+
+### O que deve ser feito
+
+- T-nova — o segmento que toma 401 com `authRefreshed` já marcado espera o refresh em curso (pela geração `iaLoginGen`
+  ou um canal) e repete a requisição uma vez, em vez de devolver erro fatal. Prova: teste com servidor falso que
+  devolve 401 a N segmentos simultâneos até o login terminar; hoje o download falha, depois conclui.
+- Medir, no log do pipeline, se o login compartilhado inicial falha (linha `[WARN] Internet Archive: automatic
+  shared-account login failed`) nesses clientes. O anexo do `17513` traz só uma linha por provedor.
+
