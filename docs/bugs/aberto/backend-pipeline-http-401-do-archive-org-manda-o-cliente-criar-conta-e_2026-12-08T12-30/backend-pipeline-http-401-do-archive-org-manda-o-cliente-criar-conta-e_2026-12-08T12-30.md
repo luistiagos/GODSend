@@ -167,9 +167,39 @@ Por que o login inicial não deixou sessão no jar continua sem prova.
 
 ### O que deve ser feito
 
-- T-nova — o segmento que toma 401 com `authRefreshed` já marcado espera o refresh em curso (pela geração `iaLoginGen`
+- ~~T-nova — o segmento que toma 401 com `authRefreshed` já marcado espera o refresh em curso (pela geração `iaLoginGen`
   ou um canal) e repete a requisição uma vez, em vez de devolver erro fatal. Prova: teste com servidor falso que
-  devolve 401 a N segmentos simultâneos até o login terminar; hoje o download falha, depois conclui.
-- Medir, no log do pipeline, se o login compartilhado inicial falha (linha `[WARN] Internet Archive: automatic
-  shared-account login failed`) nesses clientes. O anexo do `17513` traz só uma linha por provedor.
+  devolve 401 a N segmentos simultâneos até o login terminar; hoje o download falha, depois conclui.~~ **feito em 2026-12-20 (2.12.157).**
+- ~~Medir, no log do pipeline, se o login compartilhado inicial falha (linha `[WARN] Internet Archive: automatic
+  shared-account login failed`) nesses clientes. O anexo do `17513` traz só uma linha por provedor.~~ **feito em 2026-12-20 (2.12.157):** eventos recentes sem segredo (`IAAuthRecentEvents`) anexados aos `logs` da telemetria em `fallback.go` quando há falha de `archive.org` / 401 / 403.
+
+### Correção da corrida entre segmentos e telemetria de auth (feito em 2026-12-20, 2.12.157)
+
+**Reprodução antes da correção:** `TestDynamicParallel401WaitsForInFlightSharedLoginAndCompletes` (4 workers paralelos batendo em 401 enquanto `LoginSharedFn` leva 150 ms) falhou com o erro exato dos 5 relatos de produção:
+`HTTP 401 from archive.org: acesso recusado mesmo com a sessao da conta compartilhada (item restrito ou sessao nao autenticada) [cookie_do_usuario=nao authorization_do_usuario=nao sessao_no_jar=nao login_compartilhado=em_andamento]`, mesmo com o login concluindo 150 ms depois (`[INFO] Internet Archive: session refreshed after 401/403`).
+
+**Alterações:**
+
+- `src/server/app/app.go` e `src/server/app/ia_auth.go`:
+  - `IALoginGeneration()` expõe a geração monotônica de rodadas de login compartilhado.
+  - `RefreshIAAuthSessionSince(seenGen)` substitui a coordenação `authRefreshed` por um *singleflight* com canal `iaLoginWaitCh` (sem segurar `iaAutoLoginMu` durante rede/espera): todos os segmentos que chegam no 401/403 da mesma geração aguardam a mesma rodada de login (ou recebem o resultado já encerrado dela via caminho rápido em `iaAuthDiagMu`) sem disparar nova tentativa. Uma falha isolada de `EnsureIAAuthSession` (1 tentativa) não impede `RefreshIAAuthSessionSince` de tentar sua rodada de 2 tentativas.
+  - `iaAutoLoginMu` passou a `sync.RWMutex` e `IAAuthDiagnostic()` usa `TryRLock()` + `iaLoginInProgress` (eliminando falso `em_andamento` quando múltiplos workers montam diagnóstico ao mesmo tempo) e, quando há login realmente em andamento, anexa o resultado anterior (`anterior=nunca_tentado|falhou_ha_...|ok_ha_...`).
+  - `IAAuthRecentEvents()` mantém anel limitado (10 entradas, sem segredos) de eventos `ensure_login_failed`/`ensure_login_ok`/`refresh_attempt_N_failed`/`refresh_login_ok`/`user_creds_rejected`.
+- `src/server/infrastructure/download/ia.go`:
+  - `downloadDynamicParallel`/`fetchDynamicSegment`: removido o `authRefreshed atomic.Bool` único; cada segmento captura `reqAuthGen := s.App.IALoginGeneration()` após `applyDownloadHeaders`, chama `RefreshIAAuthSessionSince(reqAuthGen)` no 401/403, falha imediatamente se o refresh falhou (sem cair no fallback de `targetURL != originalURL` que abriria uma segunda rodada de login) e repete o segmento quando `refreshErr == nil && newGen > reqAuthGen` (inclusive para segmentos atrasados cujo 401 chega após o fim do refresh, ou expiração de sessão >1 h depois). Recusa permanente com a sessão já renovada (`newGen == reqAuthGen`) falha rápido sem laço.
+  - `probeDownload`: executa `applyDownloadHeaders` antes de iniciar `probeTimeout` e medir `ttfb`, evitando que um login inicial lento estoure o prazo do probe ou distorça `stealPendingAfter`; usa `RefreshIAAuthSessionSince(reqAuthGen)`.
+  - `iaDownloadSingleAttempt`: usa `RefreshIAAuthSessionSince(reqAuthGen)`.
+- `src/server/services/pipeline/fallback.go`:
+  - `appendIAAuthTelemetryLogs()` anexa `ia_auth: ...` (`App.IAAuthRecentEvents()`) nos `logs` enviados ao `telemetry.Report` quando o erro envolve `archive.org`, `HTTP 401` ou `HTTP 403`.
+
+**Provas:**
+- `src/server/infrastructure/download/ia_auth_race_test.go` (7 testes: colisão paralela de 401, recuperação após falha de `EnsureIAAuthSession`, segmento atrasado após fim do refresh, recusa permanente sem laço, falha do refresh reportando erro real em vez de `em_andamento`, nó redirecionado e `probeTimeout` com login lento) — rodados 10× (`-count=10`) sem falha.
+- `src/server/app/ia_auth_refresh_test.go`, `ia_auth_diag_test.go` (10×) e `src/server/services/pipeline/fallback_test.go`.
+- **E2E real no archive.org (`src/server/infrastructure/download/ia_auth_e2e_test.go`, `GODSEND_LIVE_IA_E2E=1`)** com `Sensible World of Soccer (World) (XBLA).zip` (`microsoft_xbox360_digital_part7`, `loggedin`, 33.778.841 bytes > `IAParallelThreshold`):
+  1. Confirmado HTTP `401` anônimo no item real;
+  2. `parallel_401_collision_expired_session`: 4 workers paralelos com cookie expirado colidem em 401 real → 1 único refresh compartilhado (`session refreshed after 401/403`) → 32,2 MB baixados em 7,5 s (4,3 MiB/s), tamanho exato, MD5 `55f25e6536e054e51625a...` e ZIP válidos (`sessao_no_jar=sim`, `refresh_login_ok`);
+  3. `full_download_with_expired_user_cookie`: `DownloadWithProgress` com `GODSEND_IA_COOKIE` vencido rejeita o cookie pessoal (`cookie_do_usuario=rejeitado`), faz refresh compartilhado, sonda (`probe TTFB=811ms` em `dn721802.ca.archive.org`), baixa em paralelo (4 workers, 7,7 s) e finaliza com MD5/ZIP válidos.
+- **E2E real com o binário compilado `dist/godsend.exe` (v2.12.157)**: iniciado com `GODSEND_IA_COOKIE` vencido, `/register` + `/trigger` (`priority=huggingface,ia,minerva`) para `Sensible World of Soccer (World) (XBLA)` → rejeitou cookie pessoal (401) → renovou sessão compartilhada → baixou 32,2 MB em 4 conexões paralelas (`dn721802.ca.archive.org`) → extraiu e gravou `\Content\0000000000000000\58410869\000D0000\057AC5DDAE9956CAD5D5AEB05A5ABCE0F5F13F3258` (71.708.672 bytes) → `status = Ready ("Gravado no dispositivo!")`.
+- `go vet ./...`, `go test ./...` e `npm run build:server`.
+
 

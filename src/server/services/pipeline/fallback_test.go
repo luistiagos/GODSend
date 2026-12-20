@@ -96,3 +96,25 @@ func TestFallbackUserMessage(t *testing.T) {
 		t.Errorf("sem erro registrado deve manter o texto antigo, veio %q", got)
 	}
 }
+
+func TestAppendIAAuthTelemetryLogsOnlyOnIAFailures(t *testing.T) {
+	events := []string{"[18:00:01] ensure_login_failed: fetch shared credentials: timeout"}
+
+	iaErrs := []string{
+		"huggingface: jogo nao encontrado no catalogo",
+		"ia: Download failed: HTTP 401 from archive.org: acesso recusado",
+	}
+	gotIA := appendIAAuthTelemetryLogs(iaErrs, events)
+	if len(gotIA) != len(iaErrs)+1 || gotIA[len(gotIA)-1] != "ia_auth: "+events[0] {
+		t.Fatalf("esperava evento IA anexado aos logs da telemetria, veio: %#v", gotIA)
+	}
+
+	otherErrs := []string{
+		"huggingface: extract failed: archive corrupt",
+		"minerva: jogo nao encontrado no catalogo",
+	}
+	gotOther := appendIAAuthTelemetryLogs(otherErrs, events)
+	if len(gotOther) != len(otherErrs) {
+		t.Fatalf("falha sem IA/401/403 nao deveria anexar eventos IA, veio: %#v", gotOther)
+	}
+}

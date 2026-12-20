@@ -444,18 +444,25 @@ func (s *Service) IAProbeDownload(urlStr, ref string) (size int64, rangeOK bool,
 
 func (s *Service) probeDownload(urlStr, ref string) (downloadProbeInfo, error) {
 	client := s.httpClientForURL(urlStr)
+	isIA := isIAURL(urlStr)
 	for attempt := 0; attempt < 2; attempt++ {
-		started := time.Now()
-		ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
-		req, err := http.NewRequestWithContext(ctx, "GET", urlStr, nil)
+		req, err := http.NewRequest("GET", urlStr, nil)
 		if err != nil {
-			cancel()
 			return downloadProbeInfo{}, err
 		}
 		req.Header.Set("Range", "bytes=0-0")
+		// Apply auth headers (which may run EnsureIAAuthSession) before starting
+		// probeTimeout / TTFB measurement so an initial shared login never eats
+		// the probe budget or skews stealPendingAfter.
 		s.applyDownloadHeaders(req, urlStr, ref)
+		var reqAuthGen uint64
+		if isIA {
+			reqAuthGen = s.App.IALoginGeneration()
+		}
 
-		resp, err := client.Do(req)
+		started := time.Now()
+		ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
+		resp, err := client.Do(req.WithContext(ctx))
 		if err != nil {
 			cancel()
 			return downloadProbeInfo{}, err
@@ -465,8 +472,8 @@ func (s *Service) probeDownload(urlStr, ref string) (downloadProbeInfo, error) {
 		resp.Body.Close()
 		cancel()
 
-		if (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) && isIAURL(urlStr) && attempt == 0 {
-			if refreshErr := s.App.RefreshIAAuthSession(); refreshErr == nil {
+		if (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) && isIA && attempt == 0 {
+			if newGen, refreshErr := s.App.RefreshIAAuthSessionSince(reqAuthGen); refreshErr == nil && newGen > reqAuthGen {
 				continue
 			}
 		}
@@ -679,7 +686,6 @@ func (s *Service) downloadDynamicParallel(urlStr string, probe downloadProbeInfo
 	var lastChunkActivity int64
 	atomic.StoreInt64(&lastChunkActivity, time.Now().UnixNano())
 	var receiving atomic.Int32
-	var authRefreshed atomic.Bool
 
 	var activeURLMu sync.RWMutex
 	activeURL := probe.resolvedURL
@@ -917,7 +923,7 @@ func (s *Service) downloadDynamicParallel(urlStr string, probe downloadProbeInfo
 					ctx, client, wid, seg, planner, slowTracker,
 					urlStr, getActiveURL, resetActiveURL, ref, isIA, totalSize,
 					out, buf, workers, workerReadStall,
-					&written, &lastChunkActivity, &receiving, &authRefreshed, name,
+					&written, &lastChunkActivity, &receiving, name,
 				)
 				if fatal != nil {
 					setFatalErr(fatal)
@@ -1019,7 +1025,6 @@ func (s *Service) fetchDynamicSegment(
 	writtenAtomic *int64,
 	lastActivity *int64,
 	receiving *atomic.Int32,
-	authRefreshed *atomic.Bool,
 	name string,
 ) (retryErr error, waitAfter time.Duration, fatalErr error) {
 	// Guarantee segment ownership is always released when this attempt exits.
@@ -1043,6 +1048,10 @@ func (s *Service) fetchDynamicSegment(
 	}
 	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end-1))
 	s.applyDownloadHeaders(req, originalURL, ref)
+	var reqAuthGen uint64
+	if isIA {
+		reqAuthGen = s.App.IALoginGeneration()
+	}
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -1075,9 +1084,22 @@ func (s *Service) fetchDynamicSegment(
 
 		// Deterministic 4xx handling: don't waste 90 s retrying permanent rejections.
 		if status == http.StatusUnauthorized || status == http.StatusForbidden {
-			if isIA && authRefreshed.CompareAndSwap(false, true) {
-				if refreshErr := s.App.RefreshIAAuthSession(); refreshErr == nil {
+			if isIA {
+				// Wait for any in-flight shared-account refresh (or trigger one
+				// once for this generation) instead of letting sibling workers
+				// abort the download while the login is still running.
+				newGen, refreshErr := s.App.RefreshIAAuthSessionSince(reqAuthGen)
+				if ctx.Err() != nil {
+					return nil, 0, nil
+				}
+				if refreshErr != nil {
+					return nil, 0, iaHTTPError(status, originalURL, s.App.IAAuthDiagnostic())
+				}
+				if newGen > reqAuthGen {
 					resetActiveURL()
+					if lastActivity != nil {
+						atomic.StoreInt64(lastActivity, time.Now().UnixNano())
+					}
 					planner.release(seg, workerID, false)
 					return fmt.Errorf("HTTP %d after session refresh", status), 500 * time.Millisecond, nil
 				}
@@ -1351,13 +1373,17 @@ func (s *Service) iaDownloadSingleAttempt(urlStr, dest, name, ref string, isIA b
 		s.App.Logf("DOWNLOAD RESUME [%s]: retomando a partir de %.1f MB", name, float64(resumeOffset)/1048576)
 	}
 	s.applyDownloadHeaders(req, urlStr, ref)
+	var reqAuthGen uint64
+	if isIA {
+		reqAuthGen = s.App.IALoginGeneration()
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("request failed: %w", err)
 	}
 	defer resp.Body.Close()
 	if (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) && isIA {
-		_ = s.App.RefreshIAAuthSession()
+		_, _ = s.App.RefreshIAAuthSessionSince(reqAuthGen)
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		return iaHTTPError(resp.StatusCode, urlStr, s.App.IAAuthDiagnostic())

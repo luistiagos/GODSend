@@ -20,14 +20,14 @@ func setSharedSessionCookie(a *App) {
 // no network, and a short retry delay.
 func newAuthTestApp(t *testing.T, login func(a *App, call int) error) (*App, *atomic.Int32) {
 	t.Helper()
-	old := archiveAutoLoginRetryDelay
-	archiveAutoLoginRetryDelay = 10 * time.Millisecond
-	t.Cleanup(func() { archiveAutoLoginRetryDelay = old })
+	old := ArchiveAutoLoginRetryDelay
+	ArchiveAutoLoginRetryDelay = 10 * time.Millisecond
+	t.Cleanup(func() { ArchiveAutoLoginRetryDelay = old })
 
 	a := NewApp()
 	a.IAHTTPClient = NewDownloadHTTPClient(newIACookieJar())
 	var calls atomic.Int32
-	a.loginSharedFn = func() error { return login(a, int(calls.Add(1))) }
+	a.LoginSharedFn = func() error { return login(a, int(calls.Add(1))) }
 	return a, &calls
 }
 
@@ -65,7 +65,7 @@ func TestEnsureTriesAgainAfterTheShortRetryDelay(t *testing.T) {
 	if err := a.EnsureIAAuthSession(); err == nil {
 		t.Fatal("o primeiro login deveria falhar")
 	}
-	time.Sleep(archiveAutoLoginRetryDelay + 20*time.Millisecond)
+	time.Sleep(ArchiveAutoLoginRetryDelay + 20*time.Millisecond)
 	if err := a.EnsureIAAuthSession(); err != nil {
 		t.Fatalf("passada a espera curta, o login deveria ser refeito: %v", err)
 	}
@@ -146,5 +146,57 @@ func TestParallelRefreshesShareASingleLogin(t *testing.T) {
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("esperava 1 login para 8 refreshes paralelos, houve %d", calls.Load())
+	}
+}
+
+// A sibling worker whose 401 arrives right AFTER another worker's failed
+// refresh already unlocked iaAutoLoginMu must receive that failed outcome
+// without kicking off a second login round.
+func TestRefreshSinceSharesFailedRefreshOutcomeWithLateSibling(t *testing.T) {
+	a, calls := newAuthTestApp(t, func(a *App, call int) error {
+		return errors.New("archive login returned HTTP 503")
+	})
+
+	seenGen := a.IALoginGeneration()
+	gen1, err1 := a.RefreshIAAuthSessionSince(seenGen)
+	if err1 == nil || gen1 <= seenGen {
+		t.Fatalf("esperava erro e avanco de geracao, veio gen=%d err=%v", gen1, err1)
+	}
+	if calls.Load() != archiveAutoLoginAttempts {
+		t.Fatalf("esperava %d tentativas na 1a rodada, houve %d", archiveAutoLoginAttempts, calls.Load())
+	}
+
+	// Late sibling with the same pre-refresh generation must reuse the failed round.
+	gen2, err2 := a.RefreshIAAuthSessionSince(seenGen)
+	if err2 == nil || gen2 != gen1 {
+		t.Fatalf("esperava reuso da rodada falhada (gen=%d err=%v), veio gen=%d err=%v", gen1, err1, gen2, err2)
+	}
+	if calls.Load() != archiveAutoLoginAttempts {
+		t.Fatalf("irmao atrasado disparou nova rodada de login: calls=%d", calls.Load())
+	}
+}
+
+// If a background single-shot EnsureIAAuthSession failed while a download
+// request was in flight, RefreshIAAuthSessionSince must still run its retry
+// round instead of stopping at the single-shot failure.
+func TestRefreshSinceStillRetriesAfterSingleShotEnsureFailure(t *testing.T) {
+	a, calls := newAuthTestApp(t, func(a *App, call int) error {
+		if call == 1 {
+			return errors.New("ensure timeout")
+		}
+		setSharedSessionCookie(a)
+		return nil
+	})
+
+	seenGen := a.IALoginGeneration()
+	if err := a.EnsureIAAuthSession(); err == nil {
+		t.Fatal("esperava falha do Ensure")
+	}
+	newGen, err := a.RefreshIAAuthSessionSince(seenGen)
+	if err != nil {
+		t.Fatalf("Refresh deveria tentar novamente apos falha do Ensure: %v", err)
+	}
+	if newGen <= seenGen || calls.Load() != 2 || !a.hasArchiveSessionCookie() {
+		t.Fatalf("estado inesperado apos Refresh: newGen=%d calls=%d cookie=%v", newGen, calls.Load(), a.hasArchiveSessionCookie())
 	}
 }

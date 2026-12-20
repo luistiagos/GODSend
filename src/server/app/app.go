@@ -54,17 +54,32 @@ type App struct {
 	IAHTTPClient           *http.Client
 	DownloadHTTPClient     *http.Client
 	EdgeEmuHTTPClient      *http.Client
-	iaAutoLoginMu          sync.Mutex
-	iaAutoLoginLastAttempt time.Time
-	iaAutoLoginLastErr     error
+	iaAutoLoginMu             sync.RWMutex
+	iaAutoLoginLastAttempt    time.Time
+	iaAutoLoginLastErr        error
+	// iaAutoLoginLastWasRefresh records whether the last completed login round
+	// was a multi-attempt RefreshIAAuthSession rather than a single-shot Ensure.
+	iaAutoLoginLastWasRefresh bool
+	// iaLoginWaitCh is non-nil while a shared-account login round is executing;
+	// concurrent callers wait on <-ch without holding iaAutoLoginMu across I/O.
+	iaLoginWaitCh     chan struct{}
+	iaLoginInProgress atomic.Bool
+	// iaAuthDiagMu guards short-lived snapshots of the last completed login
+	// result and recent non-secret auth events so IAAuthDiagnostic and telemetry
+	// logs can inspect them without blocking on an in-progress login.
+	iaAuthDiagMu       sync.Mutex
+	iaDiagLastAttempt  time.Time
+	iaDiagLastErr      error
+	iaDiagLastRefresh  bool
+	iaAuthRecentEvents []string
 	// iaLoginGen counts shared-account login rounds, so callers that queued behind
 	// the mutex can tell that someone else already tried while they waited.
 	iaLoginGen atomic.Uint64
 	// iaUserCredsRejected: the user's own cookie/Authorization (Settings) drew a
 	// 401/403, so the shared account is used instead for the rest of the run.
 	iaUserCredsRejected atomic.Bool
-	// loginSharedFn replaces the real archive.org login in tests.
-	loginSharedFn func() error
+	// LoginSharedFn replaces the real archive.org login in tests.
+	LoginSharedFn func() error
 
 	// ── Shared buffers ────────────────────────────────────────────────
 	CopyBuffer []byte

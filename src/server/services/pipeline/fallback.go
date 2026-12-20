@@ -123,6 +123,33 @@ func fallbackUserMessage(errs []error) string {
 	return noSourceHasGameMessage
 }
 
+// appendIAAuthTelemetryLogs adds the recent non-secret IA auth events to the
+// pipeline telemetry log slice whenever any provider failed with an archive.org
+// / 401 / 403 error, so telemetry shows whether the initial shared-account
+// login failed before the download even started.
+func appendIAAuthTelemetryLogs(providerErrors, iaAuthEvents []string) []string {
+	if len(iaAuthEvents) == 0 {
+		return providerErrors
+	}
+	hasIAFailure := false
+	for _, entry := range providerErrors {
+		lower := strings.ToLower(entry)
+		if strings.Contains(lower, "archive.org") || strings.Contains(lower, "http 401") || strings.Contains(lower, "http 403") {
+			hasIAFailure = true
+			break
+		}
+	}
+	if !hasIAFailure {
+		return providerErrors
+	}
+	logs := make([]string, 0, len(providerErrors)+len(iaAuthEvents))
+	logs = append(logs, providerErrors...)
+	for _, ev := range iaAuthEvents {
+		logs = append(logs, "ia_auth: "+ev)
+	}
+	return logs
+}
+
 // ProcessGameWithFallback sequentially tries the given providers in priority order for the game download and installation.
 func (s *Service) ProcessGameWithFallback(gameName, platform string, providers []string) {
 	s.App.Logf("=== Fallback Pipeline: %s (%s) ===", gameName, platform)
@@ -322,8 +349,9 @@ func (s *Service) ProcessGameWithFallback(gameName, platform string, providers [
 	// providerErrors vai como `logs` porque a mensagem da fila e truncada e cada
 	// entrada carrega o erro integral de um provedor.
 	if reportable {
+		logs := appendIAAuthTelemetryLogs(providerErrors, s.App.IAAuthRecentEvents())
 		telemetry.Report("pipeline", "fallback.go", "ProcessGameWithFallback",
 			fmt.Sprintf("Download falhou em todas as fontes para %s (%s): %s: %v", gameName, platform, reportedProvider, reportedErr),
-			"", providerErrors, false)
+			"", logs, false)
 	}
 }

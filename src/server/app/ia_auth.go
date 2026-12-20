@@ -25,10 +25,12 @@ const (
 	archiveAcceptLanguage          = "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7"
 )
 
-// archiveAutoLoginRetryDelay is the minimum wait after a FAILED shared-account
+// ArchiveAutoLoginRetryDelay is the minimum wait after a FAILED shared-account
 // login. A failure used to lock every later request out for archiveAutoLoginCooldown,
 // leaving restricted items to be fetched anonymously (HTTP 401, chamado #541).
-var archiveAutoLoginRetryDelay = 5 * time.Second
+var ArchiveAutoLoginRetryDelay = 5 * time.Second
+
+const maxIAAuthRecentEvents = 10
 
 var archiveCredentialURLs = []string{
 	"https://emuladores.pythonanywhere.com/api/credentials",
@@ -224,34 +226,104 @@ func (a *App) hasUserCookie() bool {
 
 // doSharedLogin is the real archive.org login, or the test double.
 func (a *App) doSharedLogin() error {
-	if a.loginSharedFn != nil {
-		return a.loginSharedFn()
+	if a.LoginSharedFn != nil {
+		return a.LoginSharedFn()
 	}
 	return a.loginArchiveWithSharedCredentials()
 }
 
-// loginSharedWithRetryLocked logs in with the shared account, trying up to
-// archiveAutoLoginAttempts times. The caller holds iaAutoLoginMu. A previous
-// failure is waited out (archiveAutoLoginRetryDelay) instead of being returned.
-func (a *App) loginSharedWithRetryLocked() error {
-	if a.iaAutoLoginLastErr != nil {
-		if wait := archiveAutoLoginRetryDelay - time.Since(a.iaAutoLoginLastAttempt); wait > 0 {
+func (a *App) recordIAAuthEvent(event string) {
+	if a == nil || event == "" {
+		return
+	}
+	entry := fmt.Sprintf("[%s] %s", time.Now().Format("15:04:05"), event)
+	a.iaAuthDiagMu.Lock()
+	if len(a.iaAuthRecentEvents) >= maxIAAuthRecentEvents {
+		copy(a.iaAuthRecentEvents, a.iaAuthRecentEvents[1:])
+		a.iaAuthRecentEvents[len(a.iaAuthRecentEvents)-1] = entry
+	} else {
+		a.iaAuthRecentEvents = append(a.iaAuthRecentEvents, entry)
+	}
+	a.iaAuthDiagMu.Unlock()
+}
+
+// IAAuthRecentEvents returns a copy of the most recent non-secret Internet
+// Archive shared-account auth events for pipeline telemetry logs.
+func (a *App) IAAuthRecentEvents() []string {
+	if a == nil {
+		return nil
+	}
+	a.iaAuthDiagMu.Lock()
+	defer a.iaAuthDiagMu.Unlock()
+	if len(a.iaAuthRecentEvents) == 0 {
+		return nil
+	}
+	out := make([]string, len(a.iaAuthRecentEvents))
+	copy(out, a.iaAuthRecentEvents)
+	return out
+}
+
+func (a *App) recordIALoginOutcomeLocked(when time.Time, err error, wasRefresh bool) {
+	a.iaAutoLoginLastAttempt = when
+	a.iaAutoLoginLastErr = err
+	a.iaAutoLoginLastWasRefresh = wasRefresh
+	a.iaAuthDiagMu.Lock()
+	a.iaDiagLastAttempt = when
+	a.iaDiagLastErr = err
+	a.iaDiagLastRefresh = wasRefresh
+	a.iaLoginGen.Add(1)
+	a.iaAuthDiagMu.Unlock()
+}
+
+// runSharedLoginRound executes a shared-account login outside iaAutoLoginMu,
+// publishes the outcome, unlocks iaAutoLoginMu, and only then closes done so
+// waiting callers wake up to an already-released lock and consistent snapshot.
+func (a *App) runSharedLoginRound(done chan struct{}, wasRefresh bool, fn func() error) (err error) {
+	defer func() {
+		a.iaAutoLoginMu.Lock()
+		a.recordIALoginOutcomeLocked(time.Now(), err, wasRefresh)
+		a.iaLoginWaitCh = nil
+		a.iaLoginInProgress.Store(false)
+		a.iaAutoLoginMu.Unlock()
+		close(done)
+	}()
+	return fn()
+}
+
+// IALoginGeneration returns the monotonic counter of completed shared-account
+// login rounds. Callers capture it right before issuing an archive.org HTTP
+// request and pass it to RefreshIAAuthSessionSince on 401/403 so parallel
+// segments wait for the in-flight refresh and retry once with the fresh session.
+func (a *App) IALoginGeneration() uint64 {
+	if a == nil {
+		return 0
+	}
+	return a.iaLoginGen.Load()
+}
+
+// loginSharedWithRetry logs in with the shared account, trying up to
+// archiveAutoLoginAttempts times. A previous failure is waited out
+// (ArchiveAutoLoginRetryDelay) instead of being returned.
+func (a *App) loginSharedWithRetry(prevErr error, prevAttempt time.Time) error {
+	if prevErr != nil {
+		if wait := ArchiveAutoLoginRetryDelay - time.Since(prevAttempt); wait > 0 {
 			time.Sleep(wait)
 		}
 	}
 	var err error
 	for attempt := 1; attempt <= archiveAutoLoginAttempts; attempt++ {
 		if attempt > 1 {
-			time.Sleep(archiveAutoLoginRetryDelay)
+			time.Sleep(ArchiveAutoLoginRetryDelay)
 		}
 		if err = a.doSharedLogin(); err == nil {
 			break
 		}
+		a.recordIAAuthEvent(fmt.Sprintf("refresh_attempt_%d_failed: %v", attempt, err))
 		a.Logf("[WARN] Internet Archive: shared-account login attempt %d/%d failed: %v", attempt, archiveAutoLoginAttempts, err)
 	}
-	a.iaAutoLoginLastAttempt = time.Now()
-	a.iaAutoLoginLastErr = err
-	a.iaLoginGen.Add(1)
+	if err == nil {
+		a.recordIAAuthEvent("refresh_login_ok")
+	}
 	return err
 }
 
@@ -267,30 +339,44 @@ func (a *App) EnsureIAAuthSession() error {
 	}
 
 	gen := a.iaLoginGen.Load()
-	a.iaAutoLoginMu.Lock()
-	defer a.iaAutoLoginMu.Unlock()
+	for {
+		a.iaAutoLoginMu.Lock()
+		if a.hasUserAuthorization() || a.hasArchiveSessionCookie() {
+			a.iaAutoLoginMu.Unlock()
+			return nil
+		}
+		if ch := a.iaLoginWaitCh; ch != nil {
+			a.iaAutoLoginMu.Unlock()
+			<-ch
+			continue
+		}
+		if a.iaLoginGen.Load() != gen {
+			err := a.iaAutoLoginLastErr
+			a.iaAutoLoginMu.Unlock()
+			return err // another caller just tried while we waited
+		}
+		if a.iaAutoLoginLastErr != nil && time.Since(a.iaAutoLoginLastAttempt) < ArchiveAutoLoginRetryDelay {
+			err := a.iaAutoLoginLastErr
+			a.iaAutoLoginMu.Unlock()
+			return err
+		}
 
-	if a.hasUserAuthorization() || a.hasArchiveSessionCookie() {
+		done := make(chan struct{})
+		a.iaLoginWaitCh = done
+		a.iaLoginInProgress.Store(true)
+		a.iaAutoLoginMu.Unlock()
+
+		err := a.runSharedLoginRound(done, false, a.doSharedLogin)
+		if err != nil {
+			a.recordIAAuthEvent(fmt.Sprintf("ensure_login_failed: %v", err))
+			a.Logf("[WARN] Internet Archive: automatic shared-account login failed: %v", err)
+			return err
+		}
+
+		a.recordIAAuthEvent("ensure_login_ok")
+		a.Logf("[INFO] Internet Archive: automatic shared-account login succeeded")
 		return nil
 	}
-	if a.iaLoginGen.Load() != gen {
-		return a.iaAutoLoginLastErr // another caller just tried while we queued
-	}
-	if a.iaAutoLoginLastErr != nil && time.Since(a.iaAutoLoginLastAttempt) < archiveAutoLoginRetryDelay {
-		return a.iaAutoLoginLastErr
-	}
-
-	err := a.doSharedLogin()
-	a.iaAutoLoginLastAttempt = time.Now()
-	a.iaAutoLoginLastErr = err
-	a.iaLoginGen.Add(1)
-	if err != nil {
-		a.Logf("[WARN] Internet Archive: automatic shared-account login failed: %v", err)
-		return err
-	}
-
-	a.Logf("[INFO] Internet Archive: automatic shared-account login succeeded")
-	return nil
 }
 
 // IAAuthDiagnostic describes, without any secret, why an archive.org request may
@@ -317,10 +403,21 @@ func (a *App) IAAuthDiagnostic() string {
 	}
 	diag := fmt.Sprintf("cookie_do_usuario=%s authorization_do_usuario=%s sessao_no_jar=%s",
 		userCreds(a.IACookieHeader), userCreds(a.IAAuthorizationHeader), state(a.hasArchiveSessionCookie()))
-	if !a.iaAutoLoginMu.TryLock() {
-		return diag + " login_compartilhado=em_andamento"
+	if a.iaLoginInProgress.Load() || !a.iaAutoLoginMu.TryRLock() {
+		a.iaAuthDiagMu.Lock()
+		lastAttempt := a.iaDiagLastAttempt
+		lastErr := a.iaDiagLastErr
+		a.iaAuthDiagMu.Unlock()
+		if lastAttempt.IsZero() {
+			return diag + " login_compartilhado=em_andamento (anterior=nunca_tentado)"
+		}
+		ago := time.Since(lastAttempt).Round(time.Second)
+		if lastErr != nil {
+			return fmt.Sprintf("%s login_compartilhado=em_andamento (anterior=falhou_ha_%s: %v)", diag, ago, lastErr)
+		}
+		return fmt.Sprintf("%s login_compartilhado=em_andamento (anterior=ok_ha_%s)", diag, ago)
 	}
-	defer a.iaAutoLoginMu.Unlock()
+	defer a.iaAutoLoginMu.RUnlock()
 	if a.iaAutoLoginLastAttempt.IsZero() {
 		return diag + " login_compartilhado=nunca_tentado"
 	}
@@ -334,45 +431,110 @@ func (a *App) IAAuthDiagnostic() string {
 // RefreshIAAuthSession forces a fresh shared-account login when an active
 // archive.org download receives 401/403 (e.g. session cookie expired after >1h).
 // An explicit user cookie/Authorization that draws the 401 is dropped for this run
-// (iaUserCredsRejected). After a failed login it waits archiveAutoLoginRetryDelay and
+// (iaUserCredsRejected). After a failed login it waits ArchiveAutoLoginRetryDelay and
 // retries; after a successful one, parallel 401s share it for archiveAutoLoginCooldown.
 func (a *App) RefreshIAAuthSession() error {
 	if a == nil {
 		return fmt.Errorf("nil app")
 	}
-	gen := a.iaLoginGen.Load()
-	a.iaAutoLoginMu.Lock()
-	defer a.iaAutoLoginMu.Unlock()
+	_, err := a.RefreshIAAuthSessionSince(a.iaLoginGen.Load())
+	return err
+}
 
-	switch {
-	case a.hasUserAuthorization() || a.hasUserCookie():
-		// The user's own cookie/Authorization just drew a 401/403 (expired or not
-		// valid for this item): it used to be trusted forever and the shared account
-		// was never used. Drop it for this run and fall through to the shared login.
-		// The value saved in Settings is left untouched.
-		a.iaUserCredsRejected.Store(true)
-		a.Logf("[WARN] Internet Archive: o cookie/Authorization salvo foi recusado (401/403); usando a conta compartilhada nesta execucao")
-	case a.iaLoginGen.Load() != gen:
-		// Another caller logged in (or failed) while we queued for the lock.
-		return a.iaAutoLoginLastErr
-	case a.iaAutoLoginLastErr == nil && a.hasArchiveSessionCookie() && time.Since(a.iaAutoLoginLastAttempt) < archiveAutoLoginCooldown:
-		// Fresh session from a successful login: parallel 401s do not re-login.
-		return nil
+// tryRefreshFastPath checks whether a fresh or already-failed refresh round
+// satisfies seenGen without touching iaAutoLoginMu, so waking sibling workers
+// do not contend with IAAuthDiagnostic's TryLock.
+func (a *App) tryRefreshFastPath(seenGen uint64) (uint64, error, bool) {
+	if a.iaLoginInProgress.Load() || a.hasUserAuthorization() || a.hasUserCookie() {
+		return 0, nil, false
 	}
-	// Expire session cookies in place inside the existing thread-safe CookieJar
-	// rather than reassigning a.IAHTTPClient.Jar (which net/http reads unlocked
-	// from concurrent worker goroutines).
-	if a.IAHTTPClient != nil && a.IAHTTPClient.Jar != nil {
-		a.IAHTTPClient.Jar.SetCookies(archiveBaseParsedURL(), []*http.Cookie{
-			{Name: "logged-in-sig", Value: "", Path: "/", Domain: ".archive.org", MaxAge: -1, Expires: time.Unix(0, 0)},
-			{Name: "logged-in-user", Value: "", Path: "/", Domain: ".archive.org", MaxAge: -1, Expires: time.Unix(0, 0)},
+	a.iaAuthDiagMu.Lock()
+	curGen := a.iaLoginGen.Load()
+	lastAttempt := a.iaDiagLastAttempt
+	lastErr := a.iaDiagLastErr
+	lastWasRefresh := a.iaDiagLastRefresh
+	a.iaAuthDiagMu.Unlock()
+
+	if curGen != seenGen && (lastErr == nil || lastWasRefresh) {
+		return curGen, lastErr, true
+	}
+	if lastErr == nil && a.hasArchiveSessionCookie() && time.Since(lastAttempt) < archiveAutoLoginCooldown {
+		return curGen, nil, true
+	}
+	return 0, nil, false
+}
+
+// RefreshIAAuthSessionSince ensures a fresh shared-account login relative to
+// seenGen (the IALoginGeneration observed right before the 401/403 request was
+// sent). Returns the generation after the refresh round and any error.
+//
+// When another worker already refreshed the session after seenGen (either while
+// we waited for an in-flight login or just before we arrived), this returns that
+// round's generation and outcome without starting a second login. Callers
+// should retry their request only when err == nil && newGen > seenGen.
+func (a *App) RefreshIAAuthSessionSince(seenGen uint64) (uint64, error) {
+	if a == nil {
+		return 0, fmt.Errorf("nil app")
+	}
+	for {
+		if gen, err, ok := a.tryRefreshFastPath(seenGen); ok {
+			return gen, err
+		}
+
+		a.iaAutoLoginMu.Lock()
+		if ch := a.iaLoginWaitCh; ch != nil {
+			a.iaAutoLoginMu.Unlock()
+			<-ch
+			continue
+		}
+
+		curGen := a.iaLoginGen.Load()
+		switch {
+		case a.hasUserAuthorization() || a.hasUserCookie():
+			// The user's own cookie/Authorization just drew a 401/403 (expired or not
+			// valid for this item): it used to be trusted forever and the shared account
+			// was never used. Drop it for this run and fall through to the shared login.
+			// The value saved in Settings is left untouched.
+			a.iaUserCredsRejected.Store(true)
+			a.recordIAAuthEvent("user_creds_rejected")
+			a.Logf("[WARN] Internet Archive: o cookie/Authorization salvo foi recusado (401/403); usando a conta compartilhada nesta execucao")
+		case curGen != seenGen && (a.iaAutoLoginLastErr == nil || a.iaAutoLoginLastWasRefresh):
+			// Another caller succeeded (Ensure or Refresh) or another Refresh
+			// already exhausted its retries after seenGen: share its outcome.
+			err := a.iaAutoLoginLastErr
+			a.iaAutoLoginMu.Unlock()
+			return curGen, err
+		case a.iaAutoLoginLastErr == nil && a.hasArchiveSessionCookie() && time.Since(a.iaAutoLoginLastAttempt) < archiveAutoLoginCooldown:
+			// Fresh session from a successful login: parallel 401s do not re-login.
+			a.iaAutoLoginMu.Unlock()
+			return curGen, nil
+		}
+
+		prevErr := a.iaAutoLoginLastErr
+		prevAttempt := a.iaAutoLoginLastAttempt
+		// Expire session cookies in place inside the existing thread-safe CookieJar
+		// rather than reassigning a.IAHTTPClient.Jar (which net/http reads unlocked
+		// from concurrent worker goroutines).
+		if a.IAHTTPClient != nil && a.IAHTTPClient.Jar != nil {
+			a.IAHTTPClient.Jar.SetCookies(archiveBaseParsedURL(), []*http.Cookie{
+				{Name: "logged-in-sig", Value: "", Path: "/", Domain: ".archive.org", MaxAge: -1, Expires: time.Unix(0, 0)},
+				{Name: "logged-in-user", Value: "", Path: "/", Domain: ".archive.org", MaxAge: -1, Expires: time.Unix(0, 0)},
+			})
+		}
+		done := make(chan struct{})
+		a.iaLoginWaitCh = done
+		a.iaLoginInProgress.Store(true)
+		a.iaAutoLoginMu.Unlock()
+
+		err := a.runSharedLoginRound(done, true, func() error {
+			return a.loginSharedWithRetry(prevErr, prevAttempt)
 		})
+		newGen := a.iaLoginGen.Load()
+		if err != nil {
+			a.Logf("[WARN] Internet Archive: session refresh failed: %v", err)
+			return newGen, err
+		}
+		a.Logf("[INFO] Internet Archive: session refreshed after 401/403")
+		return newGen, nil
 	}
-	err := a.loginSharedWithRetryLocked()
-	if err != nil {
-		a.Logf("[WARN] Internet Archive: session refresh failed: %v", err)
-		return err
-	}
-	a.Logf("[INFO] Internet Archive: session refreshed after 401/403")
-	return nil
 }

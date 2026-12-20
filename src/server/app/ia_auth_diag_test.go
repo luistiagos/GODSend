@@ -44,3 +44,45 @@ func TestIAAuthDiagnosticDistinguishesLoginStates(t *testing.T) {
 		t.Fatalf("login em andamento nao pode bloquear o relato de erro: %q", got)
 	}
 }
+
+func TestIAAuthDiagnosticShowsPreviousResultWhileInProgressAndLogsRecentEvents(t *testing.T) {
+	old := ArchiveAutoLoginRetryDelay
+	ArchiveAutoLoginRetryDelay = 10 * time.Millisecond
+	t.Cleanup(func() { ArchiveAutoLoginRetryDelay = old })
+
+	a := NewApp()
+	a.IAHTTPClient = NewDownloadHTTPClient(newIACookieJar())
+	a.IACookieHeader = "logged-in-sig=SEGREDO_XYZ"
+	a.seedIACookieJar(a.IACookieHeader)
+
+	// Before any login has completed, holding the mutex reports anterior=nunca_tentado.
+	a.iaAutoLoginMu.Lock()
+	got := a.IAAuthDiagnostic()
+	a.iaAutoLoginMu.Unlock()
+	if !strings.Contains(got, "em_andamento") || !strings.Contains(got, "anterior=nunca_tentado") {
+		t.Fatalf("em_andamento sem tentativa anterior: %q", got)
+	}
+
+	// After a failed login, holding the mutex still exposes the previous failure
+	// without blocking or leaking any credential.
+	a.LoginSharedFn = func() error { return errors.New("fetch shared credentials: i/o timeout") }
+	_ = a.RefreshIAAuthSession()
+
+	a.iaAutoLoginMu.Lock()
+	got = a.IAAuthDiagnostic()
+	a.iaAutoLoginMu.Unlock()
+	if !strings.Contains(got, "em_andamento") || !strings.Contains(got, "anterior=falhou_ha_") || !strings.Contains(got, "i/o timeout") {
+		t.Fatalf("em_andamento deveria carregar o resultado anterior: %q", got)
+	}
+	if strings.Contains(got, "SEGREDO_XYZ") {
+		t.Fatalf("diagnostico vazou cookie: %q", got)
+	}
+
+	events := strings.Join(a.IAAuthRecentEvents(), "\n")
+	if !strings.Contains(events, "user_creds_rejected") || !strings.Contains(events, "refresh_attempt_1_failed") {
+		t.Fatalf("eventos recentes ausentes: %q", events)
+	}
+	if strings.Contains(events, "SEGREDO_XYZ") {
+		t.Fatalf("eventos recentes vazaram cookie: %q", events)
+	}
+}
