@@ -3,9 +3,9 @@
 
 Gerado em 2026-12-20. O estado de cada demanda é a pasta dela (`docs/<tipo>/<estado>/<id>/`). A **idade** conta os dias desde o primeiro commit do doc da demanda, seguindo as mudanças de pasta, ou desde a data com que o id começa ou termina, se for mais antiga. As tasks de cada demanda estão no `README.md` dela.
 
-136 demandas: 3 em aberto, 3 em implementado, 76 em no-ar, 44 em concluido, 9 em bloqueado, 1 em descartado. 59 tasks: 59 em no-ar.
+136 demandas: 2 em aberto, 3 em implementado, 1 em testado, 76 em no-ar, 44 em concluido, 9 em bloqueado, 1 em descartado. 59 tasks: 59 em no-ar.
 
-## aberto (3)
+## aberto (2)
 
 _registrada; inclui as demandas com tasks em execução._
 
@@ -13,7 +13,6 @@ _registrada; inclui as demandas com tasks em execução._
 |---:|---|---|---|
 | 74d | bug | [electron-main-powershell-lento-estoura-prazo-fixo-da-enumeracao-usb-e_2026-10-07T20-40](bugs/aberto/electron-main-powershell-lento-estoura-prazo-fixo-da-enumeracao-usb-e_2026-10-07T20-40/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
 | 70d | feature | [xbox-companion-android-v1-preparo_2026-10-11](features/aberto/xbox-companion-android-v1-preparo_2026-10-11/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
-| 12d | bug | [backend-pipeline-http-401-do-archive-org-manda-o-cliente-criar-conta-e_2026-12-08T12-30](bugs/aberto/backend-pipeline-http-401-do-archive-org-manda-o-cliente-criar-conta-e_2026-12-08T12-30/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
 
 ## implementado (3)
 
@@ -25,11 +24,13 @@ _toda task de implementação concluída e integrada no ramo principal; falta a 
 | 25d | feature | [xbox-one-series-devmode-usb-preparo_2026-11-25](features/implementado/xbox-one-series-devmode-usb-preparo_2026-11-25/README.md) | 0 tasks: pasta escolhida à mão (movido_por: Luis Tiago - 2026-12-11 - "Migrar + init") |
 | 4d | bug | [publicacao-build-and-upload-republica-o-mesmo-numero-de-versao_2026-12-16T16-33](bugs/implementado/publicacao-build-and-upload-republica-o-mesmo-numero-de-versao_2026-12-16T16-33/README.md) | 0 tasks: pasta escolhida à mão (movido_por: pipeline - 2026-12-18 - "fix feito fora do motor: 39ef2e78") |
 
-## testado (0)
+## testado (1)
 
 _a Aceitação passou; falta publicar._
 
-Nenhuma.
+| idade | tipo | demanda | tasks |
+|---:|---|---|---|
+| 12d | bug | [backend-pipeline-http-401-do-archive-org-manda-o-cliente-criar-conta-e_2026-12-08T12-30](bugs/testado/backend-pipeline-http-401-do-archive-org-manda-o-cliente-criar-conta-e_2026-12-08T12-30/README.md) | 0 tasks: pasta escolhida à mão (movido_por: agente - 2026-12-20 - "fix + E2E real no archive.org e godsend.exe v2.12.157 (c818f448)") |
 
 ## no-ar (76)
 
