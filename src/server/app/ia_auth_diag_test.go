@@ -86,3 +86,32 @@ func TestIAAuthDiagnosticShowsPreviousResultWhileInProgressAndLogsRecentEvents(t
 		t.Fatalf("eventos recentes vazaram cookie: %q", events)
 	}
 }
+
+func TestEnsureAuthEventIsVisibleImmediatelyToWakingWaiters(t *testing.T) {
+	old := ArchiveAutoLoginRetryDelay
+	ArchiveAutoLoginRetryDelay = 100 * time.Millisecond
+	t.Cleanup(func() { ArchiveAutoLoginRetryDelay = old })
+
+	a := NewApp()
+	a.IAHTTPClient = NewDownloadHTTPClient(newIACookieJar())
+	started := make(chan struct{})
+	a.LoginSharedFn = func() error {
+		close(started)
+		time.Sleep(60 * time.Millisecond)
+		return errors.New("ensure network error")
+	}
+
+	firstDone := make(chan error, 1)
+	go func() { firstDone <- a.EnsureIAAuthSession() }()
+	<-started
+
+	// Second caller queues on call.done and checks IAAuthRecentEvents immediately on wake.
+	if err := a.EnsureIAAuthSession(); err == nil {
+		t.Fatal("esperava erro compartilhado no waiter")
+	}
+	events := strings.Join(a.IAAuthRecentEvents(), "\n")
+	if !strings.Contains(events, "ensure_login_failed: ensure network error") {
+		t.Fatalf("waiter acordou antes de ensure_login_failed ser registrado: %q", events)
+	}
+	<-firstDone
+}

@@ -435,3 +435,48 @@ func TestProbeDownloadDoesNotCountSharedLoginTowardProbeTimeout(t *testing.T) {
 		t.Fatalf("TTFB do probe incluiu o tempo do login: %s", info.ttfb)
 	}
 }
+
+// A slow shared-account login refresh (> DownloadStallTimeout) must not trip
+// the global stall watchdog while IsIALoginInProgress() is true.
+func TestDynamicParallelSlowLoginDoesNotTripGlobalStallTimeout(t *testing.T) {
+	payload := makeDeterministicPayload(256 * 1024)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := r.Cookie("logged-in-sig")
+		if err != nil || c.Value != "slow-login-session" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		serveRangePayload(w, r, payload)
+	}))
+	defer server.Close()
+
+	a, jar := newIAAuthTestEnv(t)
+	setTestSessionCookie(t, jar, server.URL, "expired-session")
+
+	prevStall := app.DownloadStallTimeout
+	app.DownloadStallTimeout = 200 * time.Millisecond
+	defer func() { app.DownloadStallTimeout = prevStall }()
+
+	a.LoginSharedFn = func() error {
+		// Longer than DownloadStallTimeout, simulating a slow 2-attempt login.
+		time.Sleep(350 * time.Millisecond)
+		setTestSessionCookie(t, jar, server.URL, "slow-login-session")
+		return nil
+	}
+
+	prevSeg := iaSegmentSize
+	iaSegmentSize = 64 * 1024
+	defer func() { iaSegmentSize = prevSeg }()
+
+	svc := &Service{App: a}
+	urlStr := server.URL + "/archive.org/download/item/slowlogin.zip"
+	dest := filepath.Join(t.TempDir(), "slowlogin.zip")
+
+	if err := svc.IADownloadChunkedParallel(urlStr, dest, "SlowLogin", urlStr, int64(len(payload))); err != nil {
+		t.Fatalf("login lento nao deveria disparar ErrDownloadStalled: %v", err)
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("arquivo baixado divergente apos login lento (len=%d err=%v)", len(got), err)
+	}
+}

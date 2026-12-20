@@ -1195,22 +1195,55 @@ func (s *Service) queueViaTorrent(req models.ContentQueueRequest, xboxConn *mode
 	return nil
 }
 
-func (s *Service) downloadURLToFile(url, dest string) error {
-	resp, err := http.Get(url)
-	if err != nil {
-		return err
+func (s *Service) downloadURLToFile(rawURL, dest string) error {
+	isIA := strings.Contains(strings.ToLower(rawURL), "archive.org")
+	client := http.DefaultClient
+	if isIA && s.App != nil && s.App.IAHTTPClient != nil {
+		client = s.App.IAHTTPClient
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	for attempt := 0; attempt < 2; attempt++ {
+		req, err := http.NewRequest("GET", rawURL, nil)
+		if err != nil {
+			return err
+		}
+		var reqAuthGen uint64
+		if isIA && s.App != nil {
+			s.App.ApplyArchiveOrgHeaders(req)
+			reqAuthGen = s.App.IALoginGeneration()
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return err
+		}
+		if (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) && isIA && s.App != nil {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+			resp.Body.Close()
+			if attempt == 0 {
+				if newGen, refreshErr := s.App.RefreshIAAuthSessionSince(reqAuthGen); refreshErr == nil && newGen > reqAuthGen {
+					continue
+				}
+			}
+			return fmt.Errorf("HTTP %d from archive.org: acesso recusado mesmo com a sessao da conta compartilhada [%s]", resp.StatusCode, s.App.IAAuthDiagnostic())
+		}
+		if resp.StatusCode != http.StatusOK {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+			resp.Body.Close()
+			return fmt.Errorf("HTTP %d", resp.StatusCode)
+		}
+		f, err := os.Create(dest)
+		if err != nil {
+			resp.Body.Close()
+			return err
+		}
+		_, copyErr := f.ReadFrom(resp.Body)
+		resp.Body.Close()
+		closeErr := f.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+		return closeErr
 	}
-	f, err := os.Create(dest)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	_, err = f.ReadFrom(resp.Body)
-	return err
+	return fmt.Errorf("download failed after auth refresh")
 }
 
 func (s *Service) updateContentINI(dir, gameName, titleID, fileName, relPath string) {

@@ -1,8 +1,11 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -198,5 +201,105 @@ func TestRefreshSinceStillRetriesAfterSingleShotEnsureFailure(t *testing.T) {
 	}
 	if newGen <= seenGen || calls.Load() != 2 || !a.hasArchiveSessionCookie() {
 		t.Fatalf("estado inesperado apos Refresh: newGen=%d calls=%d cookie=%v", newGen, calls.Load(), a.hasArchiveSessionCookie())
+	}
+}
+
+// Immediately after a full refresh fails, a sibling worker that read the new
+// generation after waking from Ensure must reuse that recent failure during
+// ArchiveAutoLoginRetryDelay instead of launching a second refresh round.
+// Once ArchiveAutoLoginRetryDelay passes, a new refresh round is allowed.
+func TestRefreshSinceRespectsCooldownImmediatelyAfterFailedFullRefresh(t *testing.T) {
+	a, calls := newAuthTestApp(t, func(a *App, call int) error {
+		if call <= archiveAutoLoginAttempts {
+			return errors.New("archive login HTTP 503")
+		}
+		setSharedSessionCookie(a)
+		return nil
+	})
+	ArchiveAutoLoginRetryDelay = 80 * time.Millisecond
+
+	gen1, err1 := a.RefreshIAAuthSessionSince(a.IALoginGeneration())
+	if err1 == nil {
+		t.Fatal("esperava falha na primeira rodada de refresh")
+	}
+	if calls.Load() != archiveAutoLoginAttempts {
+		t.Fatalf("esperava %d tentativas, houve %d", archiveAutoLoginAttempts, calls.Load())
+	}
+
+	// Same generation immediately after the failed full refresh: must NOT re-login.
+	gen2, err2 := a.RefreshIAAuthSessionSince(gen1)
+	if err2 == nil || gen2 != gen1 {
+		t.Fatalf("esperava reuso imediato do erro durante o cooldown (gen=%d), veio gen=%d err=%v", gen1, gen2, err2)
+	}
+	if calls.Load() != archiveAutoLoginAttempts {
+		t.Fatalf("disparou segunda rodada dentro do cooldown: calls=%d", calls.Load())
+	}
+
+	// Once the retry delay passes, a fresh refresh succeeds.
+	time.Sleep(ArchiveAutoLoginRetryDelay + 25*time.Millisecond)
+	gen3, err3 := a.RefreshIAAuthSessionSince(gen1)
+	if err3 != nil || gen3 <= gen1 || !a.hasArchiveSessionCookie() {
+		t.Fatalf("apos o cooldown, o refresh deveria ter sucesso: gen=%d err=%v cookie=%v", gen3, err3, a.hasArchiveSessionCookie())
+	}
+}
+
+func TestRefreshSinceContextReturnsPromptlyOnCancellation(t *testing.T) {
+	loginDone := make(chan struct{})
+	a, _ := newAuthTestApp(t, func(a *App, call int) error {
+		defer close(loginDone)
+		time.Sleep(250 * time.Millisecond)
+		setSharedSessionCookie(a)
+		return nil
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel()
+
+	started := time.Now()
+	_, err := a.RefreshIAAuthSessionSinceContext(ctx, a.IALoginGeneration())
+	elapsed := time.Since(started)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("esperava context.DeadlineExceeded, veio %v", err)
+	}
+	if elapsed > 180*time.Millisecond {
+		t.Fatalf("RefreshIAAuthSessionSinceContext demorou demais apos cancelamento: %s", elapsed)
+	}
+	// Wait for the detached singleflight goroutine to finish before test cleanup.
+	<-loginDone
+}
+
+func TestDownloadHTTPClientRedirectDoesNotDuplicateJarCookies(t *testing.T) {
+	var hop2Cookies []string
+	var hop2Range string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/start" {
+			http.Redirect(w, r, "/final", http.StatusFound)
+			return
+		}
+		hop2Cookies = append([]string(nil), r.Header.Values("Cookie")...)
+		hop2Range = r.Header.Get("Range")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	jar := newIACookieJar()
+	u, _ := url.Parse(server.URL)
+	jar.SetCookies(u, []*http.Cookie{{Name: "logged-in-sig", Value: "sig123", Path: "/"}})
+	client := NewDownloadHTTPClient(jar)
+
+	req, _ := http.NewRequest("GET", server.URL+"/start", nil)
+	req.Header.Set("Range", "bytes=0-10")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+
+	joined := strings.Join(hop2Cookies, "; ")
+	if got := strings.Count(joined, "logged-in-sig=sig123"); got != 1 {
+		t.Fatalf("esperava exatamente 1 cookie logged-in-sig no redirect, veio %d (%q)", got, joined)
+	}
+	if hop2Range != "bytes=0-10" {
+		t.Fatalf("Range nao foi preservado no redirect: %q", hop2Range)
 	}
 }

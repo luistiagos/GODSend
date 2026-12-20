@@ -200,6 +200,13 @@ Por que o login inicial não deixou sessão no jar continua sem prova.
   2. `parallel_401_collision_expired_session`: 4 workers paralelos com cookie expirado colidem em 401 real → 1 único refresh compartilhado (`session refreshed after 401/403`) → 32,2 MB baixados em 7,5 s (4,3 MiB/s), tamanho exato, MD5 `55f25e6536e054e51625a...` e ZIP válidos (`sessao_no_jar=sim`, `refresh_login_ok`);
   3. `full_download_with_expired_user_cookie`: `DownloadWithProgress` com `GODSEND_IA_COOKIE` vencido rejeita o cookie pessoal (`cookie_do_usuario=rejeitado`), faz refresh compartilhado, sonda (`probe TTFB=811ms` em `dn721802.ca.archive.org`), baixa em paralelo (4 workers, 7,7 s) e finaliza com MD5/ZIP válidos.
 - **E2E real com o binário compilado `dist/godsend.exe` (v2.12.157)**: iniciado com `GODSEND_IA_COOKIE` vencido, `/register` + `/trigger` (`priority=huggingface,ia,minerva`) para `Sensible World of Soccer (World) (XBLA)` → rejeitou cookie pessoal (401) → renovou sessão compartilhada → baixou 32,2 MB em 4 conexões paralelas (`dn721802.ca.archive.org`) → extraiu e gravou `\Content\0000000000000000\58410869\000D0000\057AC5DDAE9956CAD5D5AEB05A5ABCE0F5F13F3258` (71.708.672 bytes) → `status = Ready ("Gravado no dispositivo!")`.
-- `go vet ./...`, `go test ./...` e `npm run build:server`.
+- **Revisão adversarial pós-fix (6 lacunas endurecidas):**
+  1. Worker acordando de `EnsureIAAuthSession` logo após um `Refresh` completo falhar (`wasRefresh=true`) não abre segunda rodada de refresh dentro de `ArchiveAutoLoginRetryDelay`, e `fetchDynamicSegment` checa `ctx.Err()` antes de `client.Do`.
+  2. `RefreshIAAuthSessionSinceContext(ctx, seenGen)` usa `iaLoginCall` *singleflight* com `select` em `ctx.Done()` (cancelamento imediato sem travar `wg.Wait()`), e o watchdog `DownloadStallTimeout` em `downloadDynamicParallel` pausa enquanto `IsIALoginInProgress()` é verdadeiro.
+  3. `EnsureIAAuthSession` grava `ensure_login_failed`/`ensure_login_ok` antes de `close(call.done)`, garantindo visibilidade imediata para waiters na telemetria.
+  4. `services/content/content.go::downloadURLToFile` trocado de `http.Get` anônimo para `IAHTTPClient` + `ApplyArchiveOrgHeaders` + refresh no 401/403 (`services/content/content_ia_auth_test.go`).
+  5. `iaDownloadSingleAttempt` respeita `ctx` via `RefreshIAAuthSessionSinceContext`.
+  6. `NewDownloadHTTPClient` (`config.go`) pula `Cookie` no `CheckRedirect` quando há `CookieJar`, evitando duplicação/cookie obsoleto em redirects do `archive.org`.
+- `go vet ./...`, stress tests 5× (`app`, `infrastructure/download`, `services/content`), reexecução do E2E real (`GODSEND_LIVE_IA_E2E=1`), `go test ./...` (todos os 14 pacotes verdes) e `npm run build:server`.
 
 

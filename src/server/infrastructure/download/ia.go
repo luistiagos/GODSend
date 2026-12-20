@@ -756,6 +756,9 @@ func (s *Service) downloadDynamicParallel(urlStr string, probe downloadProbeInfo
 	startTime := time.Now()
 	slowTracker := newSlowConnectionTracker(startTime, initialWritten)
 
+	client := s.httpClientForURL(urlStr)
+	isIA := isIAURL(urlStr)
+
 	progressDone := make(chan struct{})
 	go func() {
 		ticker := time.NewTicker(500 * time.Millisecond)
@@ -803,8 +806,10 @@ func (s *Service) downloadDynamicParallel(urlStr string, probe downloadProbeInfo
 				}
 
 				// Global stall monitoring: no byte received by any worker within DownloadStallTimeout.
-				lastProgNano := atomic.LoadInt64(&lastChunkActivity)
-				if lastProgNano > 0 {
+				// Pause stall clock while a bounded shared-account login refresh is actively running.
+				if isIA && s.App.IsIALoginInProgress() {
+					atomic.StoreInt64(&lastChunkActivity, now.UnixNano())
+				} else if lastProgNano := atomic.LoadInt64(&lastChunkActivity); lastProgNano > 0 {
 					lastProg := time.Unix(0, lastProgNano)
 					if now.Sub(lastProg) > app.DownloadStallTimeout {
 						s.App.Logf("WARN [%s]: Download estagnado (nenhum dado recebido por %s) — abortando",
@@ -875,9 +880,6 @@ func (s *Service) downloadDynamicParallel(urlStr string, probe downloadProbeInfo
 			workerReadStall = 20 * time.Second
 		}
 	}
-
-	client := s.httpClientForURL(urlStr)
-	isIA := isIAURL(urlStr)
 
 	var wg sync.WaitGroup
 	for workerID := 0; workerID < workers; workerID++ {
@@ -1048,6 +1050,9 @@ func (s *Service) fetchDynamicSegment(
 	}
 	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end-1))
 	s.applyDownloadHeaders(req, originalURL, ref)
+	if ctx.Err() != nil {
+		return nil, 0, nil
+	}
 	var reqAuthGen uint64
 	if isIA {
 		reqAuthGen = s.App.IALoginGeneration()
@@ -1088,7 +1093,7 @@ func (s *Service) fetchDynamicSegment(
 				// Wait for any in-flight shared-account refresh (or trigger one
 				// once for this generation) instead of letting sibling workers
 				// abort the download while the login is still running.
-				newGen, refreshErr := s.App.RefreshIAAuthSessionSince(reqAuthGen)
+				newGen, refreshErr := s.App.RefreshIAAuthSessionSinceContext(ctx, reqAuthGen)
 				if ctx.Err() != nil {
 					return nil, 0, nil
 				}
@@ -1383,7 +1388,10 @@ func (s *Service) iaDownloadSingleAttempt(urlStr, dest, name, ref string, isIA b
 	}
 	defer resp.Body.Close()
 	if (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) && isIA {
-		_, _ = s.App.RefreshIAAuthSessionSince(reqAuthGen)
+		_, _ = s.App.RefreshIAAuthSessionSinceContext(ctx, reqAuthGen)
+		if ctx.Err() != nil {
+			return app.ErrJobCancelled
+		}
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		return iaHTTPError(resp.StatusCode, urlStr, s.App.IAAuthDiagnostic())

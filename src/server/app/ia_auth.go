@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -263,7 +264,13 @@ func (a *App) IAAuthRecentEvents() []string {
 	return out
 }
 
-func (a *App) recordIALoginOutcomeLocked(when time.Time, err error, wasRefresh bool) {
+type iaLoginCall struct {
+	done chan struct{}
+	gen  uint64
+	err  error
+}
+
+func (a *App) recordIALoginOutcomeLocked(when time.Time, err error, wasRefresh bool) uint64 {
 	a.iaAutoLoginLastAttempt = when
 	a.iaAutoLoginLastErr = err
 	a.iaAutoLoginLastWasRefresh = wasRefresh
@@ -271,23 +278,37 @@ func (a *App) recordIALoginOutcomeLocked(when time.Time, err error, wasRefresh b
 	a.iaDiagLastAttempt = when
 	a.iaDiagLastErr = err
 	a.iaDiagLastRefresh = wasRefresh
-	a.iaLoginGen.Add(1)
+	gen := a.iaLoginGen.Add(1)
 	a.iaAuthDiagMu.Unlock()
+	return gen
 }
 
 // runSharedLoginRound executes a shared-account login outside iaAutoLoginMu,
-// publishes the outcome, unlocks iaAutoLoginMu, and only then closes done so
-// waiting callers wake up to an already-released lock and consistent snapshot.
-func (a *App) runSharedLoginRound(done chan struct{}, wasRefresh bool, fn func() error) (err error) {
+// publishes the outcome into call and the diagnostic snapshot, unlocks
+// iaAutoLoginMu, and only then closes call.done so every waiter wakes up to an
+// already-released lock and consistent happens-before state.
+func (a *App) runSharedLoginRound(call *iaLoginCall, wasRefresh bool, fn func() error) {
+	var err error
 	defer func() {
 		a.iaAutoLoginMu.Lock()
-		a.recordIALoginOutcomeLocked(time.Now(), err, wasRefresh)
-		a.iaLoginWaitCh = nil
+		gen := a.recordIALoginOutcomeLocked(time.Now(), err, wasRefresh)
+		call.gen = gen
+		call.err = err
+		a.iaLoginInFlight = nil
 		a.iaLoginInProgress.Store(false)
 		a.iaAutoLoginMu.Unlock()
-		close(done)
+		close(call.done)
 	}()
-	return fn()
+	err = fn()
+}
+
+// IsIALoginInProgress reports whether a shared-account login round is currently
+// running, so download stall monitors do not abort a download mid-login.
+func (a *App) IsIALoginInProgress() bool {
+	if a == nil {
+		return false
+	}
+	return a.iaLoginInProgress.Load()
 }
 
 // IALoginGeneration returns the monotonic counter of completed shared-account
@@ -345,9 +366,9 @@ func (a *App) EnsureIAAuthSession() error {
 			a.iaAutoLoginMu.Unlock()
 			return nil
 		}
-		if ch := a.iaLoginWaitCh; ch != nil {
+		if call := a.iaLoginInFlight; call != nil {
 			a.iaAutoLoginMu.Unlock()
-			<-ch
+			<-call.done
 			continue
 		}
 		if a.iaLoginGen.Load() != gen {
@@ -361,21 +382,23 @@ func (a *App) EnsureIAAuthSession() error {
 			return err
 		}
 
-		done := make(chan struct{})
-		a.iaLoginWaitCh = done
+		call := &iaLoginCall{done: make(chan struct{})}
+		a.iaLoginInFlight = call
 		a.iaLoginInProgress.Store(true)
 		a.iaAutoLoginMu.Unlock()
 
-		err := a.runSharedLoginRound(done, false, a.doSharedLogin)
-		if err != nil {
-			a.recordIAAuthEvent(fmt.Sprintf("ensure_login_failed: %v", err))
-			a.Logf("[WARN] Internet Archive: automatic shared-account login failed: %v", err)
-			return err
-		}
-
-		a.recordIAAuthEvent("ensure_login_ok")
-		a.Logf("[INFO] Internet Archive: automatic shared-account login succeeded")
-		return nil
+		a.runSharedLoginRound(call, false, func() error {
+			err := a.doSharedLogin()
+			if err != nil {
+				a.recordIAAuthEvent(fmt.Sprintf("ensure_login_failed: %v", err))
+				a.Logf("[WARN] Internet Archive: automatic shared-account login failed: %v", err)
+				return err
+			}
+			a.recordIAAuthEvent("ensure_login_ok")
+			a.Logf("[INFO] Internet Archive: automatic shared-account login succeeded")
+			return nil
+		})
+		return call.err
 	}
 }
 
@@ -441,9 +464,9 @@ func (a *App) RefreshIAAuthSession() error {
 	return err
 }
 
-// tryRefreshFastPath checks whether a fresh or already-failed refresh round
+// tryRefreshFastPath checks whether a fresh or recently-failed refresh round
 // satisfies seenGen without touching iaAutoLoginMu, so waking sibling workers
-// do not contend with IAAuthDiagnostic's TryLock.
+// do not contend with IAAuthDiagnostic's TryRLock.
 func (a *App) tryRefreshFastPath(seenGen uint64) (uint64, error, bool) {
 	if a.iaLoginInProgress.Load() || a.hasUserAuthorization() || a.hasUserCookie() {
 		return 0, nil, false
@@ -461,6 +484,9 @@ func (a *App) tryRefreshFastPath(seenGen uint64) (uint64, error, bool) {
 	if lastErr == nil && a.hasArchiveSessionCookie() && time.Since(lastAttempt) < archiveAutoLoginCooldown {
 		return curGen, nil, true
 	}
+	if lastErr != nil && lastWasRefresh && time.Since(lastAttempt) < ArchiveAutoLoginRetryDelay {
+		return curGen, lastErr, true
+	}
 	return 0, nil, false
 }
 
@@ -473,19 +499,35 @@ func (a *App) tryRefreshFastPath(seenGen uint64) (uint64, error, bool) {
 // round's generation and outcome without starting a second login. Callers
 // should retry their request only when err == nil && newGen > seenGen.
 func (a *App) RefreshIAAuthSessionSince(seenGen uint64) (uint64, error) {
+	return a.RefreshIAAuthSessionSinceContext(context.Background(), seenGen)
+}
+
+// RefreshIAAuthSessionSinceContext is RefreshIAAuthSessionSince with context
+// cancellation while waiting for an in-flight shared-account login round.
+func (a *App) RefreshIAAuthSessionSinceContext(ctx context.Context, seenGen uint64) (uint64, error) {
 	if a == nil {
 		return 0, fmt.Errorf("nil app")
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	for {
+		if err := ctx.Err(); err != nil {
+			return a.iaLoginGen.Load(), err
+		}
 		if gen, err, ok := a.tryRefreshFastPath(seenGen); ok {
 			return gen, err
 		}
 
 		a.iaAutoLoginMu.Lock()
-		if ch := a.iaLoginWaitCh; ch != nil {
+		if call := a.iaLoginInFlight; call != nil {
 			a.iaAutoLoginMu.Unlock()
-			<-ch
-			continue
+			select {
+			case <-call.done:
+				continue
+			case <-ctx.Done():
+				return a.iaLoginGen.Load(), ctx.Err()
+			}
 		}
 
 		curGen := a.iaLoginGen.Load()
@@ -508,6 +550,13 @@ func (a *App) RefreshIAAuthSessionSince(seenGen uint64) (uint64, error) {
 			// Fresh session from a successful login: parallel 401s do not re-login.
 			a.iaAutoLoginMu.Unlock()
 			return curGen, nil
+		case a.iaAutoLoginLastErr != nil && a.iaAutoLoginLastWasRefresh && time.Since(a.iaAutoLoginLastAttempt) < ArchiveAutoLoginRetryDelay:
+			// A full multi-attempt refresh just failed moments ago (e.g. a sibling
+			// worker woke from Ensure right after the failed refresh): reuse its
+			// failure instead of kicking off a duplicate refresh round.
+			err := a.iaAutoLoginLastErr
+			a.iaAutoLoginMu.Unlock()
+			return curGen, err
 		}
 
 		prevErr := a.iaAutoLoginLastErr
@@ -521,20 +570,26 @@ func (a *App) RefreshIAAuthSessionSince(seenGen uint64) (uint64, error) {
 				{Name: "logged-in-user", Value: "", Path: "/", Domain: ".archive.org", MaxAge: -1, Expires: time.Unix(0, 0)},
 			})
 		}
-		done := make(chan struct{})
-		a.iaLoginWaitCh = done
+		call := &iaLoginCall{done: make(chan struct{})}
+		a.iaLoginInFlight = call
 		a.iaLoginInProgress.Store(true)
 		a.iaAutoLoginMu.Unlock()
 
-		err := a.runSharedLoginRound(done, true, func() error {
-			return a.loginSharedWithRetry(prevErr, prevAttempt)
+		go a.runSharedLoginRound(call, true, func() error {
+			err := a.loginSharedWithRetry(prevErr, prevAttempt)
+			if err != nil {
+				a.Logf("[WARN] Internet Archive: session refresh failed: %v", err)
+				return err
+			}
+			a.Logf("[INFO] Internet Archive: session refreshed after 401/403")
+			return nil
 		})
-		newGen := a.iaLoginGen.Load()
-		if err != nil {
-			a.Logf("[WARN] Internet Archive: session refresh failed: %v", err)
-			return newGen, err
+
+		select {
+		case <-call.done:
+			return call.gen, call.err
+		case <-ctx.Done():
+			return a.iaLoginGen.Load(), ctx.Err()
 		}
-		a.Logf("[INFO] Internet Archive: session refreshed after 401/403")
-		return newGen, nil
 	}
 }

@@ -104,6 +104,12 @@ func NewDownloadHTTPClient(jar http.CookieJar) *http.Client {
 			}
 			if len(via) > 0 {
 				for key, vals := range via[0].Header {
+					// When a CookieJar is attached, let net/http populate cookies
+					// from the jar on each redirect hop instead of duplicating or
+					// carrying stale pre-redirect Cookie headers across hops.
+					if jar != nil && strings.EqualFold(key, "Cookie") {
+						continue
+					}
 					if _, set := req.Header[key]; !set {
 						req.Header[key] = vals
 					}

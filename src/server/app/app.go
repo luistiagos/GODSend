@@ -60,9 +60,9 @@ type App struct {
 	// iaAutoLoginLastWasRefresh records whether the last completed login round
 	// was a multi-attempt RefreshIAAuthSession rather than a single-shot Ensure.
 	iaAutoLoginLastWasRefresh bool
-	// iaLoginWaitCh is non-nil while a shared-account login round is executing;
-	// concurrent callers wait on <-ch without holding iaAutoLoginMu across I/O.
-	iaLoginWaitCh     chan struct{}
+	// iaLoginInFlight is non-nil while a shared-account login round is executing;
+	// concurrent callers wait on <-call.done without holding iaAutoLoginMu across I/O.
+	iaLoginInFlight   *iaLoginCall
 	iaLoginInProgress atomic.Bool
 	// iaAuthDiagMu guards short-lived snapshots of the last completed login
 	// result and recent non-secret auth events so IAAuthDiagnostic and telemetry
