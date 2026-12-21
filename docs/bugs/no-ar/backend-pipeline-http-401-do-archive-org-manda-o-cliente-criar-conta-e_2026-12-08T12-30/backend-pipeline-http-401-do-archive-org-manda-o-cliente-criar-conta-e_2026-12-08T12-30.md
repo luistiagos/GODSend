@@ -1,5 +1,6 @@
 ---
-movido_por: agente - 2026-12-20 - "fix + E2E real no archive.org e godsend.exe v2.12.157 (c818f448)"
+movido_por: gerador - 2026-12-21 - "publicado/2.12.158 contem o movimento para testado/ e os commits que citam a demanda"
+versao_minima: 2.12.158
 ---
 # Bug: HTTP 401 do archive.org vira "crie uma conta" na tela do app, e o jogo fica sem nenhuma fonte
 

@@ -1,5 +1,6 @@
 ---
-movido_por: agente - 2026-12-20 - "fix Win32 nativo sem PowerShell + E2E real x64/ia32/HTTP/Electron 42 (2.12.158)"
+movido_por: gerador - 2026-12-21 - "publicado/2.12.158 contem o movimento para testado/ e os commits que citam a demanda"
+versao_minima: 2.12.158
 ---
 # Bug: em PC lento o PowerShell passa do prazo fixo da enumeração USB e o preparo do pendrive/HD falha com "O Windows ainda está reconhecendo seu pendrive ou HD", com o dispositivo listado e liberado
 
