@@ -1,10 +1,11 @@
 ---
-movido_por: triagem - 2026-12-20 - "Bug corrigido que volta: conferir a versao do cliente e reabrir"
+movido_por: agente - 2026-12-20 - "fix Win32 nativo sem PowerShell + E2E real x64/ia32/HTTP/Electron 42 (2.12.158)"
 ---
 # Bug: em PC lento o PowerShell passa do prazo fixo da enumeração USB e o preparo do pendrive/HD falha com "O Windows ainda está reconhecendo seu pendrive ou HD", com o dispositivo listado e liberado
 
 ## Status
 
+- **CORRIGIDO E TESTADO em 2026-12-20 (2.12.158):** removida a dependência de `powershell.exe` / `mountvol.exe` / Storage Management no caminho principal de enumeração, revalidação e leitura de layout USB no Windows, substituída por enumeração Win32 nativa em Go (`src/server/infrastructure/usb/`, via `GET /tools/windows-usb-drives` e CLI one-shot `--enumerate-windows-usb`), com isolamento por letra e timeout individual. Ver "Correção aplicada (2.12.158, 2026-12-20)" no fim. Falta publicar e confirmar em campo.
 - **REABERTO em 2026-12-20** (triagem `triagem-bugs-prod`, erros `17519`/`17520`, 2.12.152): com a 2.12.144 no PC, o teto de 30 s já é usado e o PowerShell continua estourando; a lista fica sem o pendrive. Ver "Reaberto 2026-12-20" no fim.
 - **Em `retest/` desde 2026-12-08:** reabertura do #541 corrigida na 2.12.144, **publicada em 2026-12-08** (commit `0a985ac`; `version.json`, tamanhos e sha256 conferidos, x64 e ia32). Falta o reteste de campo. Ver "Correção aplicada (2.12.144)" no fim.
 - **REABERTO em 2026-12-07** (chamado #541, 2.12.143): a mesma mensagem, com o pendrive presente em `D:`, e **nenhum** PowerShell termina no prazo — como o prazo só cresce depois de um sucesso, nessa máquina ele nunca cresce. Ver "Reaberto 2026-12-07" no fim.
@@ -582,4 +583,62 @@ versões >= 2.12.144, qualquer status. Quantas máquinas são, não medido (o re
 - Caminho de listagem que não dependa do PowerShell terminar: as letras já vêm de `readMountedVolumes` (`fs.stat`); falta
   a checagem "é USB" por outra via (WMI por processo único reaproveitado, ou um utilitário nativo), sem afrouxar a regra
   de segurança de não listar disco interno.
+
+## Correção aplicada (2.12.158, 2026-12-20)
+
+Em vez de esticar mais um prazo do PowerShell (abordagem já derrotada na 2.12.108 e na 2.12.144), o caminho principal
+de enumeração, revalidação e leitura de layout USB no Windows deixou de abrir `powershell.exe`, `mountvol.exe` e
+Storage Management (`Get-Disk`/`Get-Volume`), passando a consultar diretamente a Win32 API (`kernel32.dll`) dentro do
+backend Go já embarcado.
+
+### O que mudou
+
+- **Go Win32 nativo (`src/server/infrastructure/usb/` — `types.go`, `parse.go`, `runner.go`, `usb_windows.go`, `usb_other.go`):**
+  - Enumera volumes USB sem privilégio de administrador (`IsAdmin=False` validado) via `GetLogicalDrives`,
+    `GetDriveTypeW` (pulando `Network`/`CDRom`/`Ram` antes de qualquer I/O), `CreateFileW(..., DesiredAccess=0)`,
+    `IOCTL_STORAGE_GET_DEVICE_NUMBER`, `IOCTL_STORAGE_QUERY_PROPERTY` (`StorageDeviceProperty` + `StorageAccessAlignmentProperty`),
+    `IOCTL_DISK_GET_PARTITION_INFO_EX`, `IOCTL_DISK_GET_DRIVE_GEOMETRY_EX`, `IOCTL_DISK_GET_DRIVE_LAYOUT_EX`,
+    `IOCTL_DISK_IS_WRITABLE`, `IOCTL_DISK_GET_DISK_ATTRIBUTES`, `GetVolumeNameForVolumeMountPointW`, `GetVolumeInformationW`
+    (com `SetThreadErrorMode` para suprimir popups de mídia vazia), `GetDiskFreeSpaceExW`/`GetDiskFreeSpaceW` e
+    `FSCTL_IS_VOLUME_DIRTY` (opt-in para `needsRepair`).
+  - Segurança mantida intacta: `DRIVE_FIXED` exige prova positiva `BusType == BusTypeUsb (7)` (nunca lista NVMe/SATA/RAID/Virtual);
+    `SystemDrive` e `systemDiskNumber` recebem `IsBoot=true`/`IsSystem=true`; partições montadas são contadas por `DiskNumber`;
+    `PartitionOffset == 0` (superfloppy) é preservado no JSON (`*int64`) para `assessXboxLayout` reprovar; todas as structs
+    Win32 são decodificadas por offsets fixos ABI (`binary.LittleEndian`), idênticos em `windows/amd64` e `windows/386`.
+  - Isolamento por letra + diagnóstico de campo: cada letra roda em goroutine própria com timeout individual (`6 s` padrão,
+    `1,5 s` para letras não-alvo na revalidação). Se uma unidade defeituosa (`G:\`) travar no kernel, as demais (`E:\`) ainda
+    são listadas; `probeTracker` deduplica sondas `inFlight` por letra (sem acumular threads OS) e reaproveita a mesma sonda
+    no retry de spin-up (`12 s`). O resultado traz `drives` com `durationMs`, `status` e `busType` por letra (sem PII).
+- **Exposição Go (`src/server/interfaces/http/router.go`, `handlers_tools.go`, `src/server/main.go`):**
+  - `GET /tools/windows-usb-drives` no backend HTTP já em execução (zero spawn).
+  - Subcomando one-shot `godsend-backend.exe --enumerate-windows-usb` executado no topo de `main.go` antes de `SetupPaths`/`.godsend.lock`
+    (para listagem durante o boot enquanto o backend limpa `Temp/`, ou com o backend parado).
+- **Integração Electron (`src/electron-app/infrastructure/backendReadiness.ts`, `windowsUsbDeviceService.ts`):**
+  - `backendReadiness.ts` passa a expor `isBackendListening()`.
+  - `enumerateSafeWindowsUsbDevices()` e `readWindowsUsbDiskLayout()` tentam `Win32 HTTP` → `Win32 CLI one-shot` (guarda contra
+    binário antigo que imprima `Backend Server v`) → fallback PowerShell.
+  - No fallback PowerShell, `ENUMERATE_REMOVABLE_SCRIPT` passa a checar `$drive.DriveType` e `$systemRoot` **antes** de
+    `$drive.IsReady`, impedindo travamentos em unidades de rede desconectadas mesmo no fallback.
+
+### Provas
+
+- **Unitários Go (`go test ./...`):** todos os pacotes verdes, incluindo `godsend/infrastructure/usb` (parsing ABI MBR/GPT/superfloppy,
+  matriz de segurança `isUSBCandidateBus`, isolamento de letra travada + deduplicação `inFlight`, recuperação de spin-up com retry,
+  contagem de partições montadas e `TestEnumerateWindowsUSBRealHost` no Windows real sem admin em **`550 µs`**),
+  `TestHandleToolsWindowsUSBDrives` e `TestHandleOneShotCLICommandEnumerateWindowsUSB`.
+- **Unitários Electron (`npm --prefix src/electron-app run test:safety`):** **627/627** verdes, incluindo o novo
+  `tests/unit/usbNativeWin32Provider.test.cjs` (HTTP com `spawn` proibido, superfloppy `offset=0`, spin-up retry + unidade travada
+  isolada, alvo travado na revalidação, CLI one-shot, degradação graciosa para PowerShell, `isBackendListening`) e todos os testes
+  anteriores de fallback PowerShell intactos.
+- **Build e provas reais ponta a ponta (Windows 10/11, `IsAdmin=False`):**
+  - `npm run build:server` compilou e verificou `dist/godsend.exe`, `dist/godsend-windows-x64.exe` (PE32+) e `dist/godsend-windows-ia32.exe` (PE32).
+  - CLI `godsend-windows-x64.exe --enumerate-windows-usb --health`: `wall=138 ms`, `internal=0 ms`, `C:\` e `D:\` corretamente `skipped_non_usb(NVMe)`.
+  - CLI `godsend-windows-ia32.exe --enumerate-windows-usb --health`: `wall=169 ms`, `internal=0 ms`, saída idêntica à do x64.
+  - HTTP E2E contra `dist/godsend.exe` real -> `windowsUsbDeviceService.js::enumerateSafeWindowsUsbDevices(true)` com `child_process.spawn` bloqueado: **`wall=11 ms`**, **zero PowerShell**.
+  - Electron 42 real (`tests/electron/usb-enumeration-smoke.cjs` + prova com `child_process.spawn` bloqueado): saída 0, **`62 ms`**, **zero PowerShell**.
+
+### Pendente para `concluido/`
+
+- Publicar `2.12.158` (x64 e ia32) e confirmar na telemetria de campo o desaparecimento dos erros `O Windows não respondeu à busca por pendrives e HDs` em versões `>= 2.12.158`, além das novas linhas `enumeracao Win32 (backend|cli) encontrou ... em N ms` no log `APP_USB`.
+
 

@@ -1,5 +1,6 @@
-import { spawn } from "child_process";
-import { writeFileSync, mkdtempSync, rmSync, promises as fsPromises } from "fs";
+import { execFile, spawn } from "child_process";
+import { existsSync, writeFileSync, mkdtempSync, rmSync, promises as fsPromises } from "fs";
+import http from "http";
 import { tmpdir } from "os";
 import { join } from "path";
 import {
@@ -11,12 +12,19 @@ import {
   type PhysicalUsbDevice,
   type SafeUsbDevice,
 } from "./deviceSafetyPolicy";
+import {
+  isBackendListening,
+  isBackendStarting,
+  waitForBackendListening,
+} from "./backendReadiness";
+import { getGodsendExePath } from "./fileSystem";
 import { appendAppEvent } from "./serverLog";
 import {
   isExecutableNotFound,
   powerShellExe,
   powerShellMissingMessage,
 } from "./windowsSystemExecutables";
+import { getConfiguredServerPort } from "../services/settingsService";
 
 const USB_ENUMERATION_TIMEOUT_MS = 12_000;
 const REMOVABLE_ENUMERATION_TIMEOUT_MS = 5_000;
@@ -27,6 +35,46 @@ const ENUMERATION_TIMEOUT_CEILING_MS = 30_000;
 const SLOW_MACHINE_TIMEOUT_FACTOR = 3;
 const RECENT_DURATION_SAMPLES = 5;
 const SLOW_POWERSHELL_LOG_MS = 2_000;
+
+// Native Win32 enumeration via the local Go backend (HTTP first, one-shot CLI fallback)
+// avoids spawning powershell.exe / mountvol.exe / Storage Management altogether.
+const BACKEND_USB_STARTUP_WAIT_MS = 2_500;
+const NATIVE_USB_HTTP_TIMEOUT_MS = 8_000;
+const NATIVE_USB_CLI_TIMEOUT_MS = 10_000;
+const NATIVE_USB_RETRY_PER_DRIVE_MS = 12_000;
+const SLOW_NATIVE_DRIVE_LOG_MS = 500;
+
+interface NativeDriveProbeDiagnostic {
+  rootPath?: string;
+  driveType?: string;
+  busType?: string;
+  durationMs?: number;
+  status?: string;
+  error?: string;
+}
+
+interface NativeGoUsbEnumerationResponse {
+  ok?: boolean;
+  elapsedMs?: number;
+  devices?: any[];
+  drives?: NativeDriveProbeDiagnostic[];
+  timedOut?: string[];
+}
+
+let nativeCliEnabledOverride: boolean | null = null;
+
+/**
+ * Controls whether the one-shot `godsend-backend.exe --enumerate-windows-usb` CLI fallback
+ * is tried when the backend HTTP server is not listening. Enabled by default inside Electron;
+ * disabled by default in plain Node unit tests so existing PowerShell fallback tests stay isolated.
+ */
+export function setNativeUsbCliEnabledForTests(enabled: boolean | null): void {
+  nativeCliEnabledOverride = enabled;
+}
+
+function isNativeUsbCliEnabled(): boolean {
+  return nativeCliEnabledOverride ?? Boolean(process.versions?.electron);
+}
 
 // One window per script label: five fast native runs used to push a slow physical run out of a
 // shared window, dropping the physical deadline back to its base on the machine that needed more.
@@ -231,16 +279,16 @@ $systemRoot = ([string]$env:SystemDrive).TrimEnd('\').ToUpperInvariant() + '\'
 
 foreach ($drive in [System.IO.DriveInfo]::GetDrives()) {
   try {
-    if (-not $drive.IsReady) { continue }
-    if ($drive.DriveType -eq [System.IO.DriveType]::Fixed) {
-      $fixedRoot = $drive.Name.ToUpperInvariant()
-      if ($fixedRoot -ne $systemRoot) {
-        $rows += [PSCustomObject]@{ RootPath = $fixedRoot; DriveType = 'Fixed'; FixedDriveMarker = $true }
-      }
+    $dtype = $drive.DriveType
+    if ($dtype -ne [System.IO.DriveType]::Fixed -and $dtype -ne [System.IO.DriveType]::Removable) { continue }
+    $root = $drive.Name.ToUpperInvariant()
+    if ($dtype -eq [System.IO.DriveType]::Fixed) {
+      if ($root -eq $systemRoot) { continue }
+      if (-not $drive.IsReady) { continue }
+      $rows += [PSCustomObject]@{ RootPath = $root; DriveType = 'Fixed'; FixedDriveMarker = $true }
       continue
     }
-    if ($drive.DriveType -ne [System.IO.DriveType]::Removable) { continue }
-    $root = $drive.Name.ToUpperInvariant()
+    if (-not $drive.IsReady) { continue }
     $volumeGuid = ((& $mountvol $root '/L' 2>$null) -join '').Trim()
     if (-not $volumeGuid) {
       $volumeGuid = 'removable|' + $root + '|' + [string]$drive.TotalSize + '|' + [string]$drive.VolumeLabel
@@ -545,6 +593,266 @@ async function finishRemovableEnumeration(
   return devices;
 }
 
+function formatNativeDriveDiagnostics(
+  drives: readonly NativeDriveProbeDiagnostic[] | undefined,
+  timedOut: readonly string[] | undefined,
+): string {
+  const notable = (drives || []).filter(
+    (entry) =>
+      entry &&
+      (entry.status === "timeout" ||
+        entry.status === "error" ||
+        Number(entry.durationMs || 0) >= SLOW_NATIVE_DRIVE_LOG_MS),
+  );
+  const parts: string[] = [];
+  if (timedOut && timedOut.length > 0) {
+    parts.push(`timeout em: ${timedOut.join(", ")}`);
+  }
+  if (notable.length > 0) {
+    parts.push(
+      `unidades lentas/erro: ${notable
+        .map((d) => {
+          const err = d.error ? `:${d.error}` : "";
+          return `${d.rootPath || "?"}=${d.status || "?"}${err}(${Math.round(Number(d.durationMs || 0))}ms)`;
+        })
+        .join(", ")}`,
+    );
+  }
+  return parts.length > 0 ? ` (${parts.join("; ")})` : "";
+}
+
+async function fetchNativeUsbViaBackendHttp(
+  includeHealth: boolean,
+  targetRoot?: string,
+  perDriveTimeoutMs?: number,
+): Promise<NativeGoUsbEnumerationResponse | null> {
+  if (isBackendStarting()) {
+    await waitForBackendListening(BACKEND_USB_STARTUP_WAIT_MS);
+  }
+  if (!isBackendListening()) return null;
+
+  const port = getConfiguredServerPort();
+  const params = new URLSearchParams();
+  if (includeHealth) params.set("health", "1");
+  if (targetRoot) params.set("root", normalizeRoot(targetRoot));
+  if (perDriveTimeoutMs && perDriveTimeoutMs > 0) {
+    params.set("timeoutMs", String(Math.round(perDriveTimeoutMs)));
+  }
+  const urlPath = `/tools/windows-usb-drives?${params.toString()}`;
+  const reqTimeoutMs = perDriveTimeoutMs
+    ? Math.max(NATIVE_USB_HTTP_TIMEOUT_MS, perDriveTimeoutMs + 3_000)
+    : NATIVE_USB_HTTP_TIMEOUT_MS;
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val: NativeGoUsbEnumerationResponse | null) => {
+      if (settled) return;
+      settled = true;
+      cancelTimeout();
+      resolve(val);
+    };
+    const req = http.get(
+      {
+        hostname: "127.0.0.1",
+        port,
+        path: urlPath,
+      },
+      (res) => {
+        let body = "";
+        res.on("data", (chunk: Buffer) => {
+          body += chunk.toString("utf8");
+        });
+        res.on("end", () => {
+          if (res.statusCode !== 200) {
+            appendAppEvent(
+              "usb",
+              `enumeracao Win32 via backend HTTP indisponivel (status ${res.statusCode ?? 0})`,
+            );
+            finish(null);
+            return;
+          }
+          try {
+            const parsed = JSON.parse(body) as NativeGoUsbEnumerationResponse;
+            if (parsed?.ok === true && Array.isArray(parsed.devices)) {
+              finish(parsed);
+              return;
+            }
+            appendAppEvent("usb", "enumeracao Win32 via backend HTTP retornou payload inesperado");
+            finish(null);
+          } catch (err: any) {
+            appendAppEvent(
+              "usb",
+              `enumeracao Win32 via backend HTTP retornou JSON invalido: ${err?.message || String(err)}`,
+            );
+            finish(null);
+          }
+        });
+        res.on("error", (err) => {
+          appendAppEvent("usb", `enumeracao Win32 via backend HTTP falhou: ${err.message}`);
+          finish(null);
+        });
+      },
+    );
+    const cancelTimeout = setLoopAwareTimeout(reqTimeoutMs, () => {
+      appendAppEvent("usb", `enumeracao Win32 via backend HTTP excedeu ${reqTimeoutMs} ms`);
+      req.destroy();
+      finish(null);
+    });
+    req.on("error", (err) => {
+      appendAppEvent("usb", `enumeracao Win32 via backend HTTP indisponivel: ${err.message}`);
+      finish(null);
+    });
+  });
+}
+
+async function runNativeUsbViaGoCli(
+  includeHealth: boolean,
+  targetRoot?: string,
+  perDriveTimeoutMs?: number,
+): Promise<NativeGoUsbEnumerationResponse | null> {
+  if (!isNativeUsbCliEnabled()) return null;
+  let exePath = "";
+  try {
+    exePath = getGodsendExePath();
+  } catch {
+    return null;
+  }
+  if (!exePath || !existsSync(exePath)) return null;
+
+  const args = ["--enumerate-windows-usb"];
+  if (includeHealth) args.push("--health");
+  if (targetRoot) args.push(`--root=${normalizeRoot(targetRoot)}`);
+  if (perDriveTimeoutMs && perDriveTimeoutMs > 0) {
+    args.push(`--timeout-ms=${Math.round(perDriveTimeoutMs)}`);
+  }
+  const procTimeoutMs = perDriveTimeoutMs
+    ? Math.max(NATIVE_USB_CLI_TIMEOUT_MS, perDriveTimeoutMs + 4_000)
+    : NATIVE_USB_CLI_TIMEOUT_MS;
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val: NativeGoUsbEnumerationResponse | null) => {
+      if (settled) return;
+      settled = true;
+      cancelTimeout();
+      resolve(val);
+    };
+    const child = execFile(
+      exePath,
+      args,
+      { windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+      (error, stdout) => {
+        if (error) {
+          appendAppEvent(
+            "usb",
+            `enumeracao Win32 via CLI indisponivel: ${error.message || String(error)}`,
+          );
+          finish(null);
+          return;
+        }
+        try {
+          const parsed = JSON.parse(String(stdout || "").trim()) as NativeGoUsbEnumerationResponse;
+          if (parsed?.ok === true && Array.isArray(parsed.devices)) {
+            finish(parsed);
+            return;
+          }
+          appendAppEvent("usb", "enumeracao Win32 via CLI retornou payload inesperado");
+          finish(null);
+        } catch (parseErr: any) {
+          appendAppEvent(
+            "usb",
+            `enumeracao Win32 via CLI retornou JSON invalido: ${parseErr?.message || String(parseErr)}`,
+          );
+          finish(null);
+        }
+      },
+    );
+    // Guard against an older prebuilt godsend.exe that does not recognize --enumerate-windows-usb
+    // and starts printing the HTTP server banner instead of returning JSON.
+    child.stdout?.on("data", (chunk: Buffer | string) => {
+      if (String(chunk).includes("Backend Server v")) {
+        try {
+          child.kill();
+        } catch {}
+        appendAppEvent("usb", "enumeracao Win32 via CLI ignorada: binario sem suporte a --enumerate-windows-usb");
+        finish(null);
+      }
+    });
+    const cancelTimeout = setLoopAwareTimeout(procTimeoutMs, () => {
+      try {
+        child.kill();
+      } catch {}
+      appendAppEvent("usb", `enumeracao Win32 via CLI excedeu ${procTimeoutMs} ms`);
+      finish(null);
+    });
+  });
+}
+
+/**
+ * Primary Windows USB enumeration path: queries kernel32.dll directly inside the Go backend
+ * (HTTP when running, one-shot CLI otherwise). Avoids PowerShell startup, AMSI/antivirus
+ * scanning per child process, mountvol.exe spawns, and Storage Management hangs, while
+ * isolating every drive letter in its own timed goroutine.
+ *
+ * Returns null only when neither native Go path is available so the caller falls back to
+ * the legacy PowerShell path.
+ */
+async function tryNativeGoUsbEnumeration(
+  includeHealth: boolean,
+  targetRoot: string | undefined,
+  systemDrive: string,
+): Promise<SafeUsbDevice[] | null> {
+  const runOnce = async (
+    perDriveTimeoutMs?: number,
+  ): Promise<{ source: "backend" | "cli"; response: NativeGoUsbEnumerationResponse } | null> => {
+    const httpRes = await fetchNativeUsbViaBackendHttp(includeHealth, targetRoot, perDriveTimeoutMs);
+    if (httpRes) return { source: "backend", response: httpRes };
+    const cliRes = await runNativeUsbViaGoCli(includeHealth, targetRoot, perDriveTimeoutMs);
+    if (cliRes) return { source: "cli", response: cliRes };
+    return null;
+  };
+
+  let attempt = await runOnce();
+  if (!attempt) return null;
+
+  const normalizedTarget = targetRoot ? normalizeRoot(targetRoot) : "";
+  const timedOutList = (res: NativeGoUsbEnumerationResponse) =>
+    (res.timedOut || []).map((r) => normalizeRoot(r));
+
+  let timedOut = timedOutList(attempt.response);
+  const targetTimedOut = Boolean(normalizedTarget && timedOut.includes(normalizedTarget));
+  const needsSpinUpRetry =
+    targetTimedOut || ((attempt.response.devices?.length ?? 0) === 0 && timedOut.length > 0);
+
+  if (needsSpinUpRetry) {
+    appendAppEvent(
+      "usb",
+      `enumeracao Win32 (${attempt.source}) teve timeout em ${timedOut.join(", ")}; tentando novamente com prazo maior`,
+    );
+    const retry = await runOnce(NATIVE_USB_RETRY_PER_DRIVE_MS);
+    if (retry) {
+      attempt = retry;
+      timedOut = timedOutList(attempt.response);
+    }
+  }
+
+  const rows = (attempt.response.devices || []).filter((row) => row?.RootPath);
+  const devices = await fillAllocationUnits(
+    rows.map((row) => enrichDeviceSafety(parsePhysicalDevice(row), systemDrive)),
+  );
+  const diagSuffix = formatNativeDriveDiagnostics(attempt.response.drives, attempt.response.timedOut);
+  const elapsedMs = Math.round(Number(attempt.response.elapsedMs || 0));
+  appendAppEvent(
+    "usb",
+    `enumeracao Win32 (${attempt.source}) encontrou ${devices.length} unidade(s) em ${elapsedMs} ms: ${devices.map((d) => d.rootPath).join(", ") || "nenhuma"}${diagSuffix}`,
+  );
+
+  if (normalizedTarget && timedOut.includes(normalizedTarget)) {
+    throw usbEnumerationTimeout(NATIVE_USB_RETRY_PER_DRIVE_MS);
+  }
+  return devices;
+}
+
 /**
  * @param includeHealth Probe the health/repair hints too. Off by default: this
  * function is also the revalidation path, which `createThrottledUsbTargetRevalidator`
@@ -561,6 +869,11 @@ export async function enumerateSafeWindowsUsbDevices(
 ): Promise<SafeUsbDevice[]> {
   if (process.platform !== "win32") return [];
   const systemDrive = process.env.SystemDrive || "C:";
+
+  const nativeDevices = await tryNativeGoUsbEnumeration(includeHealth, targetRoot, systemDrive);
+  if (nativeDevices !== null) {
+    return nativeDevices;
+  }
   const parseRows = (rawOutput: string): any[] => {
     const output = rawOutput.trim();
     if (!output) return [];
@@ -727,6 +1040,29 @@ export async function enumerateSafeWindowsUsbDevices(
 export async function readWindowsUsbDiskLayout(rootPath: string): Promise<PhysicalUsbDevice | null> {
   if (process.platform !== "win32") return null;
   const normalizedRoot = normalizeRoot(rootPath);
+  const systemDrive = process.env.SystemDrive || "C:";
+  try {
+    const nativeDevices = await tryNativeGoUsbEnumeration(false, normalizedRoot, systemDrive);
+    if (nativeDevices) {
+      const nativeMatches = nativeDevices.filter(
+        (device) => normalizeRoot(device.rootPath) === normalizedRoot,
+      );
+      if (
+        nativeMatches.length === 1 &&
+        nativeMatches[0].partitionStyle &&
+        nativeMatches[0].partitionCount > 0 &&
+        nativeMatches[0].logicalSectorSize > 0
+      ) {
+        return nativeMatches[0];
+      }
+    }
+  } catch (error: any) {
+    appendAppEvent(
+      "usb",
+      `layout do disco ${normalizedRoot} via Win32 indisponivel: ${error?.message || String(error)}`,
+    );
+  }
+
   let rows: any[];
   try {
     const output = (

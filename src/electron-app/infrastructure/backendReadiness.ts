@@ -8,6 +8,7 @@
 // No imports on purpose: backendClient sets the state, backendHttp waits on it.
 
 let starting = false;
+let listening = false;
 let waiters: Array<() => void> = [];
 
 function releaseWaiters(): void {
@@ -18,22 +19,29 @@ function releaseWaiters(): void {
 
 export function markBackendStarting(): void {
   starting = true;
+  listening = false;
 }
 
 // Called on the GODSEND_LISTEN_PORT line and when the process is gone: either
 // way a waiting request should go out and see the real outcome.
 export function markBackendListening(): void {
   starting = false;
+  listening = true;
   releaseWaiters();
 }
 
 export function markBackendStopped(): void {
   starting = false;
+  listening = false;
   releaseWaiters();
 }
 
 export function isBackendStarting(): boolean {
   return starting;
+}
+
+export function isBackendListening(): boolean {
+  return listening;
 }
 
 // Resolves at once when no spawned backend is starting (already listening, run

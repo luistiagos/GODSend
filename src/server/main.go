@@ -1,12 +1,14 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"godsend/app"
@@ -14,6 +16,7 @@ import (
 	"godsend/infrastructure/ftp"
 	"godsend/infrastructure/telemetry"
 	"godsend/infrastructure/torrent"
+	"godsend/infrastructure/usb"
 	httpintf "godsend/interfaces/http"
 	"godsend/models"
 	"godsend/services/cache"
@@ -24,9 +27,38 @@ import (
 // appVersion is the single source of the backend version: both banners and the
 // telemetry user_agent use it ([[pipeline-report-de-telemetria-do-backend-nao-carrega-versao-do-app_2026-10-10T23-30]]).
 // main_test.go keeps it equal to package.json.
-const appVersion = "2.12.157"
+const appVersion = "2.12.158"
+
+func handleOneShotCLICommand(args []string) (handled bool, exitCode int) {
+	if len(args) < 2 || args[1] != "--enumerate-windows-usb" {
+		return false, 0
+	}
+	opts := usb.EnumerateOptions{}
+	for _, arg := range args[2:] {
+		switch {
+		case arg == "--health":
+			opts.IncludeHealth = true
+		case strings.HasPrefix(arg, "--root="):
+			opts.TargetRoot = strings.TrimSpace(strings.TrimPrefix(arg, "--root="))
+		case strings.HasPrefix(arg, "--timeout-ms="):
+			if ms, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(arg, "--timeout-ms="))); err == nil && ms >= 500 && ms <= 30000 {
+				opts.PerDriveTimeout = time.Duration(ms) * time.Millisecond
+			}
+		}
+	}
+	res := usb.EnumerateWindowsUSB(opts)
+	enc := json.NewEncoder(os.Stdout)
+	if err := enc.Encode(res); err != nil {
+		fmt.Fprintf(os.Stderr, "encode error: %v\n", err)
+		return true, 1
+	}
+	return true, 0
+}
 
 func main() {
+	if handled, code := handleOneShotCLICommand(os.Args); handled {
+		os.Exit(code)
+	}
 	fmt.Printf("[INFO] Xbox 360 Companion Backend Server v%s\n", appVersion)
 	a := app.NewApp()
 	defer a.ReleaseHomeLock()

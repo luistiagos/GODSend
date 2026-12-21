@@ -8,8 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
+	"godsend/infrastructure/usb"
 	"godsend/services"
 	"godsend/utils"
 )
@@ -257,4 +260,27 @@ func (d *Deps) handleToolsStorageDrives(w stdhttp.ResponseWriter, r *stdhttp.Req
 		"ok":     true,
 		"drives": drives,
 	})
+}
+
+// GET /tools/windows-usb-drives?health=0|1&root=E:\&timeoutMs=6000
+// Enumerates mounted Windows USB storage devices directly via Win32 kernel32.dll
+// IOCTLs without spawning PowerShell, mountvol.exe, or querying Storage Management.
+func (d *Deps) handleToolsWindowsUSBDrives(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	if r.Method != stdhttp.MethodGet {
+		jsonError(w, 405, "GET required")
+		return
+	}
+	q := r.URL.Query()
+	opts := usb.EnumerateOptions{
+		IncludeHealth: q.Get("health") == "1" || strings.EqualFold(q.Get("health"), "true"),
+		TargetRoot:    strings.TrimSpace(q.Get("root")),
+	}
+	if rawTimeout := strings.TrimSpace(q.Get("timeoutMs")); rawTimeout != "" {
+		if ms, err := strconv.Atoi(rawTimeout); err == nil && ms >= 500 && ms <= 30000 {
+			opts.PerDriveTimeout = time.Duration(ms) * time.Millisecond
+		}
+	}
+	res := usb.EnumerateWindowsUSB(opts)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(res)
 }
