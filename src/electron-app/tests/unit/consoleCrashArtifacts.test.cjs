@@ -210,3 +210,68 @@ test("recusa o marcador quando a propria pasta .xbox-downloader e uma junction",
 
   assert.deepEqual(collection.artifacts, []);
 });
+
+test("aceita marcador visivel em Aurora/User quando .xbox-downloader nao existe e recusa junction", async (t) => {
+  const root = fixture(t, false);
+  write(root, "Aurora/User/ready-to-play-v10.marker", "x");
+  write(root, "crashlog.txt", "0xC0000005");
+
+  const collection = await collectConsoleCrashArtifacts(root);
+  assert.deepEqual(collection.artifacts.map((artifact) => artifact.path), ["crashlog.txt"]);
+
+  const linked = fixture(t, false);
+  const outside = path.join(linked, "fora");
+  fs.mkdirSync(outside, { recursive: true });
+  fs.writeFileSync(path.join(outside, "ready-to-play-v10.marker"), "x");
+  fs.mkdirSync(path.join(linked, "Aurora"), { recursive: true });
+  try {
+    fs.symlinkSync(outside, path.join(linked, "Aurora", "User"), "junction");
+  } catch {
+    return;
+  }
+  write(linked, "crashlog.txt", "0xC0000005");
+  const blocked = await collectConsoleCrashArtifacts(linked);
+  assert.deepEqual(blocked.artifacts, []);
+});
+
+test("aceita dispositivo preparado pelo zip movel antigo via XboxCompanionReady.lua sem marcador e recusa junction", async (t) => {
+  const root = fixture(t, false);
+  write(root, "Aurora/User/Scripts/Content/Filters/XboxCompanionReady.lua", "-- hook companion");
+  write(root, "crashlog.txt", "0xC0000005 mobile zip");
+
+  const collection = await collectConsoleCrashArtifacts(root);
+  assert.deepEqual(collection.artifacts.map((artifact) => artifact.path), ["crashlog.txt"]);
+
+  const linked = fixture(t, false);
+  const outside = path.join(linked, "fora");
+  fs.mkdirSync(outside, { recursive: true });
+  fs.writeFileSync(path.join(outside, "XboxCompanionReady.lua"), "-- hook fora");
+  fs.mkdirSync(path.join(linked, "Aurora", "User", "Scripts", "Content"), { recursive: true });
+  try {
+    fs.symlinkSync(outside, path.join(linked, "Aurora", "User", "Scripts", "Content", "Filters"), "junction");
+  } catch {
+    return;
+  }
+  write(linked, "crashlog.txt", "0xC0000005");
+  const blocked = await collectConsoleCrashArtifacts(linked);
+  assert.deepEqual(blocked.artifacts, []);
+});
+
+test("logs rotineiros mais novos em Aurora/Data/Logs nunca expulsam crashlog.txt, *.crash.log nem debug.log da cota", async (t) => {
+  const root = fixture(t);
+  write(root, "crashlog.txt", "0xC0000005 antigo", 1_700_000_000_000);
+  write(root, `${LOG_DIR}/20261214010203.crash.log`, "crash antigo", 1_700_000_001_000);
+  write(root, `${LOG_DIR}/debug.log`, "contexto boot Aurora\n", 1_700_000_002_000);
+  // 15 logs rotineiros mais novos (mais que MAX_ARTIFACTS=12) e grandes (mais que MAX_TOTAL_BYTES=512KB)
+  const bigRoutine = "R".repeat(60 * 1024);
+  for (let i = 0; i < 15; i++) {
+    write(root, `${LOG_DIR}/routine-${String(i).padStart(2, "0")}.log`, bigRoutine, 1_700_001_000_000 + i * 1000);
+  }
+
+  const collection = await collectConsoleCrashArtifacts(root);
+  const paths = collection.artifacts.map((a) => a.path);
+
+  assert.ok(paths.includes("crashlog.txt"), "crashlog.txt nao pode ser expulso por logs rotineiros");
+  assert.ok(paths.includes(`${LOG_DIR}/20261214010203.crash.log`), "*.crash.log nao pode ser expulso por logs rotineiros");
+  assert.ok(paths.includes(`${LOG_DIR}/debug.log`), "debug.log de contexto nao pode ser expulso por logs rotineiros avulsos");
+});

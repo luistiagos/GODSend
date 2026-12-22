@@ -1,6 +1,6 @@
 {
   "name": "xbox-360-companion-electron",
-  "version": "2.12.158",
+  "version": "2.12.164",
   "description": "Full Electron UI for configuring, monitoring, and managing Xbox 360 Companion",
   "main": "main.js",
   "scripts": {
@@ -9,6 +9,7 @@
     "renderer:dev": "vite",
     "payload:update": "node scripts/update-fixed-payload.js",
     "payload:activate": "node scripts/update-fixed-payload.js --activate-existing",
+    "build:badavatar:zip": "npm run tsc && node scripts/build-badavatar-mobile-zip.js",
     "tsc": "tsc",
     "test:safety": "npm run tsc && npm run renderer:typecheck && node --test tests/unit/*.test.cjs",
     "test:electron-security": "npm run renderer:build && npm run tsc && node tests/electron/security-smoke.cjs && node tests/electron/badavatar-preview-smoke.cjs",

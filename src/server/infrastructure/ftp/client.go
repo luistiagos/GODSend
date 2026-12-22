@@ -120,14 +120,18 @@ func (s *Service) TryConnectToXboxFTP(ip string, lockWait time.Duration) (*goftp
 	return s.connectToXboxFTPLocked(ip, false /* bounded acquire */, lockWait)
 }
 
+// ftpDialPort is the TCP port ConnectToXboxFTP connects to. Variable so tests can
+// bind a local fake FTP server on an ephemeral port.
+var ftpDialPort = app.FTPPort
+
 func (s *Service) connectToXboxFTPLocked(ip string, blocking bool, lockWait time.Duration) (*goftp.ServerConn, error) {
 	if blocking {
 		s.acquireIP(ip)
 	} else if !s.tryAcquireIP(ip, lockWait) {
 		return nil, fmt.Errorf("FTP busy on %s (lock not acquired within %s)", ip, lockWait)
 	}
-	s.App.Logf("FTP: Connecting to %s:%d...", ip, app.FTPPort)
-	c, err := goftp.Dial(fmt.Sprintf("%s:%d", ip, app.FTPPort),
+	s.App.Logf("FTP: Connecting to %s:%d...", ip, ftpDialPort)
+	c, err := goftp.Dial(fmt.Sprintf("%s:%d", ip, ftpDialPort),
 		goftp.DialWithTimeout(app.FTPTimeout),
 		goftp.DialWithDialer(keepAliveDialer),
 		goftp.DialWithDisabledEPSV(true),
@@ -517,14 +521,20 @@ func (s *Service) TransferXEX(xexFolder, folderName string, conn *models.XboxCon
 	var xferred int
 	xferStart := time.Now()
 	return filepath.Walk(xexFolder, func(path string, info os.FileInfo, err error) error {
-		if err == nil && info.IsDir() && utils.WithinAnyDir(path, nestedDiscs) {
-			return filepath.SkipDir
-		}
-		if err != nil || info.IsDir() {
+		if err != nil {
 			return nil
+		}
+		if info.IsDir() && utils.WithinAnyDir(path, nestedDiscs) {
+			return filepath.SkipDir
 		}
 		rel, _ := filepath.Rel(xexFolder, path)
 		rel = strings.ReplaceAll(rel, "\\", "/")
+		if info.IsDir() {
+			if rel != "." {
+				fc.MakeDir(base + "/" + rel)
+			}
+			return nil
+		}
 		remote := base + "/" + rel
 		xferred++
 		return s.UploadWithRetry(fc, conn.IP, path, remote, gameName, &xferSize, totalSize, xferred, totalFiles, xferStart)

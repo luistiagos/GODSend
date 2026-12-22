@@ -1088,45 +1088,316 @@ export async function readWindowsUsbDiskLayout(rootPath: string): Promise<Physic
   return parsePhysicalDevice(matches[0]);
 }
 
-export async function safelyEjectWindowsDrive(rootPath: string): Promise<{ ok: boolean; error?: string }> {
-  if (process.platform !== "win32") {
-    return { ok: false, error: "A ejeção de dispositivos só é suportada no Windows." };
+interface NativeGoUsbEjectResponse {
+  ok?: boolean;
+  rootPath?: string;
+  method?: string;
+  flushed?: boolean;
+  verifiedUnmounted?: boolean;
+  vetoed?: boolean;
+  vetoType?: number;
+  vetoName?: string;
+  deviceInstanceId?: string;
+  error?: string;
+}
+
+interface NativeGoUsbFlushResponse {
+  ok?: boolean;
+  rootPath?: string;
+  flushed?: boolean;
+  error?: string;
+}
+
+const NATIVE_USB_EJECT_TIMEOUT_MS = 25_000;
+const NATIVE_USB_FLUSH_TIMEOUT_MS = 6_000;
+
+type NativePostResult<T> =
+  | { kind: "ok"; data: T }
+  | { kind: "timeout" }
+  | { kind: "unavailable" };
+
+function postNativeBackendJson<T>(urlPath: string, timeoutMs: number, label: string): Promise<NativePostResult<T>> {
+  if (!isBackendListening()) return Promise.resolve({ kind: "unavailable" });
+  const port = getConfiguredServerPort();
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val: NativePostResult<T>) => {
+      if (settled) return;
+      settled = true;
+      cancelTimeout();
+      resolve(val);
+    };
+    const req = http.request(
+      {
+        hostname: "127.0.0.1",
+        port,
+        path: urlPath,
+        method: "POST",
+        headers: { "Content-Length": "0" },
+      },
+      (res) => {
+        let body = "";
+        res.on("data", (chunk: Buffer) => {
+          body += chunk.toString("utf8");
+        });
+        res.on("end", () => {
+          if (res.statusCode !== 200) {
+            appendAppEvent("usb", `${label} via backend HTTP indisponivel (status ${res.statusCode ?? 0})`);
+            finish({ kind: "unavailable" });
+            return;
+          }
+          try {
+            finish({ kind: "ok", data: JSON.parse(body) as T });
+          } catch (err: any) {
+            appendAppEvent("usb", `${label} via backend HTTP retornou JSON invalido: ${err?.message || String(err)}`);
+            finish({ kind: "unavailable" });
+          }
+        });
+        res.on("error", (err) => {
+          appendAppEvent("usb", `${label} via backend HTTP falhou: ${err.message}`);
+          finish({ kind: "unavailable" });
+        });
+      },
+    );
+    const cancelTimeout = setLoopAwareTimeout(timeoutMs, () => {
+      appendAppEvent("usb", `${label} via backend HTTP excedeu ${timeoutMs} ms`);
+      req.destroy();
+      finish({ kind: "timeout" });
+    });
+    req.on("error", (err) => {
+      appendAppEvent("usb", `${label} via backend HTTP indisponivel: ${err.message}`);
+      finish({ kind: "unavailable" });
+    });
+    req.end();
+  });
+}
+
+async function runNativeUsbEjectViaGoCli(normalizedRoot: string): Promise<NativePostResult<NativeGoUsbEjectResponse>> {
+  if (!isNativeUsbCliEnabled()) return { kind: "unavailable" };
+  let exePath = "";
+  try {
+    exePath = getGodsendExePath();
+  } catch {
+    return { kind: "unavailable" };
   }
-  const driveLetter = rootPath.trim().replace(/[:\\\/]/g, "").toUpperCase();
-  if (!driveLetter || driveLetter.length !== 1) {
-    return { ok: false, error: "Letra da unidade inválida para ejeção." };
+  if (!exePath || !existsSync(exePath)) return { kind: "unavailable" };
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let stdoutPreview = "";
+    const finish = (val: NativePostResult<NativeGoUsbEjectResponse>) => {
+      if (settled) return;
+      settled = true;
+      cancelTimeout();
+      resolve(val);
+    };
+    const child = execFile(
+      exePath,
+      ["--eject-windows-usb", `--root=${normalizedRoot}`],
+      { windowsHide: true, maxBuffer: 1024 * 1024 },
+      (_error, stdout) => {
+        const trimmed = String(stdout || "").trim();
+        if (!trimmed) {
+          finish({ kind: "unavailable" });
+          return;
+        }
+        try {
+          const parsed = JSON.parse(trimmed) as NativeGoUsbEjectResponse;
+          if (typeof parsed?.ok === "boolean") {
+            finish({ kind: "ok", data: parsed });
+            return;
+          }
+          finish({ kind: "unavailable" });
+        } catch {
+          finish({ kind: "unavailable" });
+        }
+      },
+    );
+    child.stdout?.on("data", (chunk: Buffer | string) => {
+      if (stdoutPreview.length < 512) {
+        stdoutPreview += String(chunk);
+      }
+      if (stdoutPreview.includes("Backend Server v")) {
+        try {
+          child.kill();
+        } catch {}
+        appendAppEvent("usb", "ejecao Win32 via CLI ignorada: binario sem suporte a --eject-windows-usb");
+        finish({ kind: "unavailable" });
+      }
+    });
+    const cancelTimeout = setLoopAwareTimeout(NATIVE_USB_EJECT_TIMEOUT_MS, () => {
+      try {
+        child.kill();
+      } catch {}
+      appendAppEvent("usb", `ejecao Win32 via CLI excedeu ${NATIVE_USB_EJECT_TIMEOUT_MS} ms`);
+      finish({ kind: "timeout" });
+    });
+  });
+}
+
+/**
+ * Best-effort Win32 volume/directory flush (`FlushFileBuffers`) via the running Go backend.
+ * Commits dirty FAT32 directory clusters, FAT tables, and FSInfo metadata to physical storage.
+ */
+export async function flushWindowsUsbVolume(rootPath: string): Promise<boolean> {
+  if (process.platform !== "win32") return false;
+  const normalizedRoot = normalizeRoot(rootPath);
+  if (!/^[A-Z]:\\$/.test(normalizedRoot)) return false;
+  if (isBackendStarting()) {
+    await waitForBackendListening(BACKEND_USB_STARTUP_WAIT_MS);
   }
-  const script = String.raw`
+  const params = new URLSearchParams({ root: normalizedRoot });
+  const res = await postNativeBackendJson<NativeGoUsbFlushResponse>(
+    `/tools/windows-usb-flush?${params.toString()}`,
+    NATIVE_USB_FLUSH_TIMEOUT_MS,
+    "flush de volume Win32",
+  );
+  if (res.kind === "ok" && res.data?.ok && res.data.flushed) {
+    appendAppEvent("usb", `volume ${normalizedRoot} sincronizado via Win32 FlushFileBuffers`);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Builds the PowerShell fallback eject script used ONLY when neither the Go backend HTTP
+ * nor the Go CLI native Win32 PnP (`CM_Request_Device_EjectW`) path is available.
+ *
+ * Unlike the old hardcoded `$drive.InvokeVerb("E&ject")` — which silently no-oped on PT-BR
+ * Windows (`E&jetar`) and on ALL external USB HDDs (`DriveType = Fixed`, which have no Shell
+ * eject verb) while still printing "OK" — this script matches localized eject verbs AND
+ * verifies that the volume actually unmounted before returning OK.
+ */
+export function buildPowerShellEjectFallbackScript(driveLetter: string): string {
+  const letter = String(driveLetter || "").trim().replace(/[:\\\/]/g, "").toUpperCase();
+  return String.raw`
 $ErrorActionPreference = 'SilentlyContinue'
-$letter = '${driveLetter}'
+$letter = '${letter}'
 try {
-  $vol = Get-Volume -DriveLetter $letter -ErrorAction SilentlyContinue
-  if ($vol) {
-    $vol | Optimize-Volume -Analyze -ErrorAction SilentlyContinue
-  }
   $shell = New-Object -ComObject Shell.Application
-  $drive = $shell.Namespace(17).ParseName("${driveLetter}:")
-  if ($drive) {
-    $drive.InvokeVerb("E&ject")
+  $drive = $shell.Namespace(17).ParseName("${letter}:")
+  if (-not $drive) {
+    Write-Output "FAIL: Dispositivo nao encontrado no Shell"
+    exit 0
+  }
+  $ejectVerb = $null
+  foreach ($verb in @($drive.Verbs())) {
+    $clean = ([string]$verb.Name) -replace '&', ''
+    if ($clean -match '^(Eject|Ejetar|Expulsar|Auswerfen|Éjecter|Ejecter|Espelli|Uitwerpen|Wysuń)$') {
+      $ejectVerb = $verb
+      break
+    }
+  }
+  if (-not $ejectVerb) {
+    Write-Output "FAIL: VERB_UNAVAILABLE"
+    exit 0
+  }
+  $ejectVerb.DoIt()
+  $unmounted = $false
+  for ($i = 0; $i -lt 25; $i++) {
+    Start-Sleep -Milliseconds 100
+    $stillMounted = $false
+    try {
+      $di = New-Object System.IO.DriveInfo("${letter}:")
+      if ($di.IsReady) { $stillMounted = $true }
+    } catch {}
+    if (-not $stillMounted) {
+      $unmounted = $true
+      break
+    }
+  }
+  if ($unmounted) {
     Write-Output "OK"
   } else {
-    Write-Output "FAIL: Dispositivo não encontrado no Shell"
+    Write-Output "FAIL: STILL_MOUNTED"
   }
 } catch {
   Write-Output "FAIL: $($_.Exception.Message)"
 }
 `;
-  try {
-    const res = await runPowerShell(script, 10_000, "ejecao", false);
-    if (res.includes("OK")) {
-      appendAppEvent("usb", `Dispositivo ${driveLetter}: ejetado com sucesso.`);
-      return { ok: true };
-    }
-    const rawReason = res.trim().replace(/^FAIL:\s*/i, "");
-    appendAppEvent("usb", `Falha ao ejetar ${driveLetter}: ${rawReason || "sem detalhe"}`);
+}
+
+function formatNativeEjectFailureForUser(driveLetter: string, res: NativeGoUsbEjectResponse): string {
+  if (res.vetoed) {
+    return `O Windows informou que algum programa ou pasta ainda está usando o dispositivo (${driveLetter}:). Feche todas as janelas desse pendrive ou HD e clique em ejetar novamente (ou use “Remover Hardware com Segurança” perto do relógio do Windows).`;
+  }
+  return `Não foi possível ejetar o dispositivo (${driveLetter}:) automaticamente. Feche todas as pastas abertas dele e use “Remover Hardware com Segurança” perto do relógio do Windows antes de desconectar.`;
+}
+
+export async function safelyEjectWindowsDrive(rootPath: string): Promise<{ ok: boolean; error?: string }> {
+  if (process.platform !== "win32") {
+    return { ok: false, error: "A ejeção de dispositivos só é suportada no Windows." };
+  }
+  const driveLetter = rootPath.trim().replace(/[:\\\/]/g, "").toUpperCase();
+  if (!driveLetter || driveLetter.length !== 1 || !/^[A-Z]$/.test(driveLetter)) {
+    return { ok: false, error: "Letra da unidade inválida para ejeção." };
+  }
+  const normalizedRoot = `${driveLetter}:\\`;
+
+  // 1. Primary path: Native Win32 PnP (FlushFileBuffers + CM_Request_Device_EjectW + unmount check)
+  // via Go backend HTTP or one-shot CLI. Works on all Windows languages and for BOTH USB flash drives
+  // (DRIVE_REMOVABLE) and external USB HDDs (DRIVE_FIXED / UASP) without administrator privileges.
+  if (isBackendStarting()) {
+    await waitForBackendListening(BACKEND_USB_STARTUP_WAIT_MS);
+  }
+  const params = new URLSearchParams({ root: normalizedRoot });
+  let nativeAttempt = await postNativeBackendJson<NativeGoUsbEjectResponse>(
+    `/tools/windows-usb-eject?${params.toString()}`,
+    NATIVE_USB_EJECT_TIMEOUT_MS,
+    "ejecao Win32",
+  );
+  if (nativeAttempt.kind === "unavailable") {
+    nativeAttempt = await runNativeUsbEjectViaGoCli(normalizedRoot);
+  }
+  if (nativeAttempt.kind === "timeout") {
     return {
       ok: false,
-      error: `Não foi possível ejetar o dispositivo (${driveLetter}:). Feche todas as pastas dele que estiverem abertas no Windows e tente novamente.`,
+      error: `O Windows ainda está finalizando a gravação no dispositivo (${driveLetter}:). Aguarde alguns segundos, feche pastas abertas dele e tente ejetar novamente (ou use “Remover Hardware com Segurança” perto do relógio do Windows).`,
+    };
+  }
+  if (nativeAttempt.kind === "ok") {
+    const nativeRes = nativeAttempt.data;
+    if (nativeRes.ok === true && nativeRes.verifiedUnmounted !== false) {
+      appendAppEvent(
+        "usb",
+        `Dispositivo ${driveLetter}: ejetado com seguranca via Win32 (${nativeRes.method || "win32-pnp"}, flush=${nativeRes.flushed === true}, dev=${nativeRes.deviceInstanceId || "-"}).`,
+      );
+      return { ok: true };
+    }
+    const rawDetail = [
+      nativeRes.error || "sem detalhe",
+      nativeRes.vetoed ? `vetoType=${nativeRes.vetoType ?? "?"} vetoName=${nativeRes.vetoName || "?"}` : "",
+      nativeRes.deviceInstanceId ? `dev=${nativeRes.deviceInstanceId}` : "",
+    ]
+      .filter(Boolean)
+      .join("; ");
+    appendAppEvent("usb", `Falha na ejecao Win32 de ${driveLetter}: ${rawDetail}`);
+    return {
+      ok: false,
+      error: formatNativeEjectFailureForUser(driveLetter, nativeRes),
+    };
+  }
+
+  // 2. Fallback (only when Go backend/CLI is unavailable): localized Shell eject verb + unmount verification.
+  const script = buildPowerShellEjectFallbackScript(driveLetter);
+  try {
+    const res = await runPowerShell(script, 10_000, "ejecao", false);
+    const trimmed = res.trim();
+    if (trimmed === "OK" || trimmed.split(/\r?\n/).some((line) => line.trim() === "OK")) {
+      appendAppEvent("usb", `Dispositivo ${driveLetter}: ejetado com sucesso (fallback Shell verificado).`);
+      return { ok: true };
+    }
+    const rawReason = trimmed.replace(/^FAIL:\s*/i, "");
+    appendAppEvent("usb", `Falha ao ejetar ${driveLetter}: ${rawReason || "sem detalhe"}`);
+    if (rawReason === "VERB_UNAVAILABLE") {
+      return {
+        ok: false,
+        error: `O Windows não liberou a ejeção direta para este disco (${driveLetter}:). Feche todas as pastas dele e use “Remover Hardware com Segurança” perto do relógio do Windows antes de desconectar.`,
+      };
+    }
+    return {
+      ok: false,
+      error: `Não foi possível ejetar o dispositivo (${driveLetter}:). Feche todas as pastas dele que estiverem abertas no Windows e tente novamente (ou use “Remover Hardware com Segurança” perto do relógio do Windows).`,
     };
   } catch (err: any) {
     appendAppEvent("usb", `Exceção ao ejetar ${driveLetter}: ${err?.message || String(err)}`);

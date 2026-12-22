@@ -146,6 +146,12 @@ func detectExistingGamesDir(root string) string {
 // InstallGameLocal writes a GOD game to <root>/<godSubPath>/<name> - <titleID>/,
 // mirroring FTP TransferGame.
 func (s *Service) InstallGameLocal(godDir, root, gameName, titleID, resolvedName string) error {
+	contentDir := filepath.Join(godDir, titleID)
+	return s.copyTreeLocal(contentDir, s.localGODDir(root, titleID, resolvedName), root, gameName, "GOD")
+}
+
+// localGODDir is the folder InstallGameLocal writes a GOD title to.
+func (s *Service) localGODDir(root, titleID, resolvedName string) string {
 	folderID := resolvedName
 	if folderID == "" {
 		folderID = "Title"
@@ -158,10 +164,7 @@ func (s *Service) InstallGameLocal(godDir, root, gameName, titleID, resolvedName
 	} else if detected := detectExistingGamesDir(root); detected != "" {
 		godSub = detected
 	}
-	base := filepath.Join(joinSub(root, godSub), fmt.Sprintf("%s - %s", folderID, titleID))
-
-	contentDir := filepath.Join(godDir, titleID)
-	return s.copyTreeLocal(contentDir, base, root, gameName, "GOD")
+	return filepath.Join(joinSub(root, godSub), fmt.Sprintf("%s - %s", folderID, titleID))
 }
 
 // InstallContentLocal writes extracted content to

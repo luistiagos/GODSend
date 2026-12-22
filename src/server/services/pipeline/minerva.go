@@ -206,6 +206,11 @@ func (s *Service) ProcessMinervaGenericGameWithErr(gameName string, entry models
 	// Try ISO pipeline first
 	isoPath := helpers.FindFileByExt(extDir, ".iso")
 	if isoPath != "" {
+		// The archive may carry the install disc beside the ISO; the GOD conversion below
+		// only ever reads the ISO.
+		if err := s.installCompanionDiscContent(gameName, extDir, "", "", xboxConn); err != nil {
+			return err
+		}
 		godDir := filepath.Join(s.outputRoot(gameName), safeName+"_MGGOD")
 		if err := s.convertAndFinalizeGODResilient(gameName, safeName, gameDir, isoPath, godDir, xboxConn); err != nil {
 			return err

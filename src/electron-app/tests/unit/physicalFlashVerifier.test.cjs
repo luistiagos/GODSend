@@ -12,6 +12,7 @@ test.after(() => fs.rmSync(appData, { recursive: true, force: true }));
 const assert = require("node:assert/strict");
 
 const {
+  buildPhysicalFlashVerifyScript,
   collectCriticalAttributePaths,
   formatPhysicalReadbackFailureSummary,
   selectCriticalBootFiles,
@@ -104,6 +105,10 @@ test("verifyCriticalFilesPhysicalReadback le sem cache (FILE_FLAG_NO_BUFFERING),
   assert.equal(okResult.ok, true, JSON.stringify(okResult));
   assert.equal(okResult.bypassedCache, true, "no Windows precisa ler com FILE_FLAG_NO_BUFFERING");
   assert.equal(okResult.checkedCount, 3);
+  assert.equal(okResult.volumeFlushed, true, "flush de diretorios via FILE_FLAG_BACKUP_SEMANTICS deve funcionar sem admin");
+  const script = buildPhysicalFlashVerifyScript();
+  assert.match(script, /FlushFileBuffers/, "deve descarregar buffers de arquivos/volume antes da releitura fisica");
+  assert.match(script, /FILE_FLAG_BACKUP_SEMANTICS/, "deve fazer flush de diretorios sem exigir administrador");
   assert.ok(okResult.clearedAttributeCount >= 2, `esperava limpar atributos de pasta e arquivo, limpou ${okResult.clearedAttributeCount}`);
   assert.deepEqual(okResult.failures, []);
 

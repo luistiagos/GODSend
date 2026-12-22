@@ -1,7 +1,7 @@
 ---
 fecha_por: dono
-motivo: "Codigo ja corrigido (b63e0bcb) e publicado na 2.12.151, com testes (consoleCrashReportOnConnect.test.cjs, 19/19); falta so a prova de campo. Destrava: o primeiro erro xbox-360-companion/badavatar-console-crash com method = reportConsoleCrashesOnConnectedDevice na telemetria errors, de versao >= 2.12.151 (ou o dono ligar no PC um dispositivo preparado com crashlog.txt). Chegou: mover para concluido/."
-movido_por: Luis Tiago - 2026-12-15 - "coloque o bug em bloqueado então, e quando chegar na telimetria ele vai para fechado, para o pipeline não acabar pegando ele por engano"
+motivo: "Coleta na 2.12.151 (b63e0bcb) endurecida na 2.12.161 (entrega confirmada sem perda offline/timeout/GET-sem-logs, backoff exponencial sem spam de log, limpeza de timer em finally, prioridade de crashlog.txt nas cotas, reconhecimento de pendrives do zip movel antigo via XboxCompanionReady.lua, guarda de concorrencia por drive, log de unreadable e refresh manual sem cache em Jogos Instalados; 33/33 testes verdes); falta publicar >= 2.12.161 e receber o primeiro xbox-360-companion/badavatar-console-crash com method = reportConsoleCrashesOnConnectedDevice em errors (ou testar no PC um pendrive preparado com crashlog.txt) para mover para concluido/."
+movido_por: agente - 2026-12-21 - "Endurecimento da coleta e entrega garantida de crashlog.txt implementado e testado (v2.12.161); falta publicar e confirmar na telemetria de producao"
 ---
 # O `crashlog.txt` do console so e coletado quando o dispositivo e PREPARADO de novo; ligar o pendrive/HD no PC e abrir "Jogos Instalados" nunca o envia
 
@@ -130,3 +130,54 @@ de crashes no console). **Complexidade:** media — logica nova num servico do E
   para o bug de origem (`badavatar-fatal-crash-intercepted-em-jogos-pesados-hd-externo_2026-11-17T22-26`).
 - Ressalva aceita: o coletor relê os logs (ate 512 KB, do cache do SO) a cada varredura em dispositivo preparado e ja
   usado; ver "Portao barato" nas hipoteses descartadas.
+
+## Endurecimento da coleta e entrega garantida (2026-12-21, `v2.12.161`)
+
+Auditoria do fluxo completo da 2.12.151 encontrou lacunas reais que podiam impedir o `crashlog.txt` de chegar a
+telemetria em campo mesmo com o gancho ativo na varredura:
+
+1. **Perda silenciosa permanente em offline/timeout/5xx ou `errorReporting` desligado (`services/fixedBadAvatarPreparationService.ts` + `infrastructure/telemetry.ts`):**
+   - `reportConsoleCrashesOnConnectedDevice` (e `reportConsoleCrashArtifacts` no preparo) chamavam `reportError(...)`
+     (fire-and-forget) e gravavam **imediatamente** em `<userData>/console-crash-reports.json` antes de o POST terminar.
+   - Se o cliente ligasse o pendrive sem internet, com o Wi-Fi reconectando, erro 5xx ou estourando o timeout curto de
+     `5 s` ao subir um payload grande (`256 KB` do log da sessao + ate `512 KB` de dumps), o `crashlog.txt` ficava
+     marcado em disco como "ja enviado" para sempre; alem disso, o fallback `GET` de `telemetry.ts` descartava `logs`
+     (justamente o conteudo do `crashlog.txt`), e `seenErrors` em memoria bloqueava novas tentativas na mesma sessao.
+   - **Correcao:** `telemetry.ts` exporta `reportErrorWithResult()` (retorna `Promise<boolean>` apenas em `HTTP 2xx`, com
+     `timeoutMs` configuravel — `15 s` na varredura passiva e `4 s` no preparo —, `clearTimeout` em `finally`,
+     `allowGetFallback: false` para nunca perder `logs`, e limpeza de `seenErrors` quando falha).
+     `fixedBadAvatarPreparationService.ts` so grava em `console-crash-reports.json` apos `delivered === true`; em falha,
+     aplica backoff exponencial (`60 s` ate `5 min`, sem spam no log e furado imediatamente por dump novo) e tenta de
+     novo quando a rede volta ou na proxima abertura.
+2. **Logs rotineiros podendo expulsar `crashlog.txt` das cotas (`infrastructure/consoleCrashArtifacts.ts`):**
+   - A ordenacao pura por `mtime` antes de `MAX_ARTIFACTS = 12` / `MAX_TOTAL_BYTES = 512 KB` permitia que logs
+     rotineiros mais novos em `Aurora/Data/Logs/` expulsassem o `crashlog.txt` antes de ele ser lido.
+   - **Correcao:** registros de falha reais (`isConsoleCrashRecord`) sao selecionados primeiro na cota, mantendo a
+     ordenacao cronologica decrescente no retorno.
+3. **Pendrives de zip movel anterior a v10 sem `.xbox-downloader/` (`infrastructure/consoleCrashArtifacts.ts`):**
+   - `preparedByThisApp` aceitava apenas marcadores em `.xbox-downloader/` e `Aurora/User/`. Pendrives de zips moveis
+     anteriores a v10 em que o extrator Android omitiu `.xbox-downloader/` (como no chamado `#611`) eram ignorados ao
+     serem ligados no PC.
+   - **Correcao:** reconhece tambem `Aurora/User/Scripts/Content/Filters/XboxCompanionReady.lua` (arquivo exclusivo
+     deste app) com a mesma protecao anti-junction/symlink em toda a cadeia de diretorios.
+4. **Concorrencia por dispositivo, `unreadable` silenciado e refresh manual com cache (`services/fixedBadAvatarPreparationService.ts`, `ipc/browseHandlers.ts`, `preload.ts`, `renderer/components/UsbGamesPage.tsx`):**
+   - Adicionada guarda `inFlightConnectedDeviceCrashReports` por raiz normalizada para evitar envios duplicados em
+     chamadas concorrentes; `collection.unreadable` agora vai ao log uma vez; e o botao **Atualizar** de **Jogos
+     Instalados** passa `{ fresh: manual }` para `browse:get-installed-games` -> `scanUsbAndLocalGames(forceRefresh)`,
+     furando o cache de 15 s quando o usuario conecta o pendrive e clica em atualizar.
+
+### Verificacao (`v2.12.161`)
+
+- `tests/unit/telemetry.test.cjs` (novo) + novos cenarios em `tests/unit/consoleCrashArtifacts.test.cjs` e
+  `tests/unit/consoleCrashReportOnConnect.test.cjs`: **33/33** verdes.
+- **E2E real em Electron 42 + Chromium + servidor HTTP `/logErr` local** (`tests/electron/console-crashlog-on-connect-e2e.cjs`):
+  **PASS** (4 cenarios em 3 sessoes Electron reais, `posts=4`, `gets=0`, `pageErrors=0`), exercitando
+  `UsbGamesPage.tsx` -> `preload.js` -> `browseHandlers.js` -> `localGameScannerService.js` ->
+  `fixedBadAvatarPreparationService.js` -> `consoleCrashArtifacts.js` -> `telemetry.js` -> HTTP POST real:
+  1. Servidor `503`: `POST /logErr` com `crashlog.txt` (sem cair em `GET` sem logs e sem gravar `console-crash-reports.json`).
+  2. Recuperacao (`200`) ao reabrir o Electron: `POST /logErr` confirmado com `crashlog.txt` + `debug.log` (mesmo com 15 logs rotineiros mais novos de 60 KB), gravacao em `console-crash-reports.json`, linha `BADAVATAR_CRASH` no log real em `userData/logs/` e zero reenvio no botao **Atualizar** ou na 3a abertura do app.
+  3. Hot-plug na janela do cache de 15 s de pendrive do zip movel antigo (sem `.xbox-downloader/`, so `XboxCompanionReady.lua`) + pendrive estrangeiro: clicar **Atualizar** (`fresh: true`) exibe o novo jogo imediatamente, envia o `crashlog.txt` do zip movel e nunca vaza o pendrive estrangeiro.
+  4. Nova queda no mesmo pendrive: clicar **Atualizar** envia o novo `crashlog.txt`.
+- `npm --prefix src/electron-app run test:safety` (`tsc` + `renderer:typecheck` + todos os unit tests) + `go test ./src/server/...`.
+- Para fechar em `concluido/`: publicar `>= 2.12.161` e confirmar o primeiro `xbox-360-companion/badavatar-console-crash`
+  com `method = reportConsoleCrashesOnConnectedDevice` em `errors` (ou ligar no PC um pendrive preparado com `crashlog.txt`).

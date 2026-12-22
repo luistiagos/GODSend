@@ -23,6 +23,18 @@ export interface TelemetryPayload {
   logs: string[];
 }
 
+export interface SendTelemetryOptions {
+  /** Timeout per HTTP attempt in milliseconds (defaults to 5000). */
+  timeoutMs?: number;
+  /** Whether to fall back to GET without logs when POST fails (defaults to true). */
+  allowGetFallback?: boolean;
+}
+
+export interface ReportErrorOptions extends SendTelemetryOptions {
+  /** Skip in-memory `component|message` deduplication when the caller manages its own persistence. */
+  skipSessionDedup?: boolean;
+}
+
 /**
  * Reads the tail of the current session log file up to MAX_LOG_BYTES.
  */
@@ -58,63 +70,161 @@ function capLog(log: string): string {
   return log;
 }
 
+function buildPayload(
+  component: string,
+  file: string,
+  method: string,
+  message: string,
+  pageUrl = "",
+  extraLogs: string[] = []
+): TelemetryPayload {
+  let msg = message || "";
+  if (msg.length > MAX_MESSAGE_CHARS) {
+    msg = msg.slice(0, MAX_MESSAGE_CHARS);
+  }
+
+  const logs: string[] = [];
+  const logTail = readLogTail();
+  if (logTail) logs.push(logTail);
+
+  for (const log of extraLogs) {
+    if (logs.length >= 20) break;
+    logs.push(capLog(log));
+  }
+
+  const appVersion = getAppVersion();
+  const platform = `${process.platform}/${process.arch}/${os.release()}`;
+
+  return {
+    project: `xbox-360-companion/${component}`,
+    file: file || "unknown",
+    method: method || "unknown",
+    message: msg,
+    user_agent: `ElectronApp v${appVersion}`,
+    platform,
+    screen: "",
+    page_url: pageUrl || "",
+    logs,
+  };
+}
+
 /**
- * Sends a telemetry payload to the endpoint using POST, falling back to GET on failure.
+ * Sends a telemetry payload to the endpoint using POST, optionally falling back to GET on failure.
+ * Returns true only when the server accepted the request (HTTP 2xx).
  */
-async function send(payload: TelemetryPayload): Promise<void> {
+async function send(payload: TelemetryPayload, options: SendTelemetryOptions = {}): Promise<boolean> {
   const customEndpoint = getConfiguredErrorReportingEndpoint();
   const endpoint = customEndpoint || DEFAULT_ENDPOINT;
+  const timeoutMs =
+    typeof options.timeoutMs === "number" && options.timeoutMs > 0 ? options.timeoutMs : TIMEOUT_MS;
+  const allowGetFallback = options.allowGetFallback !== false;
 
   // Try POST
-  try {
+  {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
 
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-
-    clearTimeout(timer);
-    if (res.ok) {
-      console.log(`[Telemetry] Error reported successfully via POST to ${endpoint}`);
-      return;
+      if (res.ok) {
+        console.log(`[Telemetry] Error reported successfully via POST to ${endpoint}`);
+        return true;
+      }
+      if (allowGetFallback) {
+        console.warn(`[Telemetry] POST returned status ${res.status}, trying GET fallback`);
+      } else {
+        console.warn(`[Telemetry] POST returned status ${res.status} (GET fallback disabled to preserve logs)`);
+        return false;
+      }
+    } catch (err: any) {
+      if (allowGetFallback) {
+        console.warn("[Telemetry] POST failed, trying GET fallback:", err.message || String(err));
+      } else {
+        console.warn("[Telemetry] POST failed (GET fallback disabled to preserve logs):", err.message || String(err));
+        return false;
+      }
+    } finally {
+      clearTimeout(timer);
     }
-    console.warn(`[Telemetry] POST returned status ${res.status}, trying GET fallback`);
-  } catch (err: any) {
-    console.warn("[Telemetry] POST failed, trying GET fallback:", err.message || String(err));
   }
 
   // Fallback GET (no logs)
-  try {
+  {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const u = new URL(endpoint);
+      u.searchParams.set("project", payload.project);
+      u.searchParams.set("file", payload.file);
+      u.searchParams.set("method", payload.method);
+      u.searchParams.set("message", payload.message);
+      u.searchParams.set("user_agent", payload.user_agent);
+      u.searchParams.set("platform", payload.platform);
+      u.searchParams.set("screen", payload.screen);
+      u.searchParams.set("page_url", payload.page_url);
 
-    const u = new URL(endpoint);
-    u.searchParams.set("project", payload.project);
-    u.searchParams.set("file", payload.file);
-    u.searchParams.set("method", payload.method);
-    u.searchParams.set("message", payload.message);
-    u.searchParams.set("user_agent", payload.user_agent);
-    u.searchParams.set("platform", payload.platform);
-    u.searchParams.set("screen", payload.screen);
-    u.searchParams.set("page_url", payload.page_url);
+      const res = await fetch(u.toString(), {
+        method: "GET",
+        signal: controller.signal,
+      });
 
-    const res = await fetch(u.toString(), {
-      method: "GET",
-      signal: controller.signal,
-    });
-
-    clearTimeout(timer);
-    if (res.ok) {
-      console.log("[Telemetry] Error reported successfully via GET fallback");
-    } else {
+      if (res.ok) {
+        console.log("[Telemetry] Error reported successfully via GET fallback");
+        return true;
+      }
       console.error(`[Telemetry] GET fallback returned status ${res.status}`);
+      return false;
+    } catch (err: any) {
+      console.error("[Telemetry] GET fallback failed:", err.message || String(err));
+      return false;
+    } finally {
+      clearTimeout(timer);
     }
-  } catch (err: any) {
-    console.error("[Telemetry] GET fallback failed:", err.message || String(err));
+  }
+}
+
+/**
+ * Report an error and resolve with whether the server accepted it (HTTP 2xx).
+ * Never throws. Releases the in-memory dedup key when delivery fails so callers
+ * (such as connected-device crashlog uploads) can safely retry once connectivity returns.
+ */
+export async function reportErrorWithResult(
+  component: string,
+  file: string,
+  method: string,
+  message: string,
+  pageUrl = "",
+  extraLogs: string[] = [],
+  options: ReportErrorOptions = {}
+): Promise<boolean> {
+  const dedupKey = `${component}|${message}`;
+  const trackDedup = options.skipSessionDedup !== true;
+  try {
+    const enabled = getConfiguredErrorReporting();
+    if (!enabled) return false;
+
+    if (trackDedup) {
+      if (seenErrors.has(dedupKey)) return false;
+      seenErrors.add(dedupKey);
+    }
+
+    const payload = buildPayload(component, file, method, message, pageUrl, extraLogs);
+    const delivered = await send(payload, options);
+    if (!delivered && trackDedup) {
+      seenErrors.delete(dedupKey);
+    }
+    return delivered;
+  } catch (err) {
+    if (trackDedup) {
+      seenErrors.delete(dedupKey);
+    }
+    console.error("[Telemetry] Error reporting failed in wrapper:", err);
+    return false;
   }
 }
 
@@ -139,37 +249,10 @@ export function reportError(
     if (seenErrors.has(dedupKey)) return;
     seenErrors.add(dedupKey);
 
-    let msg = message || "";
-    if (msg.length > MAX_MESSAGE_CHARS) {
-      msg = msg.slice(0, MAX_MESSAGE_CHARS);
-    }
-
-    const logs: string[] = [];
-    const logTail = readLogTail();
-    if (logTail) logs.push(logTail);
-
-    for (const log of extraLogs) {
-      if (logs.length >= 20) break;
-      logs.push(capLog(log));
-    }
-
-    const appVersion = getAppVersion();
-    const platform = `${process.platform}/${process.arch}/${os.release()}`;
-
-    const payload: TelemetryPayload = {
-      project: `xbox-360-companion/${component}`,
-      file: file || "unknown",
-      method: method || "unknown",
-      message: msg,
-      user_agent: `ElectronApp v${appVersion}`,
-      platform,
-      screen: "",
-      page_url: pageUrl || "",
-      logs,
-    };
+    const payload = buildPayload(component, file, method, message, pageUrl, extraLogs);
 
     if (terminal) {
-      // For terminal errors (e.g. uncaughtExceptions), we use synchornous await
+      // For terminal errors (e.g. uncaughtExceptions), we fire immediately
       // to give the network operation a chance to run before exiting.
       send(payload).catch((e) => console.error("[Telemetry] Terminal send failed:", e));
     } else {

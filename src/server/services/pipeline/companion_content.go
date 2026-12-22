@@ -211,6 +211,14 @@ func ripFolderName(xexFolder, extDir string) string {
 // first payload is written (ensureLocalTreesFit): copyTreeLocal checks one tree at a time, and
 // ~8 GB of install disc would otherwise stay on a device with no room left for the game.
 func (s *Service) installCompanionDiscContent(gameName, extDir, gameFolder, folderName string, xboxConn *models.XboxConnection) error {
+	return s.installCompanionDiscContentWithExtraLocalTrees(gameName, extDir, gameFolder, folderName, nil, xboxConn)
+}
+
+// installCompanionDiscContentWithExtraLocalTrees is installCompanionDiscContent with additional
+// source->destination trees (e.g. an already-extracted GOD folder) included in the upfront local
+// free-space check so a multi-gigabyte install disc is never left behind when the main game does
+// not fit alongside it.
+func (s *Service) installCompanionDiscContentWithExtraLocalTrees(gameName, extDir, gameFolder, folderName string, extraLocalTrees map[string]string, xboxConn *models.XboxConnection) error {
 	payloads := helpers.FindCompanionContentPayloads(extDir, gameFolder)
 	if gameFolder != "" && (extDir == "" || !utils.WithinAnyDir(gameFolder, []string{extDir})) {
 		// A disc extracted from an ISO for the XEX path lands beside extDir (outputRoot), and a
@@ -257,6 +265,11 @@ func (s *Service) installCompanionDiscContent(gameName, extDir, gameFolder, fold
 			}
 			for _, d := range discs {
 				trees[d.dir] = s.localXEXDir(xboxConn.LocalRoot, d.folderName)
+			}
+		}
+		for src, dst := range extraLocalTrees {
+			if src != "" && dst != "" {
+				trees[src] = dst
 			}
 		}
 		if err := s.ensureLocalTreesFit(xboxConn, trees); err != nil {

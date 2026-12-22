@@ -89,7 +89,7 @@ contextBridge.exposeInMainWorld("godsendApi", {
   listXboxDrives:           () => ipcRenderer.invoke("xbox:list-drives"),
 
   browseGetGames:           (payload: any) => ipcRenderer.invoke("browse:get-games", payload),
-  browseGetInstalledGames:  () => ipcRenderer.invoke("browse:get-installed-games"),
+  browseGetInstalledGames:  (options?: { fresh?: boolean }) => ipcRenderer.invoke("browse:get-installed-games", options),
   browseGetReleaseGroups:   (payload: any) => ipcRenderer.invoke("browse:get-release-groups", payload),
   browseFetchCover:         (name: string) => ipcRenderer.invoke("browse:fetch-cover", name),
   browseGetCoverHints:      (names: string[]) => ipcRenderer.invoke("browse:get-cover-hints", names),

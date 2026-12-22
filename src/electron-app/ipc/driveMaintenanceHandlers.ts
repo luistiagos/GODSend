@@ -102,7 +102,11 @@ export function register(ipcMain: IpcMain): void {
   ipcMain.handle("tools:drive-eject", async (_event, rootPath: string) => {
     try {
       const result = await safelyEjectWindowsDrive(rootPath);
-      if (!result.ok && result.error) {
+      if (result.ok) {
+        invalidateUsbDriveListCache();
+        return result;
+      }
+      if (result.error) {
         appendAppEvent("usb", `tools:drive-eject falhou (${rootPath}): ${result.error}`);
         return { ...result, error: formatErrorForUser(result.error, { area: "drive-maintenance", driveRoot: rootPath }) };
       }

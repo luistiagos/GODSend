@@ -284,3 +284,54 @@ func (d *Deps) handleToolsWindowsUSBDrives(w stdhttp.ResponseWriter, r *stdhttp.
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(res)
 }
+
+// POST /tools/windows-usb-eject  (body JSON {"root":"E:\\"} or query ?root=E:\)
+// Safely flushes, dismounts, and ejects a USB flash drive or external USB HDD
+// via Win32 PnP (CM_Request_Device_EjectW), independent of Windows display language.
+func (d *Deps) handleToolsWindowsUSBEject(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	if r.Method != stdhttp.MethodPost {
+		jsonError(w, 405, "POST required")
+		return
+	}
+	root := strings.TrimSpace(r.URL.Query().Get("root"))
+	if root == "" && r.Body != nil {
+		var body struct {
+			Root string `json:"root"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err == nil {
+			root = strings.TrimSpace(body.Root)
+		}
+	}
+	if root == "" {
+		jsonError(w, 400, "missing root parameter")
+		return
+	}
+	res := usb.EjectWindowsUSB(root)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(res)
+}
+
+// POST /tools/windows-usb-flush  (body JSON {"root":"E:\\"} or query ?root=E:\)
+// Flushes cached volume buffers (FAT32 directories, FAT table, FSInfo) for a safe USB drive.
+func (d *Deps) handleToolsWindowsUSBFlush(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	if r.Method != stdhttp.MethodPost {
+		jsonError(w, 405, "POST required")
+		return
+	}
+	root := strings.TrimSpace(r.URL.Query().Get("root"))
+	if root == "" && r.Body != nil {
+		var body struct {
+			Root string `json:"root"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err == nil {
+			root = strings.TrimSpace(body.Root)
+		}
+	}
+	if root == "" {
+		jsonError(w, 400, "missing root parameter")
+		return
+	}
+	res := usb.FlushWindowsUSBVolume(root)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(res)
+}

@@ -103,7 +103,7 @@ Primeira reprodução de ponta a ponta, em cliente. A seção "Sintoma" dizia qu
 
 ## Critérios para fechar
 - [x] Definitive 1.5.1 instala num destino vazio, com os 4 PIRS em `Content/0000000000000000/545408A7/00000002/` (medido em 2026-12-13, seção abaixo)
-- [ ] Teste automatizado do formato "XEX na raiz + `Content/` ao lado"
+- [x] Teste automatizado do formato "XEX na raiz + `Content/` ao lado" (`infrastructure/helpers/root_content_test.go`, `services/pipeline/root_content_manifest_test.go`, `services/pipeline/iso_root_content_test.go`, `infrastructure/ftp/transfer_xex_test.go`)
 - [ ] Boot no console
 
 ## Correção aplicada — 2026-12-02 (sem versão publicada)
@@ -220,3 +220,32 @@ A causa raiz e a correção estão nas seções acima ("Causa raiz", "Correção
 ### Sessões seguintes
 - dev: nenhuma (sem task).
 - teste: nenhuma (sem task).
+
+---
+
+## Auditoria e fechamento dos riscos residuais — 2026-12-21 (v2.12.164)
+
+Auditoria do código em HEAD sobre os riscos deixados em aberto pelas revisões de 2026-12-02/03 e pela medição de 2026-12-13 encontrou e corrigiu quatro defeitos/lacunas reais no código do backend Go:
+
+1. **`TransferXEX` (`src/server/infrastructure/ftp/client.go`) nunca criava subdiretórios no FTP (`fc.MakeDir`) e não tinha teste automatizado:**
+   - Diferente de `TransferGame` e `TransferContent`, o `filepath.Walk` de `TransferXEX` retornava `nil` em todo `info.IsDir()` sem chamar `fc.MakeDir(remote)`. Num rip como o GTA V Definitive 1.5.1 (que tem `sfx/` na raiz ao lado do `default.xex`), o `STOR /Hdd1/Games/.../sfx/...` falhava em qualquer servidor FTP que exige a pasta criada (como a Aurora).
+   - **Correção:** `TransferXEX` passa a chamar `fc.MakeDir(base + "/" + rel)` para cada subdiretório real (`rel != "."`) após pular `utils.NonGameFolders(xexFolder)` (mantendo `Content/` e discos aninhados fora de `MKD` e `STOR`).
+   - **Prova:** novo `src/server/infrastructure/ftp/transfer_xex_test.go` com servidor FTP local estrito (recusa `STOR` com `550` se o diretório pai não recebeu `MKD`), comprovando upload de `default.xex`, `xbox360a.rpf`, `sfx/resident.rpf` e `sfx/nested/voice.rpf` com criação de `sfx/` e `sfx/nested/`, sem criar nem enviar `Content/` nem `Disc2/`.
+
+2. **Save de terceiro (`00000001/SGTA50001`) da Definitive 1.5.1 era copiado para o perfil zero (`Content/0000000000000000/545408A7/00000001/`):**
+   - Ponto de atenção registrado na 2ª revisão (2026-12-02), confirmado na medição de ponta a ponta (2026-12-13) e listado no plano de teste (2026-12-14). Em Xbox 360, `00000001` (`XCONTENTTYPE_SAVEDGAME`) é save vinculado a um perfil específico (`E000...`), nunca conteúdo compartilhado sob `0000000000000000`.
+   - **Correção:** `describePayload` em `src/server/infrastructure/helpers/multi_disc.go` descarta `00000001` (`savedGameContentTypeDir`), preservando `00000002` (Disco 1 + DLCs), `00009000` (itens de avatar), `000B0000` (TU 9) e demais conteúdos compartilhados; `utils.NonGameFolders` segue mantendo `Content/` fora de `Games/<jogo>/`, então o save de terceiro não vai nem para `Content/` nem para a pasta do jogo.
+   - **Prova:** `TestFindCompanionContentPayloadsSkipsSavedGamesInProfileZero` (`root_content_test.go`) e `TestRootRipDefinitiveLayoutSkipsForeignSaveAndKeepsInstallAndTU` (`root_content_manifest_test.go`).
+
+3. **Pacote GOD com disco complementar ao lado (`huggingface.go`) não incluía a árvore GOD na checagem prévia de espaço local (`ensureLocalTreesFit`):**
+   - Risco registrado na 2ª revisão (2026-12-02): `installCompanionDiscContent` recebia `folderName = ""` e conferia apenas o espaço do payload, podendo gravar ~8 GB do Disco 1 e falhar na cópia do GOD em seguida.
+   - **Correção:** extraído `localGODDir` em `local_install.go` e adicionado `installCompanionDiscContentWithExtraLocalTrees` em `companion_content.go`; o ramo GOD de `huggingface.go` passa a incluir `{filepath.Join(godDir, titleID): s.localGODDir(...)}` na conferência prévia de espaço.
+   - **Prova:** `TestGODWithCompanionInstallDiscChecksCombinedSpaceBeforeWriting` (`root_content_manifest_test.go`).
+
+4. **Paridade do caminho ISO genérico na Minerva (`src/server/services/pipeline/minerva.go`):**
+   - O ramo ISO de `ProcessMinervaGeneric` não chamava `installCompanionDiscContent(gameName, extDir, "", "", xboxConn)` antes de `convertAndFinalizeGODResilient` (diferente de `digital.go` e `pipeline.go`). Alinhado agora.
+
+### Limite explícito de validação (hardware Xbox 360)
+
+- Todos os testes automatizados Go (`utils`, `infrastructure/helpers`, `infrastructure/ftp`, `services/pipeline`, `main_test.go`) e os builds do backend (`npm run build:server`, Windows x64 e 32-bit) foram executados e aprovados na `v2.12.164`.
+- O critério 2 (*Teste automatizado do formato*) foi fechado; permanece aberto apenas o boot do GTA V Definitive 1.5.1 em console Xbox 360 físico (`fecha_por: dono`), razão pela qual a pasta permanece em `bloqueado/` até confirmação do dono ou do chamado #473.

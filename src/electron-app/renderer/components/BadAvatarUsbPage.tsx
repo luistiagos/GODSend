@@ -910,21 +910,26 @@ export default function BadAvatarUsbPage({
               <ol className="mt-2.5 list-decimal space-y-1.5 pl-4 text-muted-foreground">
                 <li>
                   <strong>Ejete com segurança antes de tirar do PC:</strong> sempre clique em{" "}
-                  <strong>Ejetar pendrive com segurança</strong> ao terminar (ou use &quot;Remover Hardware com Segurança&quot; no Windows). Puxar o pendrive direto pode deixar a gravação incompleta.
+                  <strong>Ejetar pendrive com segurança</strong> ao terminar e aguarde a confirmação verde (isso garante que o Windows grave todas as pastas e desligue o HD externo ou pendrive corretamente). Puxar direto pode deixar a gravação incompleta.
                 </li>
                 <li>
-                  <strong>Use a entrada USB frontal e deixe só este pendrive conectado:</strong> desconecte outros pendrives ou HDs USB do console durante a ativação.
+                  <strong>Confira em Armazenamento se o console reconhece o pendrive ou HD:</strong> vá em{" "}
+                  <em>Configurações &gt; Sistema &gt; Armazenamento</em>. Ele deve aparecer como{" "}
+                  <strong>Dispositivo USB</strong>. Se um <strong>HD externo</strong> não aparecer na lista, teste uma entrada USB traseira do console, troque o cabo USB (sem extensores/hubs) ou use um cabo Y / fonte própria, pois algumas entradas fornecem pouca energia. Se aparecer como <strong>Não Formatado</strong>, prepare novamente marcando <strong>Formatar antes</strong>.
+                </li>
+                <li>
+                  <strong>Use só este dispositivo conectado na ativação:</strong> desconecte outros pendrives ou HDs USB do console durante o boot.
                 </li>
                 <li>
                   <strong>Desative o Login Automático:</strong> aperte o <strong>Botão Guia</strong> do controle &gt;{" "}
                   <em>Configurações &gt; Perfil &gt; Preferências de Entrada &gt; Login Automático: Desativado</em>, para o Xbox parar na tela de perfis.
                 </li>
                 <li>
-                  <strong>Se não aparecer na 1ª tentativa, troque de porta USB e reinicie:</strong> desligue o console completamente, conecte na outra entrada USB frontal e ligue sem internet. Se preferir, ligue o console primeiro, aguarde a tela de perfis e só então conecte o pendrive.
+                  <strong>Se não aparecer na 1ª tentativa, troque de porta USB e reinicie:</strong> desligue o console completamente, conecte em outra entrada USB e ligue sem internet. Se preferir, ligue o console primeiro, aguarde a tela de perfis e só então conecte o pendrive ou HD.
                 </li>
                 <li>
-                  <strong>Se aparecer &quot;0 KB&quot; em Armazenamento &gt; Dispositivo USB:</strong> teste o pendrive em{" "}
-                  <strong>Jogos Instalados &gt; Testar Capacidade</strong> (para descartar pendrive com capacidade falsificada) ou formate o pendrive pelo próprio Xbox 360 (<em>Configurações &gt; Sistema &gt; Armazenamento &gt; Dispositivo USB &gt; aperte Y &gt; Formatar</em>, <strong>não</strong> escolha &quot;Configurar Agora&quot;) e prepare novamente aqui <strong>sem</strong> marcar &quot;Formatar antes&quot;.
+                  <strong>Se aparecer &quot;0 KB&quot; em Armazenamento &gt; Dispositivo USB:</strong> teste o dispositivo em{" "}
+                  <strong>Jogos Instalados &gt; Testar Capacidade</strong> (para descartar pendrive com capacidade falsificada) ou formate-o pelo próprio Xbox 360 (<em>Configurações &gt; Sistema &gt; Armazenamento &gt; Dispositivo USB &gt; aperte Y &gt; Formatar</em>, <strong>não</strong> escolha &quot;Configurar Agora&quot;) e prepare novamente aqui <strong>sem</strong> marcar &quot;Formatar antes&quot;.
                 </li>
                 <li>
                   <strong>Console sem Disco Rígido e sem memória interna (4 GB):</strong> modelos sem nenhum armazenamento interno não leem perfis gravados diretamente no pendrive comum.

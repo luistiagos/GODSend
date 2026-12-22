@@ -1,6 +1,6 @@
 ---
 fecha_por: dono
-movido_por: triagem - 2026-12-16 - "Bug corrigido que volta: conferir a versao do cliente e reabrir"
+movido_por: Luis Tiago - 2026-12-21 - "envie o bug para implementado . caso o erro volte reabriremos ele"
 motivo: "o crash acontece no console (DashLaunch exchandler) com release de GTA V fora do catalogo copiada sem o Companion; so o crashlog.txt do cliente do #611 ou um teste num console real isolam a causa, e esta maquina nao tem console"
 ---
 # Bug: Jogos pesados (`GTA V`, `Red Dead Redemption`) fecham com `"fatal interceptor crash"` em HD externo preparado no BadAvatar (jogos leves abrem)
@@ -230,3 +230,36 @@ Nenhuma (`bloqueado`). O que destrava, e quem faz:
 ### Sessoes seguintes
 
 - Nenhuma nesta execucao (zero tasks).
+
+## Análise binária e mitigação preventiva aplicada — 2026-12-21 (`v2.12.159`, `ready-to-play-v9`)
+
+**Status:** mitigação preventiva + reforço de coleta implementados e testados offline; movido para `implementado/` a pedido do dono em 2026-12-21 (`v2.12.159`, `ready-to-play-v9`) — caso o erro volte em versão `>= 2.12.159` (ou chegue `crashlog.txt`), reabrir com a evidência.
+
+### Novo achado comprovado no binário da Aurora (`Aurora/default.xex` 0.7b Rev1655)
+
+Os dois planejamentos anteriores (2026-12-14 e 2026-12-18) descartaram conflito de plugin residente checando apenas `plugin1..5` no `launch.ini`. A decifração e inspeção direta de `src/electron-app/assets/badavatar-1.3/Aurora/default.xex` (base `0x82000000`) provou que **a própria Aurora carrega um plugin de sistema residente em todo boot**:
+
+- **`0x823B7B48` (`r25 = 0x8213E1E4 = "1"`) → `0x823B9074`:** `PluginLoadAtBoot` é registrado em `Config.SystemSettings` com valor padrão **`"1"`** (assim como `PluginLiNK` em `0x823B90D0`, `PluginHUDRSS` em `0x823B912C` e `PluginScreenCapture` em `0x823B9188`).
+- **`0x8238045C` → `0x822C2258` → `0x82388B50` → `0x8238A5D4`:** no boot (`r4 = 1`), a Aurora consulta `PluginLoadAtBoot` e, quando igual a `1`, carrega **`game:\Plugins\Nova.xex`** (`245.760 B`, `ImageBase = 0x91A00000`, `EntryPoint = 0x91A70170`) como DLL de sistema residente — confirmado também no `Aurora/Data/Logs/debug.log` empacotado (`Module Loaded: Nova.xex`).
+- **Independência de recursos essenciais:** quando `PluginLoadAtBoot == "0"` e `r27 == 1` (boot), `0x822C2330` (`bne cr6, 0x822C2340`) pula `LoadNova` (`0x82388B50`). O servidor FTP (`FtpDll.xex`, módulo `2` em `0x8238048C`), o carregamento de capas, os bancos SQLite, os scripts Lua do Companion e o carregamento manual do Nova em **Settings > Modules > Nova** (`r27 == 0`) permanecem intactos.
+- **Relevância (H6):** o `Nova.xex` permanece residente em `0x91A00000` durante a execução de todos os jogos (HUD/MiniBlades, captura de tela, LiNK, WebUI) e é causa conhecida de `Fatal Crash Intercepted` em jogos pesados (`GTA V`, `Red Dead Redemption`, `Assassin's Creed`). Continua classificada como hipótese (H6) até haver confirmação em console real ou `crashlog.txt`.
+
+### Alterações aplicadas (`v2.12.159`)
+
+1. **`src/electron-app/infrastructure/readyToPlayConfiguration.ts` (`READY_TO_PLAY_CONFIGURATION_VERSION` `"8"` → `"9"`):**
+   - Adicionada `ensureNovaPluginAutoLoadDisabled()` no hook `XboxCompanionReady.lua`: lê `PluginLoadAtBoot` em `SystemSettings`; se já estiver em `'0'`, não altera nada; se estiver diferente de `'0'`, executa `UPDATE SystemSettings SET Value = '0' WHERE Name = 'PluginLoadAtBoot';` (preservando `Id`); se a linha não existir (banco virgem, onde o padrão binário é `'1'`), executa `INSERT OR REPLACE INTO SystemSettings (Name, Value) VALUES ('PluginLoadAtBoot', '0');`.
+   - Usa o mesmo `restartOnce` protegido por `.xbox-downloader/ready-to-play-v9.restart` (zero laço se a escrita não persistir; no 1º boot combina com o cadastro de caminhos em um único reinício, antes do carregamento do `Nova.xex`).
+2. **`src/electron-app/services/preparedDeviceCopy.ts` (`OUTDATED_CONFIGURATION_NOTICE`):**
+   - Aviso de configuração antiga atualizado em linguagem leiga (sem jargão técnico) para mencionar também jogos pesados que fecham sozinhos, orientando a atualização sem formatar.
+3. **`src/electron-app/services/localGameScannerService.ts` (`scanUsbAndLocalGames`, passo 2):**
+   - Passa a chamar `reportConsoleCrashesOnConnectedDevice(r)` (fire-and-forget, guardado pelo marcador `.xbox-downloader/ready-to-play-v*.marker` e recusa de links/junctions) também nos volumes com pastas Xbox descobertos pelo fallback de letras do Windows (`D:\`–`Z:\`), fechando a lacuna caso um HD externo escape da enumeração USB do passo 1.
+4. **Testes e documentação:**
+   - `src/electron-app/tests/unit/readyToPlayConfiguration.test.cjs`: execução real em Lua (`fengari` + `sql.js`) + verificação de sintaxe Lua 5.1 (`luaparse`) cobrindo banco virgem, atualização de `'1'` → `'0'` preservando `Id`, proteção anti-laço, falhas SQL e pendrive não identificado.
+   - `src/electron-app/tests/unit/preparedDeviceCopy.test.cjs`: validação do aviso sem jargão técnico.
+   - `src/electron-app/tests/unit/consoleCrashReportOnConnect.test.cjs`: validação da coleta de `crashlog.txt` no passo 2 de fallback.
+   - Atualizados `docs/READY-TO-PLAY-AURORA.md`, `AGENTS.md`, `CHANGELOG.md` e versão `2.12.159` nos 4 locais obrigatórios.
+
+### O que ainda falta para fechar (`concluido/`)
+
+- [ ] Publicar `v2.12.159` e (para o caminho do celular, #611) remontar e republicar o `badavatar-1.3.zip` com `ready-to-play-v9`.
+- [ ] Testar `GTA V` / `Red Dead Redemption` em console Xbox 360 físico com pendrive/HD preparado na `v2.12.159` (`ready-to-play-v9`), ou analisar o `crashlog.txt` real caso o crash ainda aconteça (separando H1, H2, H4, H5 e H6).

@@ -1,6 +1,6 @@
 {
   "name": "xbox-360-companion",
-  "version": "2.12.158",
+  "version": "2.12.164",
   "private": true,
   "description": "Xbox 360 Companion — Go backend + Electron desktop app",
   "scripts": {
@@ -19,6 +19,7 @@
     "build:server:linux:amd64": "npm run build:server:linux:x64",
     "build:server:linux:arm64": "mkdir -p dist && GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -C src/server -o ../../dist/godsend-linux-arm64 . && node scripts/verify-go-binaries.js linux-arm64",
     "build:server:android": "node scripts/build-android.js",
+    "build:badavatar:zip": "npm run build:badavatar:zip --prefix src/electron-app",
     "build:electron": "npm run build:win --prefix src/electron-app",
     "build:electron:win:x64": "npm run build:nsis:x64 --prefix src/electron-app",
     "build:electron:win:ia32": "npm run build:nsis:ia32 --prefix src/electron-app",

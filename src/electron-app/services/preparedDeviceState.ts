@@ -22,9 +22,10 @@ const XBOX_FOLDER_INDICATORS = [
 ];
 
 // Qualquer versão do marcador conta: um pendrive preparado numa versão anterior do aplicativo
-// continua sendo um pendrive que este aplicativo preparou. Mesmo critério de
-// `infrastructure/consoleCrashArtifacts.ts`.
-const MARKER_DIRECTORY = ".xbox-downloader";
+// continua sendo um pendrive que este aplicativo preparou. Aceita também a cópia visível em
+// `Aurora/User/` (gravada desde a v10 para sobreviver a extratores/gerenciadores Android que
+// omitem pastas iniciadas por ponto). Mesmo critério de `infrastructure/consoleCrashArtifacts.ts`.
+const MARKER_DIRECTORIES = [".xbox-downloader", "Aurora/User"];
 const MARKER_PATTERN = /^ready-to-play-v\d+\.marker$/i;
 
 const AURORA_EXECUTABLE = "Aurora/default.xex";
@@ -119,13 +120,25 @@ async function hasCompleteProfilePackage(root: string, file: ExploitProfileFile)
   }
 }
 
-async function preparedByThisApp(root: string): Promise<boolean> {
-  try {
-    const entries = await fs.readdir(devicePath(root, MARKER_DIRECTORY), { withFileTypes: true });
-    return entries.some((entry) => entry.isFile() && MARKER_PATTERN.test(entry.name));
-  } catch {
-    return false;
+async function listReadyToPlayMarkers(root: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const directory of MARKER_DIRECTORIES) {
+    try {
+      const entries = await fs.readdir(devicePath(root, directory), { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.isFile() && MARKER_PATTERN.test(entry.name)) {
+          found.push(entry.name);
+        }
+      }
+    } catch {
+      // Diretório ausente ou ilegível: segue para o próximo local de marcador.
+    }
   }
+  return found;
+}
+
+async function preparedByThisApp(root: string): Promise<boolean> {
+  return (await listReadyToPlayMarkers(root)).length > 0;
 }
 
 const CURRENT_MARKER_NAME = path.posix.basename(READY_TO_PLAY_MARKER_PATH).toLowerCase();
@@ -139,9 +152,8 @@ const CURRENT_MARKER_NAME = path.posix.basename(READY_TO_PLAY_MARKER_PATH).toLow
  */
 export async function hasOutdatedReadyToPlayConfiguration(driveRoot: string): Promise<boolean> {
   try {
-    const entries = await fs.readdir(devicePath(deviceRoot(driveRoot), MARKER_DIRECTORY), { withFileTypes: true });
-    const markers = entries.filter((entry) => entry.isFile() && MARKER_PATTERN.test(entry.name));
-    return markers.length > 0 && !markers.some((entry) => entry.name.toLowerCase() === CURRENT_MARKER_NAME);
+    const markers = await listReadyToPlayMarkers(deviceRoot(driveRoot));
+    return markers.length > 0 && !markers.some((name) => name.toLowerCase() === CURRENT_MARKER_NAME);
   } catch {
     return false;
   }

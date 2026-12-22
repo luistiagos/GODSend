@@ -32,6 +32,12 @@ const profileFolder = utils.ProfileFolderName
 // package header does not declare one.
 const defaultContentTypeDir = "00000002"
 
+// savedGameContentTypeDir is the STFS content type for per-profile save files (XCONTENTTYPE_SAVEDGAME).
+// Saves belong under a user's profile ID (E000...), never in the shared 0000000000000000 folder;
+// repacks that dump a Content tree beside default.xex can accidentally include the author's own save
+// (e.g. GTA V Definitive 1.5.1's 00000001/SGTA50001), which must not be copied to profile zero.
+const savedGameContentTypeDir = "00000001"
+
 // genericDiscFolderName matches the placeholder folders scene rips use for each disc of a
 // multi-disc release ("Disc2", "DVD 1", "Game Disc", "Disco 2"). They name a position in the release,
 // not a game, so they must never become the name of an installed game.
@@ -184,6 +190,9 @@ func describePayload(dir, folderTitleID, folderTypeDir string) (CompanionContent
 	}
 	if len(typeDir) != 8 || !IsHexString(typeDir) {
 		typeDir = defaultContentTypeDir
+	}
+	if strings.EqualFold(typeDir, savedGameContentTypeDir) {
+		return CompanionContent{}, false
 	}
 	return CompanionContent{Dir: dir, TitleID: titleID, TypeDir: typeDir}, true
 }

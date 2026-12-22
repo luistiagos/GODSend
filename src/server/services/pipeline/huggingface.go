@@ -193,7 +193,15 @@ func (s *Service) ProcessHuggingFaceGameWithErr(gameName string, downloadURL str
 		}
 		// After FindGODPackage the package itself lives under godDir, so excluding godDir
 		// leaves only the other discs of the release for the companion install.
-		if err := s.installCompanionDiscContent(gameName, extDir, godDir, "", xboxConn); err != nil {
+		// Include the GOD tree in the upfront local space check so the install disc is not
+		// written alone when the destination cannot hold both.
+		var godTrees map[string]string
+		if xboxConn != nil && xboxConn.Mode == "local" {
+			godTrees = map[string]string{
+				filepath.Join(godDir, titleID): s.localGODDir(xboxConn.LocalRoot, titleID, resolvedName),
+			}
+		}
+		if err := s.installCompanionDiscContentWithExtraLocalTrees(gameName, extDir, godDir, "", godTrees, xboxConn); err != nil {
 			return err
 		}
 		if xboxConn != nil && xboxConn.Mode == "ftp" {

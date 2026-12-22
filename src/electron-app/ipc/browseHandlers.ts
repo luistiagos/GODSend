@@ -34,9 +34,9 @@ import { scanUsbAndLocalGames } from "../services/localGameScannerService";
 export function register(ipcMain: IpcMain): void {
 
   // ── Get games installed on connected USB drives and local storage ──────────
-  ipcMain.handle("browse:get-installed-games", async () => {
+  ipcMain.handle("browse:get-installed-games", async (_event, options?: { fresh?: boolean }) => {
     try {
-      const games = await scanUsbAndLocalGames();
+      const games = await scanUsbAndLocalGames(options?.fresh === true);
       return { ok: true, games };
     } catch (err: any) {
       const raw = errorMessage(err);

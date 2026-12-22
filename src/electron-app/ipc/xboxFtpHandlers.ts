@@ -25,9 +25,145 @@ import { xboxBuildGameNameMap } from "../services/auroraLibraryService";
 import { backendGet, backendPost } from "../infrastructure/backendHttp";
 import { formatErrorForUser } from "../infrastructure/userFriendlyError";
 import { reportError } from "../infrastructure/telemetry";
+import {
+  classifyFtpBanner,
+  formatFtpTestErrorForUser,
+  inferFtpTestFailure,
+  MISSING_XBOX_IP_MESSAGE,
+  scrubIpAddresses,
+  sortFtpScanCandidates,
+  type FtpScanCandidate,
+} from "../infrastructure/xboxFtpDiscovery";
 
-const MISSING_IP_MSG =
-  "O endereço do seu Xbox 360 ainda não foi configurado. Vá em “Configurações”, informe o IP do videogame e tente novamente.";
+const MISSING_IP_MSG = MISSING_XBOX_IP_MESSAGE;
+
+const FTP_SCAN_CONNECT_TIMEOUT_MS = 2000;
+const FTP_SCAN_BANNER_TIMEOUT_MS  = 2000;
+
+function isCompleteFtpGreeting(buf: string): boolean {
+  const normalized = buf.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  if (!normalized.includes("\n")) return false;
+  const completeLines = normalized
+    .split("\n")
+    .slice(0, -1)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (completeLines.length === 0) return false;
+  const first = completeLines[0];
+  // Multi-line RFC 959 greeting ("220-..." / "421-...") terminates on "220 " / "421 ".
+  if (/^(?:220|421)-/.test(first)) {
+    const code = first.slice(0, 3);
+    return completeLines.some((line) => line === code || line.startsWith(`${code} `));
+  }
+  return true;
+}
+
+/**
+ * Probes one IP:port via TCP and reads the initial FTP greeting banner (220 ...)
+ * so subnet auto-discovery can distinguish Xbox 360 dashboards from routers,
+ * NAS appliances, printers, or non-FTP services listening on port 21.
+ */
+export function probeFtpHost(
+  ip: string,
+  port = 21,
+  connectTimeoutMs = FTP_SCAN_CONNECT_TIMEOUT_MS,
+  bannerTimeoutMs = FTP_SCAN_BANNER_TIMEOUT_MS,
+): Promise<FtpScanCandidate | null> {
+  return new Promise((resolve) => {
+    const sock = new net.Socket();
+    let settled = false;
+    let connected = false;
+    let bannerBuf = "";
+    let bannerTimer: NodeJS.Timeout | null = null;
+
+    const finish = (result: FtpScanCandidate | null) => {
+      if (settled) return;
+      settled = true;
+      if (bannerTimer) {
+        clearTimeout(bannerTimer);
+        bannerTimer = null;
+      }
+      sock.removeAllListeners();
+      sock.on("error", () => {});
+      sock.destroy();
+      resolve(result);
+    };
+
+    const finalizeConnected = (sendQuit: boolean) => {
+      const summary =
+        bannerBuf
+          .replace(/\r\n/g, "\n")
+          .replace(/\r/g, "\n")
+          .split("\n")
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .join(" | ")
+          .slice(0, 256);
+      const classification = classifyFtpBanner(summary);
+      if (sendQuit && !sock.destroyed && sock.writable) {
+        try {
+          sock.write("QUIT\r\n");
+        } catch {
+          // Ignore write errors during polite disconnect.
+        }
+      }
+      finish({ ip, banner: summary, classification });
+    };
+
+    sock.setTimeout(connectTimeoutMs);
+
+    sock.once("connect", () => {
+      connected = true;
+      sock.setTimeout(bannerTimeoutMs);
+      bannerTimer = setTimeout(() => {
+        finalizeConnected(true);
+      }, bannerTimeoutMs);
+    });
+
+    sock.on("data", (chunk: Buffer | string) => {
+      bannerBuf += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+      if (isCompleteFtpGreeting(bannerBuf) || bannerBuf.length >= 1024) {
+        finalizeConnected(true);
+      }
+    });
+
+    sock.once("timeout", () => {
+      if (connected) {
+        finalizeConnected(true);
+      } else {
+        finish(null);
+      }
+    });
+
+    sock.once("end", () => {
+      if (connected) {
+        finalizeConnected(false);
+      } else {
+        finish(null);
+      }
+    });
+
+    sock.once("close", () => {
+      if (!settled) {
+        if (connected) {
+          finalizeConnected(false);
+        } else {
+          finish(null);
+        }
+      }
+    });
+
+    sock.once("error", () => {
+      if (connected && bannerBuf.length > 0) {
+        finalizeConnected(false);
+      } else {
+        finish(null);
+      }
+    });
+
+    sock.connect(port, ip);
+  });
+}
 
 const SCRIPTS_JOB_POLL_MS    = 500;
 const SCRIPTS_JOB_TIMEOUT_MS = 60000;
@@ -92,7 +228,7 @@ export function register(ipcMain: IpcMain): void {
     const ftpUser = (typeof p.ftpUser  === "string" ? p.ftpUser.trim() : "") || getConfiguredFtpUser();
     const ftpPass = (typeof p.ftpPassword === "string" ? p.ftpPassword  : "") || getConfiguredFtpPassword();
 
-    if (!xboxIp) return { ok: false, error: MISSING_IP_MSG };
+    if (!xboxIp) return { ok: false, reason: "missing_ip", error: MISSING_IP_MSG };
 
     const sendDebug = (line: string) => {
       const win = getMainWindow();
@@ -106,18 +242,53 @@ export function register(ipcMain: IpcMain): void {
         for (const line of r.log) sendDebug(line);
       }
       if (!r.ok) {
-        appendAppEvent("FTP", `xbox:ftp-test failed (${xboxIp}): ${(r.log || []).slice(-2).join(" | ")}`);
+        const { reason, rawDetail } = inferFtpTestFailure(r);
+        appendAppEvent("FTP", `xbox:ftp-test failed (${xboxIp}) [stage=${reason}]: ${rawDetail}`);
+        const telemetryMsg = `stage=${reason}: ${scrubIpAddresses(rawDetail, xboxIp)}`;
+        const extraLogs = Array.isArray(r.log) && r.log.length > 0
+          ? [scrubIpAddresses(r.log.slice(-6).join("\n"), xboxIp)]
+          : [];
+        reportError("electron-main", "xboxFtpHandlers.ts", "xbox:ftp-test", telemetryMsg, "", extraLogs, false);
+        return {
+          ok: false,
+          reason,
+          isXbox: false,
+          error: formatFtpTestErrorForUser(reason, rawDetail, (detail) =>
+            formatErrorForUser(detail, { area: "ftp" }),
+          ),
+        };
       }
-      return { ok: r.ok || false, error: r.ok ? undefined : formatErrorForUser("FTP test failed", { area: "ftp" }) };
+      return {
+        ok: true,
+        isXbox: typeof r.isXbox === "boolean" ? r.isXbox : undefined,
+        drives: Array.isArray(r.drives) ? r.drives : undefined,
+      };
     } catch (err: any) {
-      const raw = err.message || String(err);
+      const raw = err?.message || String(err);
       sendDebug(`[TEST] FAILED: ${raw}`);
       appendAppEvent("FTP", `xbox:ftp-test error (${xboxIp}): ${raw}`);
-      return { ok: false, error: formatErrorForUser(err, { area: "ftp" }) };
+      const telemetryMsg = `stage=backend: ${scrubIpAddresses(raw, xboxIp)}`;
+      reportError(
+        "electron-main",
+        "xboxFtpHandlers.ts",
+        "xbox:ftp-test",
+        telemetryMsg,
+        "",
+        err?.stack ? [scrubIpAddresses(String(err.stack), xboxIp)] : [],
+        false,
+      );
+      return {
+        ok: false,
+        reason: "backend",
+        isXbox: false,
+        error: formatFtpTestErrorForUser("backend", raw, (detail) =>
+          formatErrorForUser(detail, { area: "ftp" }),
+        ),
+      };
     }
   });
 
-  // ── FTP Port Scanner (raw TCP — stays Electron-side, no FTP library needed) ─
+  // ── FTP Port Scanner (TCP + banner probe — stays Electron-side) ───────────
   ipcMain.handle("xbox:ftp-scan", async (_event, subnet: string) => {
     if (typeof subnet !== "string" || !/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(subnet.trim())) {
       return { ok: false, error: formatErrorForUser("Invalid subnet", { area: "ftp" }) };
@@ -129,44 +300,49 @@ export function register(ipcMain: IpcMain): void {
       if (win && !win.isDestroyed()) win.webContents.send("godsend-ftp-debug", line);
     };
 
+    const localIp = getLocalIPAddress();
     sendDebug(`[SCAN] Scanning ${subnet}.1 - ${subnet}.254 on port 21...`);
 
-    const found   = [];
-    const BATCH   = 25;
-    const TIMEOUT = 2000;
+    const found: FtpScanCandidate[] = [];
+    const BATCH = 25;
 
     for (let batchStart = 1; batchStart <= 254; batchStart += BATCH) {
       const batchEnd = Math.min(batchStart + BATCH - 1, 254);
       sendDebug(`[SCAN] Probing ${subnet}.${batchStart} - ${subnet}.${batchEnd}...`);
 
-      const promises: Promise<string | null>[] = [];
+      const promises: Promise<FtpScanCandidate | null>[] = [];
       for (let i = batchStart; i <= batchEnd; i++) {
         const ip = `${subnet}.${i}`;
-        promises.push(new Promise((resolve) => {
-          const sock = new net.Socket();
-          sock.setTimeout(TIMEOUT);
-          sock.once("connect", () => { sock.destroy(); resolve(ip); });
-          sock.once("timeout", () => { sock.destroy(); resolve(null); });
-          sock.once("error",   () => { sock.destroy(); resolve(null); });
-          sock.connect(21, ip);
-        }));
+        if (localIp && ip === localIp) continue;
+        promises.push(probeFtpHost(ip, 21, FTP_SCAN_CONNECT_TIMEOUT_MS, FTP_SCAN_BANNER_TIMEOUT_MS));
       }
 
       const results = await Promise.all(promises);
-      for (const ip of results) {
-        if (ip) {
-          found.push(ip);
-          sendDebug(`[SCAN] FOUND: ${ip}:21 is open (FTP)`);
+      for (const candidate of results) {
+        if (!candidate) continue;
+        found.push(candidate);
+        if (candidate.classification === "xbox") {
+          sendDebug(`[SCAN] FOUND (Xbox): ${candidate.ip}:21 — ${candidate.banner}`);
+        } else if (candidate.classification === "unknown") {
+          sendDebug(`[SCAN] FOUND (FTP candidate): ${candidate.ip}:21 — ${candidate.banner}`);
+        } else {
+          sendDebug(`[SCAN] IGNORED (non-Xbox): ${candidate.ip}:21 — ${candidate.banner || "(no FTP 220 banner)"}`);
         }
       }
     }
 
-    if (found.length === 0) {
+    const sorted       = sortFtpScanCandidates(found);
+    const hosts        = sorted.filter((c) => c.classification !== "non-xbox").map((c) => c.ip);
+    const ignoredHosts = sorted.filter((c) => c.classification === "non-xbox").map((c) => c.ip);
+
+    if (hosts.length === 0 && ignoredHosts.length === 0) {
       sendDebug(`[SCAN] No FTP servers found on ${subnet}.0/24.`);
+    } else if (hosts.length === 0) {
+      sendDebug(`[SCAN] Done. No Xbox 360 FTP candidates found (ignored ${ignoredHosts.length} non-Xbox host(s): ${ignoredHosts.join(", ")}).`);
     } else {
-      sendDebug(`[SCAN] Done. Found ${found.length} host(s) with FTP: ${found.join(", ")}`);
+      sendDebug(`[SCAN] Done. Found ${hosts.length} candidate host(s): ${hosts.join(", ")}`);
     }
-    return { ok: true, hosts: found };
+    return { ok: true, hosts, ignoredHosts, candidates: sorted };
   });
 
   // ── Upload Aurora scripts (proxied to Go backend — async tracked) ──────────

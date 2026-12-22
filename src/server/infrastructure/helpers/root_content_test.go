@@ -69,3 +69,43 @@ func TestFindCompanionContentPayloadsFindsTheContentBesideAGameInASubfolder(t *t
 		t.Fatalf("esperava 1 payload em %s, veio %+v", want, payloads)
 	}
 }
+
+// TestFindCompanionContentPayloadsSkipsSavedGamesInProfileZero mirrors GTA V Definitive 1.5.1:
+// alongside the real shared payloads (00000002 Disc 1 + DLC, 00009000 avatar items, 000B0000 TU),
+// the zip includes a third-party save in 00000001/SGTA50001. SavedGame (0x00000001) is profile-bound
+// and must never be copied into the console's shared 0000000000000000 profile folder.
+func TestFindCompanionContentPayloadsSkipsSavedGamesInProfileZero(t *testing.T) {
+	root := t.TempDir()
+	writeRootGameWithInstallDisc(t, root)
+	writeStfsContentPackage(t,
+		filepath.Join(root, "Content", "0000000000000000", "545408A7", "00000001", "SGTA50001"),
+		"545408A7", 0x00000001)
+	writeStfsContentPackage(t,
+		filepath.Join(root, "Content", "0000000000000000", "545408A7", "00009000", "AVATAR01"),
+		"545408A7", 0x00009000)
+	writeStfsContentPackage(t,
+		filepath.Join(root, "Content", "0000000000000000", "545408A7", "000B0000", "tu00000009_00000000"),
+		"545408A7", 0x000B0000)
+	// Also cover a SavedGame dropped directly under <TitleID>/ without a type subfolder.
+	writeStfsContentPackage(t,
+		filepath.Join(root, "Content", "0000000000000000", "4D5307E6", "HALO3SAVE"),
+		"4D5307E6", 0x00000001)
+
+	payloads := FindCompanionContentPayloads(root, root)
+
+	gotTypes := make(map[string]bool, len(payloads))
+	for _, p := range payloads {
+		if p.TypeDir == "00000001" {
+			t.Fatalf("save de terceiro (00000001) não pode virar payload compartilhado: %+v", p)
+		}
+		gotTypes[p.TitleID+"/"+p.TypeDir] = true
+	}
+	for _, want := range []string{"545408A7/00000002", "545408A7/00009000", "545408A7/000B0000"} {
+		if !gotTypes[want] {
+			t.Errorf("payload compartilhado esperado %s ausente; veio %+v", want, payloads)
+		}
+	}
+	if len(payloads) != 3 {
+		t.Fatalf("esperava exatamente 3 payloads compartilhados, veio %+v", payloads)
+	}
+}

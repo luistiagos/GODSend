@@ -11,6 +11,10 @@ import { ScrollArea } from "./ui/scroll-area";
 import { cn } from "../lib/utils";
 import { errorMessage } from "../../infrastructure/backendFailure.ts";
 import { formatErrorForUser } from "../../infrastructure/userFriendlyError.ts";
+import {
+  formatDiscoveryFailureMessage,
+  selectXboxCandidateFromScan,
+} from "../../infrastructure/xboxFtpDiscovery.ts";
 import { buildQueueSuccessFeedback } from "../../infrastructure/browseQueueFeedback.ts";
 import {
   buildDiscMembership,
@@ -946,42 +950,44 @@ function XboxDiscoveryModal({ onClose, onSuccess }: XboxDiscoveryModalProps) {
       setStatusMsg(`Procurando Xbox 360 na sua subrede (${subnet}.X)...`);
       
       const scanRes = await window.godsendApi.ftpScanPorts(subnet);
-      if (!scanRes.ok || !scanRes.hosts || scanRes.hosts.length === 0) {
-        setScanState("not-found");
-        setStatusMsg("Nenhum console Xbox 360 foi encontrado na rede local.");
+      const selection = await selectXboxCandidateFromScan(
+        scanRes,
+        (ip) =>
+          window.godsendApi.ftpTestConnection({
+            xboxIp: ip,
+            ftpUser: "xboxftp",
+            ftpPassword: "xboxftp",
+          }),
+        (msg) => {
+          setScanState("connecting");
+          setStatusMsg(msg);
+        },
+      );
+
+      if (!selection.ok || !selection.ip) {
+        setScanState(selection.state || "not-found");
+        setStatusMsg(selection.message || formatDiscoveryFailureMessage({ source: "auto" }));
         return;
       }
-      
-      const detectedIp = scanRes.hosts[0];
+
+      const detectedIp = selection.ip;
       setScanState("connecting");
       setStatusMsg(`Configurando conexão e enviando scripts para ${detectedIp}...`);
-      
-      const testRes = await window.godsendApi.ftpTestConnection({
-        xboxIp: detectedIp,
-        ftpUser: "xboxftp",
-        ftpPassword: "xboxftp",
-      });
-      
-      if (!testRes.ok) {
-        setScanState("not-found");
-        setStatusMsg(`Xbox encontrado no IP ${detectedIp}, mas o FTP recusou as credenciais padrão.`);
-        return;
-      }
-      
+
       await window.godsendApi.setXboxConnection({
         xboxIp: detectedIp,
         ftpUser: "xboxftp",
         ftpPassword: "xboxftp",
         ftpScriptsPath: "/Hdd1/Aurora/User/Scripts/Utility/GODSend",
       });
-      
+
       const uploadRes = await window.godsendApi.ftpAuroraScripts({
         xboxIp: detectedIp,
         ftpUser: "xboxftp",
         ftpPassword: "xboxftp",
         ftpScriptsPath: "/Hdd1/Aurora/User/Scripts/Utility/GODSend",
       });
-      
+
       if (uploadRes.ok) {
         setScanState("success");
         setStatusMsg(`Conectado com sucesso ao Xbox 360 (${detectedIp})!`);
@@ -992,53 +998,61 @@ function XboxDiscoveryModal({ onClose, onSuccess }: XboxDiscoveryModalProps) {
       }
     } catch (err: any) {
       setScanState("error");
-      setStatusMsg(`Erro durante a busca: ${err.message || String(err)}`);
+      setStatusMsg(formatErrorForUser(err, { area: "ftp" }));
     }
   };
 
   const handleManualConnect = async () => {
-    if (!manualIp.trim()) return;
+    const targetIp = manualIp.trim();
+    if (!targetIp) return;
     setScanState("connecting");
-    setStatusMsg(`Tentando conectar ao IP ${manualIp}...`);
-    
+    setStatusMsg(`Tentando conectar ao IP ${targetIp}...`);
+
     try {
       const testRes = await window.godsendApi.ftpTestConnection({
-        xboxIp: manualIp.trim(),
+        xboxIp: targetIp,
         ftpUser: "xboxftp",
         ftpPassword: "xboxftp",
       });
-      
+
       if (!testRes.ok) {
         setScanState("error");
-        setStatusMsg(`Falha na conexão FTP para ${manualIp}. Verifique o IP e certifique-se de que a Aurora está aberta.`);
+        setStatusMsg(
+          formatDiscoveryFailureMessage({
+            ip: targetIp,
+            source: "manual",
+            reason: testRes.reason,
+            error: testRes.error,
+          }),
+        );
         return;
       }
-      
+
       await window.godsendApi.setXboxConnection({
-        xboxIp: manualIp.trim(),
+        xboxIp: targetIp,
         ftpUser: "xboxftp",
         ftpPassword: "xboxftp",
         ftpScriptsPath: "/Hdd1/Aurora/User/Scripts/Utility/GODSend",
       });
-      
+
       const uploadRes = await window.godsendApi.ftpAuroraScripts({
-        xboxIp: manualIp.trim(),
+        xboxIp: targetIp,
         ftpUser: "xboxftp",
         ftpPassword: "xboxftp",
         ftpScriptsPath: "/Hdd1/Aurora/User/Scripts/Utility/GODSend",
       });
-      
+
       if (uploadRes.ok) {
         setScanState("success");
-        setStatusMsg(`Conectado com sucesso ao Xbox 360 (${manualIp.trim()})!`);
-        onSuccess(manualIp.trim());
+        setStatusMsg(`Conectado com sucesso ao Xbox 360 (${targetIp})!`);
+        onSuccess(targetIp);
       } else {
         setScanState("error");
         setStatusMsg(`Conexão estabelecida, mas os scripts da Aurora não foram enviados: ${uploadRes.error}`);
       }
     } catch (err: any) {
       setScanState("error");
-      setStatusMsg(`Erro ao conectar: ${err.message || String(err)}`);
+      setStatusMsg(formatErrorForUser(err, { area: "ftp" }));
     }
   };
 
@@ -1091,7 +1105,7 @@ function XboxDiscoveryModal({ onClose, onSuccess }: XboxDiscoveryModalProps) {
               <AlertTriangle className="h-8 w-8 text-yellow-500" />
               <p className="text-[12.5px] text-yellow-500 font-medium">{statusMsg}</p>
               <p className="text-[10.5px] text-muted-foreground leading-relaxed">
-                Não conseguimos encontrar o videogame automaticamente. Verifique se o Xbox está ligado e com a Aurora aberta.
+                Na Aurora do Xbox 360, aperte o botão Back na tela de capas para conferir o IP Address do console.
               </p>
               <div className="flex gap-2 mt-2">
                 <Button onClick={handleAutoDiscovery} variant="outline" size="sm" className="h-8 text-[11px]">
@@ -1109,7 +1123,7 @@ function XboxDiscoveryModal({ onClose, onSuccess }: XboxDiscoveryModalProps) {
         {(isManualInputVisible || scanState === "error" || scanState === "not-found") && (
           <div className="border-t border-border/30 pt-3 w-full">
             <label className="block text-[10px] font-semibold text-muted-foreground uppercase tracking-wide mb-1">
-              Endereço de IP do Xbox
+              Endereço de IP do Xbox (Back na Aurora → IP Address)
             </label>
             <div className="flex gap-2">
               <Input

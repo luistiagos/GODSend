@@ -349,12 +349,50 @@ func (m *Manager) ListDrives(ip string) ([]string, error) {
 
 // TestResult holds the outcome of a verbose FTP connectivity test.
 type TestResult struct {
-	OK  bool     `json:"ok"`
-	Log []string `json:"log"`
+	OK           bool     `json:"ok"`
+	Log          []string `json:"log"`
+	FailureStage string   `json:"failureStage,omitempty"` // "dial" | "login" | "not_xbox"
+	Error        string   `json:"error,omitempty"`        // raw technical error for local log and telemetry
+	IsXbox       bool     `json:"isXbox"`                 // true when root listing contains Xbox 360 storage drives
+	Drives       []string `json:"drives,omitempty"`       // Xbox 360 drives found in root listing (e.g. Hdd1, Usb0)
+}
+
+// isXboxRootDrive reports whether an FTP root folder name matches an Xbox 360
+// storage mount exposed by Aurora, Freestyle Dash, or XeXMenu (Hdd1, Usb0,
+// HddX, IntMu, OnBoardMU, UsbMU0, MemUnit0, MU0, etc.).
+func isXboxRootDrive(name string) bool {
+	lower := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(name)), ":")
+	if lower == "" {
+		return false
+	}
+	switch lower {
+	case "hddx", "intmu", "onboardmu":
+		return true
+	}
+	if strings.HasPrefix(lower, "hdd") && len(lower) == 4 && lower[3] >= '0' && lower[3] <= '9' {
+		return true
+	}
+	if strings.HasPrefix(lower, "usb") && len(lower) == 4 && lower[3] >= '0' && lower[3] <= '9' {
+		return true
+	}
+	if strings.HasPrefix(lower, "mu") && len(lower) == 3 && lower[2] >= '0' && lower[2] <= '9' {
+		return true
+	}
+	if strings.HasPrefix(lower, "usbmu") && len(lower) == 6 && lower[5] >= '0' && lower[5] <= '9' {
+		return true
+	}
+	if strings.HasPrefix(lower, "memunit") && len(lower) == 8 && lower[7] >= '0' && lower[7] <= '9' {
+		return true
+	}
+	return false
 }
 
 // Test performs a verbose FTP connectivity test and returns a log of steps.
 func (m *Manager) Test(ip, user, password string) *TestResult {
+	return m.testWithPort(ip, app.FTPPort, user, password)
+}
+
+func (m *Manager) testWithPort(ip string, port int, user, password string) *TestResult {
 	r := &TestResult{Log: []string{}}
 	logLine := func(s string) { r.Log = append(r.Log, s) }
 
@@ -365,16 +403,20 @@ func (m *Manager) Test(ip, user, password string) *TestResult {
 		password = m.App.FTPPassword
 	}
 
-	logLine(fmt.Sprintf("[TEST] Connecting to %s:21 as %s...", ip, user))
-	c, err := goftp.Dial(fmt.Sprintf("%s:%d", ip, app.FTPPort),
+	logLine(fmt.Sprintf("[TEST] Connecting to %s:%d as %s...", ip, port, user))
+	c, err := goftp.Dial(fmt.Sprintf("%s:%d", ip, port),
 		goftp.DialWithTimeout(15*time.Second), goftp.DialWithDisabledEPSV(true), goftp.DialWithDisabledUTF8(true))
 	if err != nil {
+		r.FailureStage = "dial"
+		r.Error = err.Error()
 		logLine(fmt.Sprintf("[TEST] FAILED: %v", err))
 		return r
 	}
 	defer m.FTP.QuitConn(c)
 
 	if err := c.Login(user, password); err != nil {
+		r.FailureStage = "login"
+		r.Error = err.Error()
 		logLine(fmt.Sprintf("[TEST] Login FAILED: %v", err))
 		return r
 	}
@@ -393,12 +435,25 @@ func (m *Manager) Test(ip, user, password string) *TestResult {
 	if err != nil {
 		logLine(fmt.Sprintf("[TEST] LIST failed: %v", err))
 	} else {
+		var xboxDrives []string
 		for _, e := range entries {
 			kind := "FILE"
 			if e.Type == goftp.EntryTypeFolder {
 				kind = "DIR "
+				if isXboxRootDrive(e.Name) {
+					xboxDrives = append(xboxDrives, e.Name)
+				}
 			}
 			logLine(fmt.Sprintf("  %s %s  (%d bytes)", kind, e.Name, e.Size))
+		}
+		if len(xboxDrives) > 0 {
+			r.IsXbox = true
+			r.Drives = xboxDrives
+		} else {
+			r.FailureStage = "not_xbox"
+			r.Error = "FTP root listing has no Xbox 360 drives (Hdd1/Usb0)"
+			logLine("[TEST] Not an Xbox 360 FTP server (no Hdd1/Usb0 drives in root directory).")
+			return r
 		}
 	}
 	logLine("[TEST] Connection test PASSED.")

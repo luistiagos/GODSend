@@ -17,8 +17,13 @@ const AURORA_LOG_DIRECTORY = "Aurora/Data/Logs";
 // reporte de erro nunca carregou arquivo do usuário vindo de volume externo, e não começa aqui.
 // Aceita qualquer versão do marcador porque quem tem um dump para entregar é justamente quem
 // preparou o pendrive numa versão anterior e só depois atualizou o aplicativo.
-const MARKER_DIRECTORY = ".xbox-downloader";
+const MARKER_DIRECTORIES = [".xbox-downloader", "Aurora/User"];
 const MARKER_PATTERN = /^ready-to-play-v\d+\.marker$/i;
+// Pendrives preparados por zips moveis anteriores a v10 podem ter perdido `.xbox-downloader/` em
+// extratores Android; o hook `XboxCompanionReady.lua` e exclusivo deste aplicativo e garante a
+// mesma fronteira de seguranca sem ler dispositivos de terceiros (com verificacao anti-junction).
+const COMPANION_HOOK_DIRECTORY = "Aurora/User/Scripts/Content/Filters";
+const COMPANION_HOOK_FILENAME = "XboxCompanionReady.lua";
 
 // A telemetria corta cada log em 256 KB e aceita 20 entradas (infrastructure/telemetry.ts).
 // Estes limites ficam abaixo disso porque a mensagem e o rabo do log da sessao vao junto.
@@ -93,14 +98,33 @@ async function resolveRealDirectory(root: string, relativePath: string): Promise
 }
 
 async function preparedByThisApp(root: string): Promise<boolean> {
-  const directory = await resolveRealDirectory(root, MARKER_DIRECTORY);
-  if (!directory) return false;
-  try {
-    const entries = await fs.readdir(directory, { withFileTypes: true });
-    return entries.some((entry) => entry.isFile() && MARKER_PATTERN.test(entry.name));
-  } catch {
-    return false;
+  for (const relativeDir of MARKER_DIRECTORIES) {
+    const directory = await resolveRealDirectory(root, relativeDir);
+    if (!directory) continue;
+    try {
+      const entries = await fs.readdir(directory, { withFileTypes: true });
+      if (entries.some((entry) => entry.isFile() && MARKER_PATTERN.test(entry.name))) {
+        return true;
+      }
+    } catch {
+      // Continua para o proximo diretorio de marcador.
+    }
   }
+  const hookDirectory = await resolveRealDirectory(root, COMPANION_HOOK_DIRECTORY);
+  if (hookDirectory) {
+    try {
+      const entries = await fs.readdir(hookDirectory, { withFileTypes: true });
+      const hookEntry = entries.find(
+        (entry) => entry.isFile() && entry.name.toLowerCase() === COMPANION_HOOK_FILENAME.toLowerCase(),
+      );
+      if (hookEntry && (await regularFileStat(path.join(hookDirectory, hookEntry.name)))) {
+        return true;
+      }
+    } catch {
+      // Hook ausente ou ilegivel.
+    }
+  }
+  return false;
 }
 
 async function listCandidates(root: string, unreadable: string[]): Promise<Candidate[]> {
@@ -204,15 +228,27 @@ export async function collectConsoleCrashArtifacts(
     return { artifacts: [], bundledCopiesSkipped: 0, unreadable };
   }
   const candidates = await listCandidates(root, unreadable);
-  // O dump da reprodução mais recente é o que importa; os antigos entram só se couberem.
-  candidates.sort((a, b) => b.modifiedAtMs - a.modifiedAtMs);
+  // Prioriza registros de falha reais (`crashlog.txt`, `*.crash.log[.callstack]`), seguidos pelo
+  // contexto de boot (`debug.log`/`debug.log.last`), antes de outros logs rotineiros na cota
+  // (MAX_ARTIFACTS / MAX_TOTAL_BYTES). Dentro de cada grupo vale o mais recente; ao final devolve
+  // em ordem cronologica decrescente.
+  const priorityOf = (relativePath: string): number => {
+    if (isConsoleCrashRecord(relativePath)) return 2;
+    if (TAIL_FILE_PATTERN.test(path.basename(relativePath))) return 1;
+    return 0;
+  };
+  candidates.sort((a, b) => {
+    const diff = priorityOf(b.relativePath) - priorityOf(a.relativePath);
+    if (diff !== 0) return diff;
+    return b.modifiedAtMs - a.modifiedAtMs;
+  });
 
-  const artifacts: ConsoleCrashArtifact[] = [];
+  const selected: Array<{ modifiedAtMs: number; artifact: ConsoleCrashArtifact }> = [];
   let bundledCopiesSkipped = 0;
   let remainingBytes = MAX_TOTAL_BYTES;
 
   for (const candidate of candidates) {
-    if (artifacts.length >= MAX_ARTIFACTS || remainingBytes <= 0) break;
+    if (selected.length >= MAX_ARTIFACTS || remainingBytes <= 0) break;
     try {
       if (await matchesBundle(candidate, bundledByPath)) {
         bundledCopiesSkipped += 1;
@@ -223,17 +259,23 @@ export async function collectConsoleCrashArtifacts(
         Math.min(MAX_ARTIFACT_BYTES, remainingBytes),
       );
       remainingBytes -= Buffer.byteLength(content, "utf8");
-      artifacts.push({
-        path: candidate.relativePath,
-        sizeBytes: candidate.sizeBytes,
-        modifiedAt: new Date(candidate.modifiedAtMs).toISOString(),
-        truncated,
-        content,
+      selected.push({
+        modifiedAtMs: candidate.modifiedAtMs,
+        artifact: {
+          path: candidate.relativePath,
+          sizeBytes: candidate.sizeBytes,
+          modifiedAt: new Date(candidate.modifiedAtMs).toISOString(),
+          truncated,
+          content,
+        },
       });
     } catch {
       unreadable.push(candidate.relativePath);
     }
   }
+
+  selected.sort((a, b) => b.modifiedAtMs - a.modifiedAtMs);
+  const artifacts = selected.map((entry) => entry.artifact);
 
   return { artifacts, bundledCopiesSkipped, unreadable };
 }

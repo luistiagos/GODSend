@@ -1,6 +1,7 @@
 ---
 fecha_por: dono
-motivo: "A causa (extrator do celular sem a pasta .xbox-downloader, Street Fighter nao extraido, ou varredura da Aurora) so se decide com dados do pendrive e da Aurora do cliente (Manage Paths, raiz com ocultos, debug.log) ou com o dono reproduzindo num console; o zip publicado esta integro (614 entradas Deflate) e nao ha console de teste."
+movido_por: agente - 2026-12-21 - "Correcao implementada para H1 (ready-to-play-v10 sem dependencia da pasta oculta .xbox-downloader/ no console + gerador npm run build:badavatar:zip); resta republicar badavatar-1.3.zip e validar em console real"
+motivo: "Correcao offline completa e testada (v2.12.160, ready-to-play-v10); falta gerar/republicar o badavatar-1.3.zip e confirmar o 1o boot num console fisico."
 ---
 # Bug: Aurora abre vazia ("No Titles Found", "0 of 0") no primeiro boot de pendrive preparado pelo celular com o `badavatar-1.3.zip`, sem o Street Fighter do pacote
 
@@ -122,3 +123,34 @@ Nenhuma (bloqueado). As tarefas de cada hipotese estao em "O que destrava".
 
 - O lado do agente e do guia deste mesmo episodio ja esta aberto no `digitalstoregamesproject`, com link para este doc: `docs/modules/chatbot-whatsapp/areas/prompt-kb/bugs/2026-12-17-agente-xbox360-diz-que-aurora-vazia-e-falta-de-jogo-quando-o-street-fighter-do-pacote-sumiu.md` (inclui o ramo "Aurora abriu sem o Street Fighter / 0 of 0" no guia LT pelo celular). Nao abri doc novo la.
 - Observacao (sem cenario concreto, nao vira achado): o zip publicado ainda esta na configuracao `v7`, enquanto o app esta na `v8` (cadastro de `HddN:\Games` para jogos enviados por FTP). Cliente que so usa o celular nao recebe a `v8` enquanto o zip nao for republicado.
+
+## Implementacao (2026-12-21 — v2.12.160, `ready-to-play-v10`)
+
+**Status:** correção para H1 implementada e validada em testes automatizados (`fengari` + `sql.js` + `luaparse` Lua 5.1 + teste do gerador de ZIP); movido de `bloqueado/` para `implementado/`.
+
+### Causa atacada (H1 — dependência da pasta oculta `.xbox-downloader/`)
+
+No hook `v7`–`v9`, três arquivos essenciais no console dependiam da pasta iniciada por ponto `.xbox-downloader/`:
+1. `MARKER_PATH` (`.xbox-downloader\ready-to-play-v<N>.marker`): se o extrator Android (ex.: "Zip Extractor") ou o gerenciador de arquivos do celular ao copiar para o USB OTG omitisse pastas ocultas com ponto, `findCompanionDrive()` desistia em silêncio (`pendrive preparado nao identificado com seguranca.`) e não cadastrava `\games` nem `\Content\0000000000000000`.
+2. `RESTART_GUARD_PATH` (`.xbox-downloader\ready-to-play-v<N>.restart`) e `TU_SCAN_ATTEMPT_PATH` (`.xbox-downloader\ready-to-play-v<N>.tuscan`): mesmo se o drive fosse identificado sem `.xbox-downloader/`, `FileSystem.WriteFile` na Aurora não cria diretório pai inexistente, então `restartOnce` falharia ao gravar a trava de reinício e abortaria o `Aurora.Restart()` do 1º boot.
+
+### Alterações aplicadas (`v2.12.160`)
+
+1. **`src/electron-app/infrastructure/readyToPlayConfiguration.ts` (`READY_TO_PLAY_CONFIGURATION_VERSION` `"9"` → `"10"`):**
+   - Novo marcador visível fora de pasta oculta: `READY_TO_PLAY_VISIBLE_MARKER_PATH = "Aurora/User/ready-to-play-v10.marker"` (mantendo `READY_TO_PLAY_MARKER_PATH = ".xbox-downloader/ready-to-play-v10.marker"` para compatibilidade).
+   - `RESTART_GUARD_PATH` e `TU_SCAN_ATTEMPT_PATH` movidos para `Aurora/User/ready-to-play-v10.restart` e `Aurora/User/ready-to-play-v10.tuscan` — pasta garantidamente existente em qualquer pendrive onde o próprio `XboxCompanionReady.lua` roda.
+   - `findCompanionDrive()` aceita qualquer um dos dois marcadores (`driveHasMarker`) e, se ambos estiverem ausentes, aplica fallback seguro para dispositivos com `Aurora\default.xex` + `Aurora\User\Scripts\Content\Filters\XboxCompanionReady.lua` (priorizando o serial correspondente ao mount `Game:`, ou aceitando apenas candidato único; dois pendrives ambíguos ou uma Aurora alheia sem marcador nem hook continuam recusados).
+2. **`src/electron-app/services/fixedBadAvatarPreparationService.ts`, `preparedDeviceState.ts` e `infrastructure/consoleCrashArtifacts.ts`:**
+   - Preparo no PC grava também `Aurora/User/ready-to-play-v10.marker`.
+   - `preparedDeviceState.ts` (`detectPreparedDeviceState` / `hasOutdatedReadyToPlayConfiguration`) e `consoleCrashArtifacts.ts` (`collectConsoleCrashArtifacts`, preservando recusa de junctions via `resolveRealDirectory`) passam a reconhecer marcadores em `Aurora/User/` além de `.xbox-downloader/`.
+3. **Gerador automatizado do ZIP móvel (`src/electron-app/scripts/build-badavatar-mobile-zip.js`, `npm run build:badavatar:zip`):**
+   - Monta `dist/badavatar-1.3.zip` (Deflate padrão, sem ZIP64, sem estado residual de outro console via `isForeignConsoleStatePath`) com `launch.ini`, hook `v10` (incluindo `HddN:\Games` da `v8` e `PluginLoadAtBoot = '0'` da `v9`), marcador em `.xbox-downloader/` e cópia visível em `Aurora/User/`.
+4. **Testes adicionados:**
+   - `src/electron-app/tests/unit/readyToPlayConfiguration.test.cjs`: 6 novos cenários em `fengari` + `sql.js` cobrindo pendrive sem `.xbox-downloader/` (com `WriteFile` bloqueado nessa pasta), marcador visível, fallback via `XboxCompanionReady.lua`, desempate por `Game:`, recusa de dois pendrives ambíguos e recusa de Aurora alheia; `luaparse` Lua 5.1 verde.
+   - `src/electron-app/tests/unit/preparedDeviceState.test.cjs` e `consoleCrashArtifacts.test.cjs`: reconhecimento do marcador visível e recusa de junction em `Aurora/User`.
+   - `src/electron-app/tests/unit/badAvatarMobileZip.test.cjs`: geração do ZIP Deflate, exclusão de estado alheio e execução real do hook extraído do ZIP descartando todas as entradas iniciadas por `.`.
+
+### O que falta para ir a `concluido/`
+
+- [x] Executar `npm run build:badavatar:zip` e republicar o novo `badavatar-1.3.zip` em `https://versions.digitalstoregames.com/XBOX360Companion/badavatar-1.3.zip` (publicado em 2026-12-21 15:31 UTC, 365.430.223 bytes, 615 entradas Deflate, SHA-256 `fefa189514948e7536a63ce8cbdfaa4a4b7d89d54a360bed2786b92dc4a7c78f`, verificado via HTTP Range com hook `v10` e `Aurora/User/ready-to-play-v10.marker`).
+- [ ] Validar em console Xbox 360 real um pendrive extraído no celular com extrator sem ZArchiver (ex.: Zip Extractor) e confirmar que Street Fighter II' HF aparece no 1º boot da Aurora. Caso o sintoma persista com o ZIP `v10`, coletar `Manage Paths`, conteúdo de `games/` e `Aurora/Data/Logs/debug.log` para investigar H2/H3.

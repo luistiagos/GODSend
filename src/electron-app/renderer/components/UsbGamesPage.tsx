@@ -236,7 +236,7 @@ export default function UsbGamesPage({
     setActionFeedback(null);
     try {
       // 1. Fetch drives
-      const drivesRes = await window.godsendApi.toolsBadAvatarListDrives({ fresh: manual });
+      const drivesRes = await window.godsendApi.toolsBadAvatarListDrives({ fresh: manual === true });
       if (drivesRes && drivesRes.ok && Array.isArray(drivesRes.drives)) {
         setDrives(drivesRes.drives);
         if (selectedDrive === "ALL" && drivesRes.drives.length === 1 && drivesRes.drives[0].rootPath) {
@@ -244,8 +244,8 @@ export default function UsbGamesPage({
         }
       }
 
-      // 2. Fetch installed games
-      const res = await window.godsendApi.browseGetInstalledGames();
+      // 2. Fetch installed games (manual refresh bypasses 15 s cache so a newly plugged-in drive is scanned and its crashlog collected immediately)
+      const res = await window.godsendApi.browseGetInstalledGames({ fresh: manual === true });
       if (res && res.ok && Array.isArray(res.games)) {
         setGames(res.games);
         onGamesCountChange?.(res.games.length);

@@ -9,7 +9,10 @@ const {
   hasLegacyXbox360Container,
   hasOutdatedReadyToPlayConfiguration,
 } = require("../../services/preparedDeviceState.js");
-const { READY_TO_PLAY_MARKER_PATH } = require("../../infrastructure/readyToPlayConfiguration.js");
+const {
+  READY_TO_PLAY_MARKER_PATH,
+  READY_TO_PLAY_VISIBLE_MARKER_PATH,
+} = require("../../infrastructure/readyToPlayConfiguration.js");
 const { isExploitProfilePath } = require("../../infrastructure/exploitProfile.js");
 
 // Um perfil do exploit sintetico, com a mesma forma do que o manifesto ativo descreve:
@@ -291,5 +294,20 @@ test("marcador atual em maiusculas (FAT32) nao e desatualizado", async (t) => {
 test("arquivo .restart antigo sozinho nao e marcador", async (t) => {
   const root = temp(t);
   write(root, ".xbox-downloader/ready-to-play-v5.restart");
+  assert.equal(await hasOutdatedReadyToPlayConfiguration(root), false);
+});
+
+test("marcador visivel em Aurora/User conta como preparo atual mesmo sem .xbox-downloader", async (t) => {
+  const root = temp(t);
+  write(root, READY_TO_PLAY_VISIBLE_MARKER_PATH);
+  assert.equal(await detectPreparedDeviceState(root, EXPLOIT_PROFILE), "preparado-rgh");
+  assert.equal(await hasOutdatedReadyToPlayConfiguration(root), false);
+});
+
+test("marcador visivel antigo em Aurora/User sem o atual acusa configuracao desatualizada", async (t) => {
+  const root = temp(t);
+  write(root, "Aurora/User/ready-to-play-v9.marker");
+  assert.equal(await hasOutdatedReadyToPlayConfiguration(root), true);
+  write(root, READY_TO_PLAY_VISIBLE_MARKER_PATH);
   assert.equal(await hasOutdatedReadyToPlayConfiguration(root), false);
 });

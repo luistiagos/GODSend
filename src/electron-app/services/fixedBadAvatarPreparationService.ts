@@ -31,7 +31,7 @@ import {
   type PhysicalReadbackResult,
 } from "../infrastructure/physicalFlashVerifier";
 import { appendAppEvent } from "../infrastructure/serverLog";
-import { reportError } from "../infrastructure/telemetry";
+import { reportError, reportErrorWithResult } from "../infrastructure/telemetry";
 import { markErasedByFormat } from "../infrastructure/badAvatarPrepareError";
 export { isForeignConsoleStatePath } from "../infrastructure/foreignConsoleState";
 import {
@@ -40,6 +40,7 @@ import {
   generateReadyToPlayMarker,
   generateReadyToPlayLaunchIni,
   READY_TO_PLAY_MARKER_PATH,
+  READY_TO_PLAY_VISIBLE_MARKER_PATH,
   READY_TO_PLAY_CONFIGURATION_VERSION,
 } from "../infrastructure/readyToPlayConfiguration";
 import { executeTransactionalWriteToDevice } from "../infrastructure/simulatedTransactionalWriter";
@@ -54,6 +55,7 @@ import {
 import {
   enumerateSafeWindowsUsbDevices,
   explainSlowEnumeration,
+  flushWindowsUsbVolume,
   readWindowsUsbDiskLayout,
   requireSafeWindowsUsbTarget,
 } from "../infrastructure/windowsUsbDeviceService";
@@ -280,6 +282,41 @@ async function replaceGeneratedEntry(
   });
 }
 
+const PREPARE_CRASH_REPORT_TIMEOUT_MS = 4_000;
+const CONNECTED_CRASH_REPORT_TIMEOUT_MS = 15_000;
+const CONNECTED_CRASH_RETRY_BASE_MS = 60_000;
+const CONNECTED_CRASH_RETRY_MAX_MS = 300_000;
+
+async function deliverConsoleCrashReport(
+  method: string,
+  message: string,
+  extraLogs: string[],
+  timeoutMs: number,
+): Promise<boolean> {
+  // Em producao `reportErrorWithResult` confirma o POST com logs (sem fallback GET sem logs).
+  // Mocks legados de teste que fornecem apenas `reportError` continuam funcionando.
+  if (typeof reportErrorWithResult === "function") {
+    return reportErrorWithResult(
+      "badavatar-console-crash",
+      "services/fixedBadAvatarPreparationService.ts",
+      method,
+      message,
+      "",
+      extraLogs,
+      { timeoutMs, allowGetFallback: false, skipSessionDedup: true },
+    );
+  }
+  reportError(
+    "badavatar-console-crash",
+    "services/fixedBadAvatarPreparationService.ts",
+    method,
+    message,
+    "",
+    extraLogs,
+  );
+  return true;
+}
+
 /**
  * O pendrive volta ao PC com os dois vestígios que o console deixou de uma falha: o `crashlog.txt`
  * do DashLaunch e os dumps do Aurora. Antes isso dependia de pedir ao usuário que os procurasse e
@@ -298,17 +335,23 @@ async function reportConsoleCrashArtifacts(
     if (collection.artifacts.length === 0) return 0;
     const summary = describeConsoleCrashArtifacts(collection);
     appendAppEvent("BADAVATAR_CRASH", `O console deixou registros de falha no pendrive: ${summary}`);
-    reportError(
-      "badavatar-console-crash",
-      "services/fixedBadAvatarPreparationService.ts",
+    const delivered = await deliverConsoleCrashReport(
       "prepareFixedBadAvatarDevice",
       `Pendrive preparado trouxe ${collection.artifacts.length} registro(s) de falha do console: ${summary}`,
-      "",
       collection.artifacts.map((artifact) => `===== ${artifact.path} =====\n${artifact.content}`),
+      PREPARE_CRASH_REPORT_TIMEOUT_MS,
     );
-    // Sem formatar, o `crashlog.txt` continua no pendrive depois do preparo.
-    rememberReportedConsoleCrashRecords(collection.artifacts);
-    return collection.artifacts.length;
+    // Sem formatar, o `crashlog.txt` continua no pendrive depois do preparo; so grava como enviado
+    // quando a telemetria confirmou o recebimento, para tentar de novo depois se estiver offline.
+    if (delivered) {
+      rememberReportedConsoleCrashRecords(collection.artifacts);
+      return collection.artifacts.length;
+    }
+    appendAppEvent(
+      "BADAVATAR_CRASH",
+      "Envio dos registros de falha durante o preparo não foi confirmado; o registro continua elegível para reenvio.",
+    );
+    return 0;
   } catch (error: any) {
     appendAppEvent(
       "BADAVATAR_CRASH",
@@ -325,6 +368,10 @@ const REPORTED_CRASH_RECORDS_LIMIT = 200;
 let reportedCrashRecords: Set<string> | null = null;
 let cachedPayloadManifestFiles: FixedPayloadManifestFile[] | null = null;
 let lastConnectedDeviceCrashFailure = "";
+let lastConnectedDeviceUnreadable = "";
+let lastConnectedDeviceDeliveryFailure = "";
+const inFlightConnectedDeviceCrashReports = new Map<string, Promise<number>>();
+const connectedDeviceRetryState = new Map<string, { signature: string; attempts: number; nextRetryAt: number }>();
 
 function crashRecordKey(artifact: ConsoleCrashArtifact): string {
   return `${artifact.path.toLowerCase()}|${artifact.sizeBytes}|${artifact.modifiedAt}`;
@@ -378,41 +425,105 @@ function payloadManifestFiles(): FixedPayloadManifestFile[] {
  * nunca para prepará-lo de novo, que era o único momento em que o dump era lido (chamado #254). Roda a
  * cada varredura de jogos instalados (`localGameScannerService.ts::scanUsbAndLocalGames`), então só
  * reporta um registro de falha ainda não enviado: o `debug.log` sozinho não conta, e o mesmo dump não
- * vai duas vezes, nem depois de reabrir o aplicativo. O dispositivo só é lido. Nunca lança.
+ * vai duas vezes, nem depois de reabrir o aplicativo. Só grava em `console-crash-reports.json` depois
+ * que o POST de telemetria retorna 2xx (offline/timeout/5xx tenta de novo na próxima varredura) e
+ * serializa chamadas concorrentes por dispositivo. O dispositivo só é lido. Nunca lança.
  * [[badavatar-crashlog-do-console-so-e-coletado-no-proximo-preparo_2026-12-14T13-00]]
  */
-export async function reportConsoleCrashesOnConnectedDevice(driveRoot: string): Promise<number> {
-  try {
-    const collection = await collectConsoleCrashArtifacts(driveRoot, payloadManifestFiles());
-    const known = reportedConsoleCrashRecords();
-    const unsent = collection.artifacts.filter(
-      (artifact) => isConsoleCrashRecord(artifact.path) && !known.has(crashRecordKey(artifact)),
-    );
-    if (unsent.length === 0) return 0;
-    const summary = describeConsoleCrashArtifacts(collection);
-    appendAppEvent(
-      "BADAVATAR_CRASH",
-      `Dispositivo ligado ao PC (${driveRoot}) trouxe registros de falha do console: ${summary}`,
-    );
-    reportError(
-      "badavatar-console-crash",
-      "services/fixedBadAvatarPreparationService.ts",
-      "reportConsoleCrashesOnConnectedDevice",
-      `Dispositivo preparado ligado ao PC trouxe ${unsent.length} registro(s) de falha do console ainda não enviado(s): ${summary}`,
-      "",
-      collection.artifacts.map((artifact) => `===== ${artifact.path} =====\n${artifact.content}`),
-    );
-    rememberReportedConsoleCrashRecords(collection.artifacts);
-    return unsent.length;
-  } catch (error: any) {
-    // A varredura repete a cada ~21 s: a mesma falha vai ao log uma vez.
-    const message = error?.message || String(error);
-    if (message !== lastConnectedDeviceCrashFailure) {
-      lastConnectedDeviceCrashFailure = message;
-      appendAppEvent("BADAVATAR_CRASH", `Falha ao ler os registros de falha do dispositivo ligado: ${message}`);
+export function reportConsoleCrashesOnConnectedDevice(driveRoot: string): Promise<number> {
+  const key = path.resolve(String(driveRoot || "")).toLowerCase();
+  const existing = inFlightConnectedDeviceCrashReports.get(key);
+  if (existing) return existing;
+
+  const task = (async (): Promise<number> => {
+    try {
+      const collection = await collectConsoleCrashArtifacts(driveRoot, payloadManifestFiles());
+      if (collection.unreadable.length > 0) {
+        const unreadableKey = `${key}|${collection.unreadable.join(";")}`;
+        if (unreadableKey !== lastConnectedDeviceUnreadable) {
+          lastConnectedDeviceUnreadable = unreadableKey;
+          appendAppEvent(
+            "BADAVATAR_CRASH",
+            `Registros ilegíveis no dispositivo ligado (${driveRoot}): ${collection.unreadable.join("; ")}`,
+          );
+        }
+      }
+      const known = reportedConsoleCrashRecords();
+      const unsent = collection.artifacts.filter(
+        (artifact) => isConsoleCrashRecord(artifact.path) && !known.has(crashRecordKey(artifact)),
+      );
+      if (unsent.length === 0) {
+        connectedDeviceRetryState.delete(key);
+        return 0;
+      }
+      const unsentSignature = unsent.map(crashRecordKey).join(",");
+      const retryState = connectedDeviceRetryState.get(key);
+      const now = Date.now();
+      if (retryState && retryState.signature === unsentSignature && now < retryState.nextRetryAt) {
+        return 0;
+      }
+      const deliveryAttemptKey = `${key}|${unsentSignature}`;
+      const isRetry = deliveryAttemptKey === lastConnectedDeviceDeliveryFailure;
+      const summary = describeConsoleCrashArtifacts(collection);
+      if (!isRetry) {
+        appendAppEvent(
+          "BADAVATAR_CRASH",
+          `Dispositivo ligado ao PC (${driveRoot}) trouxe registros de falha do console: ${summary}`,
+        );
+      }
+      const delivered = await deliverConsoleCrashReport(
+        "reportConsoleCrashesOnConnectedDevice",
+        `Dispositivo preparado ligado ao PC trouxe ${unsent.length} registro(s) de falha do console ainda não enviado(s): ${summary}`,
+        collection.artifacts.map((artifact) => `===== ${artifact.path} =====\n${artifact.content}`),
+        CONNECTED_CRASH_REPORT_TIMEOUT_MS,
+      );
+      if (!delivered) {
+        const attempts = retryState && retryState.signature === unsentSignature ? retryState.attempts + 1 : 1;
+        const delayMs = Math.min(
+          CONNECTED_CRASH_RETRY_MAX_MS,
+          CONNECTED_CRASH_RETRY_BASE_MS * Math.pow(2, attempts - 1),
+        );
+        connectedDeviceRetryState.set(key, {
+          signature: unsentSignature,
+          attempts,
+          nextRetryAt: Date.now() + delayMs,
+        });
+        if (!isRetry) {
+          lastConnectedDeviceDeliveryFailure = deliveryAttemptKey;
+          appendAppEvent(
+            "BADAVATAR_CRASH",
+            `Envio dos registros de falha de ${driveRoot} não foi confirmado (offline, telemetria desativada ou timeout); nova tentativa após backoff.`,
+          );
+        }
+        return 0;
+      }
+      connectedDeviceRetryState.delete(key);
+      if (isRetry) {
+        appendAppEvent(
+          "BADAVATAR_CRASH",
+          `Registros de falha de ${driveRoot} enviados com sucesso após nova tentativa: ${summary}`,
+        );
+      }
+      lastConnectedDeviceDeliveryFailure = "";
+      rememberReportedConsoleCrashRecords(collection.artifacts);
+      return unsent.length;
+    } catch (error: any) {
+      // A varredura repete a cada ~21 s: a mesma falha vai ao log uma vez.
+      const message = error?.message || String(error);
+      if (message !== lastConnectedDeviceCrashFailure) {
+        lastConnectedDeviceCrashFailure = message;
+        appendAppEvent("BADAVATAR_CRASH", `Falha ao ler os registros de falha do dispositivo ligado: ${message}`);
+      }
+      return 0;
+    } finally {
+      if (inFlightConnectedDeviceCrashReports.get(key) === task) {
+        inFlightConnectedDeviceCrashReports.delete(key);
+      }
     }
-    return 0;
-  }
+  })();
+
+  inFlightConnectedDeviceCrashReports.set(key, task);
+  return task;
 }
 
 /**
@@ -651,7 +762,7 @@ export async function verifyWrittenBootFilesOnPhysicalFlash(
   }
   appendAppEvent(
     "BADAVATAR",
-    `verificacao fisica pos-gravacao concluida em ${driveRoot}: ${verification.checkedCount}/${critical.length} arquivo(s) critico(s) validados (sem-cache=${verification.bypassedCache}, atributos-limpos=${verification.clearedAttributeCount})`,
+    `verificacao fisica pos-gravacao concluida em ${driveRoot}: ${verification.checkedCount}/${critical.length} arquivo(s) critico(s) validados (sem-cache=${verification.bypassedCache}, volume-flush=${verification.volumeFlushed === true}, atributos-limpos=${verification.clearedAttributeCount})`,
   );
   return verification;
 }
@@ -933,6 +1044,12 @@ async function runFixedPreparation(
     await replaceGeneratedEntry(
       entries,
       tempStagingDir,
+      READY_TO_PLAY_VISIBLE_MARKER_PATH,
+      generateReadyToPlayMarker(),
+    );
+    await replaceGeneratedEntry(
+      entries,
+      tempStagingDir,
       "launch.ini",
       generateReadyToPlayLaunchIni(),
     );
@@ -1058,6 +1175,14 @@ async function runFixedPreparation(
       );
     } catch (error: any) {
       appendAppEvent("BADAVATAR", `falha ao gravar o recibo do preparo: ${error?.message || String(error)}`);
+    }
+
+    // Best-effort final volume flush after writing preparo.json so FAT32 directory
+    // entries and FSInfo are committed even if the user unplugs without clicking Eject.
+    try {
+      await flushWindowsUsbVolume(request.driveRoot);
+    } catch {
+      /* best-effort */
     }
 
     return {

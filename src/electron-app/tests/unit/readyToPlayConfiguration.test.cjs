@@ -7,6 +7,7 @@ const {
   generateReadyToPlayLaunchIni,
   generateReadyToPlayMarker,
   READY_TO_PLAY_MARKER_PATH,
+  READY_TO_PLAY_VISIBLE_MARKER_PATH,
   READY_TO_PLAY_RESTART_GUARD_PATH,
   READY_TO_PLAY_TU_SCAN_ATTEMPT_PATH,
 } = require("../../infrastructure/readyToPlayConfiguration.js");
@@ -46,12 +47,15 @@ test("hook carregado pelo Aurora identifica o pendrive e registra os caminhos de
     AURORA_READY_TO_PLAY_FILTER_PATH,
     "Aurora/User/Scripts/Content/Filters/XboxCompanionReady.lua",
   );
-  assert.equal(READY_TO_PLAY_MARKER_PATH, ".xbox-downloader/ready-to-play-v8.marker");
-  assert.equal(generateReadyToPlayMarker(), "xbox-companion-ready-to-play-v8\r\n");
+  assert.equal(READY_TO_PLAY_MARKER_PATH, ".xbox-downloader/ready-to-play-v10.marker");
+  assert.equal(READY_TO_PLAY_VISIBLE_MARKER_PATH, "Aurora/User/ready-to-play-v10.marker");
+  assert.equal(generateReadyToPlayMarker(), "xbox-companion-ready-to-play-v10\r\n");
   assert.match(lua, /FileSystem\.GetDrives\(false\)/);
   assert.match(lua, /string\.sub\(mountPoint, 1, 5\) == "game:"/);
   assert.match(lua, /normalizedSerial/);
-  assert.match(lua, /ready-to-play-v8\.marker/);
+  assert.match(lua, /ready-to-play-v10\.marker/);
+  assert.match(lua, /Aurora\\\\User\\\\ready-to-play-v10\.marker/);
+  assert.match(lua, /Aurora\\\\User\\\\Scripts\\\\Content\\\\Filters\\\\XboxCompanionReady\.lua/);
   assert.match(lua, /Aurora\\\\default\.xex/);
   assert.match(lua, /path = "\\\\games", depth = 3/);
   assert.match(lua, /path = "\\\\Content\\\\0000000000000000", depth = 2/);
@@ -61,6 +65,7 @@ test("hook carregado pelo Aurora identifica o pendrive e registra os caminhos de
   assert.match(lua, /INSERT INTO scanpaths/);
   assert.match(lua, /UPDATE scanpaths SET depth=/);
   assert.match(lua, /Name = 'ScanAutoStart'/);
+  assert.match(lua, /Name = 'PluginLoadAtBoot'/);
   assert.match(lua, /Aurora\.Restart\(\)/);
   assert.doesNotMatch(lua, /Content\.StartScan\(\)/);
   assert.doesNotMatch(lua, /Usb[0-9]:/);
@@ -76,13 +81,13 @@ test("cadastro reconhece o mesmo dispositivo quando o serial vem prefixado por _
   assert.doesNotMatch(lua, /rowDeviceId == deviceId/);
 });
 
-test("marcas gravadas pelo console seguem a versao da configuracao", () => {
+test("marcas gravadas pelo console seguem a versao da configuracao e moram em Aurora/User", () => {
   const lua = generateAuroraReadyToPlayFilterLua();
 
-  assert.equal(READY_TO_PLAY_RESTART_GUARD_PATH, ".xbox-downloader/ready-to-play-v8.restart");
-  assert.equal(READY_TO_PLAY_TU_SCAN_ATTEMPT_PATH, ".xbox-downloader/ready-to-play-v8.tuscan");
-  assert.match(lua, /local RESTART_GUARD_PATH = "\.xbox-downloader\\\\ready-to-play-v8\.restart"/);
-  assert.match(lua, /local TU_SCAN_ATTEMPT_PATH = "\.xbox-downloader\\\\ready-to-play-v8\.tuscan"/);
+  assert.equal(READY_TO_PLAY_RESTART_GUARD_PATH, "Aurora/User/ready-to-play-v10.restart");
+  assert.equal(READY_TO_PLAY_TU_SCAN_ATTEMPT_PATH, "Aurora/User/ready-to-play-v10.tuscan");
+  assert.match(lua, /local RESTART_GUARD_PATH = "Aurora\\\\User\\\\ready-to-play-v10\.restart"/);
+  assert.match(lua, /local TU_SCAN_ATTEMPT_PATH = "Aurora\\\\User\\\\ready-to-play-v10\.tuscan"/);
   assert.doesNotMatch(lua, /TUScanAutoStart/);
 });
 
@@ -127,6 +132,7 @@ async function createConsole(extraFiles = []) {
     failExecute: () => false,
     failFetch: () => false,
     writable: true,
+    canWritePath: () => true,
   };
 }
 
@@ -140,6 +146,11 @@ function scanAutoStart(console) {
   return rows.length === 0 ? null : rows[0].values[0][0];
 }
 
+function pluginLoadAtBoot(console) {
+  const rows = console.db.exec("SELECT Value FROM SystemSettings WHERE Name = 'PluginLoadAtBoot'");
+  return rows.length === 0 ? null : rows[0].values[0][0];
+}
+
 /** O que a propria Aurora faz: fim da varredura grava 0; "Procurar agora" grava 1. */
 function setTuScanAtBoot(console, value) {
   console.db.run("INSERT OR REPLACE INTO SystemSettings (Name, Value) VALUES ('TUScanAtBoot', ?)", [value]);
@@ -148,6 +159,11 @@ function setTuScanAtBoot(console, value) {
 /** O que o usuario faz ao clicar na caixa AutoScan de Manage Paths. */
 function setScanAutoStart(console, value) {
   console.db.run("INSERT OR REPLACE INTO SystemSettings (Name, Value) VALUES ('ScanAutoStart', ?)", [value]);
+}
+
+/** O que a Aurora faz ao habilitar/desabilitar "Always Load On Boot" do Nova em Settings > Modules. */
+function setPluginLoadAtBoot(console, value) {
+  console.db.run("INSERT OR REPLACE INTO SystemSettings (Name, Value) VALUES ('PluginLoadAtBoot', ?)", [value]);
 }
 
 function pushValue(L, value) {
@@ -204,8 +220,11 @@ function boot(console) {
     GetDrives: () => console.drives,
     FileExists: (path) => console.files.has(path),
     WriteFile: (path) => {
-      if (console.writable) console.files.add(path);
-      return console.writable;
+      if (console.writable && console.canWritePath(path)) {
+        console.files.add(path);
+        return true;
+      }
+      return false;
     },
     DeleteFile: (path) => console.files.delete(path),
   });
@@ -564,4 +583,238 @@ test("HD que aparece num pendrive ja configurado: um reinicio so e, se nao persi
   assert.equal(boot(console).restarted, false);
   assert.ok(!console.files.has(GUARD));
   assert.equal(hddRows(console).length, 1);
+});
+
+// ---------------------------------------------------------------------------
+// Nova.xex (PluginLoadAtBoot): Aurora 0.7b Rev1655 nasce com PluginLoadAtBoot = '1' (0x823b9074)
+// e carrega Nova.xex como DLL residente em 0x91A00000. O hook grava '0' para evitar conflitos com
+// jogos pesados (GTA V, Red Dead Redemption) mantendo FtpDll.xex e carregamento manual intactos.
+// [[badavatar-fatal-crash-intercepted-em-jogos-pesados-hd-externo_2026-11-17T22-26]]
+// ---------------------------------------------------------------------------
+
+test("pendrive novo: grava PluginLoadAtBoot = 0 no 1o boot junto com os caminhos e reinicia uma vez so", async () => {
+  const console = await createConsole();
+
+  const first = boot(console);
+  assert.equal(first.restarts, 1);
+  assert.equal(pluginLoadAtBoot(console), "0");
+  assert.ok(first.logs.some((line) => line.includes("PluginLoadAtBoot gravado como 0")));
+  assert.ok(first.logs.some((line) => line.includes("caminhos configurados e Nova.xex desativado no boot; reiniciando Aurora.")));
+
+  const second = boot(console);
+  assert.equal(second.restarted, false);
+  assert.equal(pluginLoadAtBoot(console), "0");
+  assert.ok(!console.files.has(GUARD));
+});
+
+test("pendrive ja configurado com PluginLoadAtBoot = 1 (ou ausente) desativa Nova.xex preservando Id e protegido contra laco", async () => {
+  const console = await createConsole();
+  console.db.run(
+    "INSERT INTO ScanPaths (Path, DeviceId, Depth, ScriptData) VALUES ('\\games', ?, 3, ''), ('\\Content\\0000000000000000', ?, 2, '')",
+    [SERIAL, SERIAL],
+  );
+  setTuScanAtBoot(console, "0");
+  setPluginLoadAtBoot(console, "1");
+  const idBefore = console.db.exec("SELECT Id FROM SystemSettings WHERE Name = 'PluginLoadAtBoot'")[0].values[0][0];
+
+  const disabled = boot(console);
+  assert.equal(disabled.restarts, 1);
+  assert.equal(pluginLoadAtBoot(console), "0");
+  assert.equal(console.db.exec("SELECT Id FROM SystemSettings WHERE Name = 'PluginLoadAtBoot'")[0].values[0][0], idBefore);
+  assert.ok(console.files.has(GUARD));
+  assert.ok(disabled.logs.some((line) => line.includes("PluginLoadAtBoot desativado para 0")));
+  assert.ok(disabled.logs.some((line) => line.includes("Nova.xex desativado no boot; reiniciando Aurora.")));
+
+  const steady = boot(console);
+  assert.equal(steady.restarted, false);
+  assert.ok(!console.files.has(GUARD));
+
+  // Se o 0 nao persistir (banco volta a 1), a marca segura o laco apos um unico reinicio.
+  setPluginLoadAtBoot(console, "1");
+  assert.equal(boot(console).restarts, 1);
+  for (let i = 0; i < 3; i++) {
+    setPluginLoadAtBoot(console, "1");
+    const blocked = boot(console);
+    assert.equal(blocked.restarted, false);
+    assert.ok(blocked.logs.some((line) => line.includes("Nova.xex desativado sem reiniciar")));
+  }
+});
+
+test("falhas ao ler ou gravar PluginLoadAtBoot nao geram erro nem reinicio", async () => {
+  const fetchFails = await createConsole();
+  boot(fetchFails);
+  boot(fetchFails);
+  setTuScanAtBoot(fetchFails, "0");
+  fetchFails.failFetch = (query) => query.includes("PluginLoadAtBoot");
+  const r1 = boot(fetchFails);
+  assert.equal(r1.restarted, false);
+  assert.ok(r1.logs.some((line) => line.includes("PluginLoadAtBoot ilegivel")));
+
+  const updateFails = await createConsole();
+  boot(updateFails);
+  boot(updateFails);
+  setTuScanAtBoot(updateFails, "0");
+  setPluginLoadAtBoot(updateFails, "1");
+  updateFails.failExecute = (query) => query.includes("PluginLoadAtBoot");
+  const r2 = boot(updateFails);
+  assert.equal(r2.restarted, false);
+  assert.equal(pluginLoadAtBoot(updateFails), "1");
+  assert.ok(r2.logs.some((line) => line.includes("falha ao desativar PluginLoadAtBoot")));
+
+  const insertFails = await createConsole();
+  insertFails.db.run(
+    "INSERT INTO ScanPaths (Path, DeviceId, Depth, ScriptData) VALUES ('\\games', ?, 3, ''), ('\\Content\\0000000000000000', ?, 2, '')",
+    [SERIAL, SERIAL],
+  );
+  setTuScanAtBoot(insertFails, "0");
+  insertFails.failExecute = (query) => query.includes("PluginLoadAtBoot");
+  const r3 = boot(insertFails);
+  assert.equal(r3.restarted, false);
+  assert.equal(pluginLoadAtBoot(insertFails), null);
+  assert.ok(r3.logs.some((line) => line.includes("falha ao gravar PluginLoadAtBoot")));
+});
+
+test("pendrive nao identificado nao altera PluginLoadAtBoot", async () => {
+  const console = await createConsole();
+  console.files.delete(onDevice(READY_TO_PLAY_MARKER_PATH));
+
+  const result = boot(console);
+  assert.equal(result.restarted, false);
+  assert.equal(pluginLoadAtBoot(console), null);
+});
+
+// ---------------------------------------------------------------------------
+// Preparo pelo celular / extratores que omitem a pasta oculta `.xbox-downloader/`
+// [[aurora-vazia-no-primeiro-boot-de-pendrive-preparado-pelo-celular-com-o-zip-badavatar_2026-12-16T23-55]]
+// ---------------------------------------------------------------------------
+
+test("pendrive sem .xbox-downloader com marcador visivel em Aurora/User cadastra caminhos e reinicia uma vez", async () => {
+  const console = await createConsole();
+  console.files.clear();
+  // Montagem real da Aurora (ver debug.log): Game: aponta para Usb0:\Aurora\ com serial _SERIAL,
+  // enquanto Usb0: e a raiz do pendrive. Pasta `.xbox-downloader\` nao existe no disco.
+  console.drives = [
+    { MountPoint: "Usb0:", Serial: SERIAL },
+    { MountPoint: "Game:", Serial: `_${SERIAL}` },
+    { MountPoint: "Hdd1:", Serial: HDD_SERIAL },
+  ];
+  console.files.add("Usb0:\\Aurora\\default.xex");
+  console.files.add(`Usb0:\\${READY_TO_PLAY_VISIBLE_MARKER_PATH.replaceAll("/", "\\")}`);
+  console.canWritePath = (filePath) => !filePath.toLowerCase().includes("\\.xbox-downloader\\");
+
+  const first = boot(console);
+  assert.equal(first.restarts, 1);
+  assert.deepEqual(scanPathRows(console), [
+    ["\\games", SERIAL, 3],
+    ["\\Content\\0000000000000000", SERIAL, 2],
+    ["\\Games", HDD_SERIAL, 3],
+  ]);
+  assert.equal(pluginLoadAtBoot(console), "0");
+  assert.ok(console.files.has(`Usb0:\\${READY_TO_PLAY_RESTART_GUARD_PATH.replaceAll("/", "\\")}`));
+
+  const second = boot(console);
+  assert.equal(second.restarted, false);
+  assert.ok(!console.files.has(`Usb0:\\${READY_TO_PLAY_RESTART_GUARD_PATH.replaceAll("/", "\\")}`));
+  assert.ok(console.files.has(`Usb0:\\${READY_TO_PLAY_TU_SCAN_ATTEMPT_PATH.replaceAll("/", "\\")}`));
+});
+
+test("pendrive sem .xbox-downloader e sem marcador visivel usa fallback do proprio XboxCompanionReady.lua", async () => {
+  const console = await createConsole();
+  console.files.clear();
+  console.drives = [
+    { MountPoint: "Usb0:", Serial: SERIAL },
+    { MountPoint: "Game:", Serial: `_${SERIAL}` },
+  ];
+  console.files.add("Usb0:\\Aurora\\default.xex");
+  console.files.add(`Usb0:\\${AURORA_READY_TO_PLAY_FILTER_PATH.replaceAll("/", "\\")}`);
+  console.canWritePath = (filePath) => !filePath.toLowerCase().includes("\\.xbox-downloader\\");
+
+  const first = boot(console);
+  assert.equal(first.restarts, 1);
+  assert.deepEqual(scanPathRows(console), [
+    ["\\games", SERIAL, 3],
+    ["\\Content\\0000000000000000", SERIAL, 2],
+  ]);
+
+  const second = boot(console);
+  assert.equal(second.restarted, false);
+  assert.equal(scanPathRows(console).length, 2);
+});
+
+test("fallback sem marcador e sem mount Game: aceita um unico pendrive com XboxCompanionReady.lua", async () => {
+  const console = await createConsole();
+  console.files.clear();
+  console.drives = [
+    { MountPoint: "Usb0:", Serial: SERIAL },
+    // Outro dispositivo com Aurora alheia (sem XboxCompanionReady.lua) nao causa ambiguidade.
+    { MountPoint: "Hdd1:", Serial: HDD_SERIAL },
+  ];
+  console.files.add("Usb0:\\Aurora\\default.xex");
+  console.files.add(`Usb0:\\${AURORA_READY_TO_PLAY_FILTER_PATH.replaceAll("/", "\\")}`);
+  console.files.add("Hdd1:\\Aurora\\default.xex");
+
+  const first = boot(console);
+  assert.equal(first.restarts, 1);
+  assert.deepEqual(scanPathRows(console), [
+    ["\\games", SERIAL, 3],
+    ["\\Content\\0000000000000000", SERIAL, 2],
+    ["\\Games", HDD_SERIAL, 3],
+  ]);
+});
+
+test("dois pendrives com Aurora e sem marca nao cadastram nada quando Game: nao desempata", async () => {
+  const console = await createConsole();
+  console.files.clear();
+  console.drives = [
+    { MountPoint: "Usb0:", Serial: "USB001" },
+    { MountPoint: "Usb1:", Serial: "USB002" },
+  ];
+  const hookRel = AURORA_READY_TO_PLAY_FILTER_PATH.replaceAll("/", "\\");
+  console.files.add("Usb0:\\Aurora\\default.xex");
+  console.files.add(`Usb0:\\${hookRel}`);
+  console.files.add("Usb1:\\Aurora\\default.xex");
+  console.files.add(`Usb1:\\${hookRel}`);
+
+  const result = boot(console);
+  assert.equal(result.restarted, false);
+  assert.deepEqual(scanPathRows(console), []);
+  assert.equal(pluginLoadAtBoot(console), null);
+  assert.ok(result.logs.some((line) => line.includes("pendrive preparado nao identificado")));
+});
+
+test("dois pendrives com XboxCompanionReady.lua e sem marca: Game: seleciona apenas o pendrive em execucao", async () => {
+  const console = await createConsole();
+  console.files.clear();
+  console.drives = [
+    { MountPoint: "Usb0:", Serial: "USB001" },
+    { MountPoint: "Usb1:", Serial: "USB002" },
+    { MountPoint: "Game:", Serial: "_USB002" },
+  ];
+  const hookRel = AURORA_READY_TO_PLAY_FILTER_PATH.replaceAll("/", "\\");
+  console.files.add("Usb0:\\Aurora\\default.xex");
+  console.files.add(`Usb0:\\${hookRel}`);
+  console.files.add("Usb1:\\Aurora\\default.xex");
+  console.files.add(`Usb1:\\${hookRel}`);
+
+  const first = boot(console);
+  assert.equal(first.restarts, 1);
+  assert.deepEqual(scanPathRows(console), [
+    ["\\games", "USB002", 3],
+    ["\\Content\\0000000000000000", "USB002", 2],
+  ]);
+});
+
+test("Aurora alheia sem marcador e sem XboxCompanionReady.lua continua recusada mesmo batendo com Game:", async () => {
+  const console = await createConsole();
+  console.files.clear();
+  console.drives = [
+    { MountPoint: "Usb0:", Serial: SERIAL },
+    { MountPoint: "Game:", Serial: `_${SERIAL}` },
+  ];
+  console.files.add("Usb0:\\Aurora\\default.xex");
+
+  const result = boot(console);
+  assert.equal(result.restarted, false);
+  assert.deepEqual(scanPathRows(console), []);
+  assert.ok(result.logs.some((line) => line.includes("pendrive preparado nao identificado")));
 });

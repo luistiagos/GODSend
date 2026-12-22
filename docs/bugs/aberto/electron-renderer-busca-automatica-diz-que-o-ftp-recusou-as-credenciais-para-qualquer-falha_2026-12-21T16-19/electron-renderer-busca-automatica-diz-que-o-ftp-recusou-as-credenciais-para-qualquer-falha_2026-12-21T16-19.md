@@ -57,3 +57,28 @@ fecha_por: dono
 | T2 | A busca automática confere o host (banner do FTP ou listagem com `Hdd1`/`Usb0`) antes de declarar "Xbox encontrado" e, com mais de um host, tenta os outros | unit do scan com dois hosts na porta 21, o primeiro não-Xbox |
 | T3 | `reportError` na falha do `ftp-test`, com o motivo e sem IP | unit verificando a chamada |
 | T4 | Mensagem leiga mandando conferir o IP que a Aurora mostra (Back → IP Address) | revisão do texto |
+
+## Correção (2026-12-21, v2.12.163)
+
+- **T1 (`Manager.Test` + `xbox:ftp-test` + `BrowsePage.tsx` / `HomePage.tsx`):**
+  - `src/server/infrastructure/ftp/manager.go::Manager.Test` (`TestResult`) passou a preencher `failureStage` (`dial` | `login` | `not_xbox`), `error` (detalhe técnico), `isXbox` e `drives` (verificando drives Xbox 360 na raiz `/`: `Hdd0..9`, `HddX`, `Usb0..9`, `UsbMU0..9`, `IntMu`, `OnBoardMU`, `MemUnit0..9`).
+  - `src/electron-app/infrastructure/xboxFtpDiscovery.ts` centralizou a inferência do motivo (`inferFtpTestFailure`, suportando `failureStage` explícito e fallback em `r.log`), a classificação de banners (`classifyFtpBanner`) e a formatação das mensagens leigas (`formatFtpTestErrorForUser`, `formatDiscoveryFailureMessage`).
+  - `BrowsePage.tsx` e `HomePage.tsx` deixaram de culpar as credenciais padrão em qualquer `!testRes.ok`, escolhendo a frase pelo motivo real (`dial`, `login`, `not_xbox`, `backend`) tanto na busca automática quanto no "Digitar IP", além de remover o vazamento de `err.message` no `catch` de `BrowsePage.tsx`.
+- **T2 (Verificação do host + fallback para os demais candidatos):**
+  - `src/electron-app/ipc/xboxFtpHandlers.ts::xbox:ftp-scan` (`probeFtpHost`) passou a ler o banner FTP da porta 21 (pulando o IP do próprio PC), classificar cada host em `xbox` / `unknown` / `non-xbox`, ignorar banners reconhecidamente não-Xbox (vsFTPd, ProFTPD, FileZilla, roteadores, NAS, impressoras, serviços sem `220`) e ordenar hosts com banner Xbox primeiro.
+  - `selectXboxCandidateFromScan` testa cada candidato em ordem até um passar no teste e ser confirmado como Xbox 360 (`isXbox: true` ou banner Xbox); se o primeiro host genérico falhar no login ou não listar `Hdd1`/`Usb0`, tenta o próximo em vez de parar em `hosts[0]`.
+- **T3 (Telemetria no `xbox:ftp-test` sem IP):**
+  - Toda falha em `xbox:ftp-test` agora chama `reportError("electron-main", "xboxFtpHandlers.ts", "xbox:ftp-test", "stage=<motivo>: ...", ...)` com todos os IPs mascarados para `<ip>` (`scrubIpAddresses`), preservando o detalhe completo com IP no log local (`appendAppEvent`).
+- **T4 (Mensagem leiga com Back → IP Address):**
+  - Todas as mensagens de falha (busca automática, conexão manual e `xbox:ftp-test`) e o rótulo/ajuda dos modais orientam apertar **Back** na tela de capas da Aurora para conferir o **IP Address**, e não afirmam "Xbox encontrado" quando o host tem banner genérico sem confirmação. Todas as frases são validadas com `hasTechnicalErrorLeak(msg) === false`.
+
+### Verificação (`v2.12.163`)
+
+- `go test -C src/server ./...` (incluindo `src/server/infrastructure/ftp/manager_test.go`, 5/5 cenários com servidor FTP falso local: `dial`, `login`, `not_xbox` sem `Hdd1`/`Usb0`, `LIST` com erro serializando `"isXbox":false` explicitamente, e Xbox confirmado com `Hdd1`/`Usb0`): **PASS**.
+- `npm run build:server` (`godsend-windows-x64.exe` e `godsend-windows-ia32.exe` compilados e verificados): **PASS**.
+- `npm --prefix src/electron-app run test:safety` (`tsc` + `renderer:typecheck` + **672/672** testes unitários, incluindo **15/15** em `tests/unit/xboxFtpHandlers.test.cjs`, com banners multi-linha RFC 959 `220-` via TCP loopback real, `jsonError` do backend e fallback quando `ok: true, isXbox: false`): **PASS**.
+- `npm --prefix src/electron-app run renderer:build` (`tsc --noEmit -p renderer/tsconfig.json` + `vite build`): **PASS**.
+- `node src/electron-app/tests/electron/user-friendly-errors-e2e.cjs` (Electron real + preload + IPC + backend Go compilado): **PASS**.
+- `node src/electron-app/tests/electron/ftp-auto-discovery-e2e.cjs` (Electron 42 + `BrowsePage.tsx` + `HomePage.tsx` + `preload.js` + `xboxFtpHandlers.js` + backend HTTP local + `/logErr` local + log em disco; 5 cenários, `telemetry=3`, `pageErrors=0`): **PASS**.
+
+

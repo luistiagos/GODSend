@@ -27,32 +27,54 @@ import (
 // appVersion is the single source of the backend version: both banners and the
 // telemetry user_agent use it ([[pipeline-report-de-telemetria-do-backend-nao-carrega-versao-do-app_2026-10-10T23-30]]).
 // main_test.go keeps it equal to package.json.
-const appVersion = "2.12.158"
+const appVersion = "2.12.164"
 
 func handleOneShotCLICommand(args []string) (handled bool, exitCode int) {
-	if len(args) < 2 || args[1] != "--enumerate-windows-usb" {
+	if len(args) < 2 {
 		return false, 0
 	}
-	opts := usb.EnumerateOptions{}
-	for _, arg := range args[2:] {
-		switch {
-		case arg == "--health":
-			opts.IncludeHealth = true
-		case strings.HasPrefix(arg, "--root="):
-			opts.TargetRoot = strings.TrimSpace(strings.TrimPrefix(arg, "--root="))
-		case strings.HasPrefix(arg, "--timeout-ms="):
-			if ms, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(arg, "--timeout-ms="))); err == nil && ms >= 500 && ms <= 30000 {
-				opts.PerDriveTimeout = time.Duration(ms) * time.Millisecond
+	switch args[1] {
+	case "--enumerate-windows-usb":
+		opts := usb.EnumerateOptions{}
+		for _, arg := range args[2:] {
+			switch {
+			case arg == "--health":
+				opts.IncludeHealth = true
+			case strings.HasPrefix(arg, "--root="):
+				opts.TargetRoot = strings.TrimSpace(strings.TrimPrefix(arg, "--root="))
+			case strings.HasPrefix(arg, "--timeout-ms="):
+				if ms, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(arg, "--timeout-ms="))); err == nil && ms >= 500 && ms <= 30000 {
+					opts.PerDriveTimeout = time.Duration(ms) * time.Millisecond
+				}
 			}
 		}
+		res := usb.EnumerateWindowsUSB(opts)
+		enc := json.NewEncoder(os.Stdout)
+		if err := enc.Encode(res); err != nil {
+			fmt.Fprintf(os.Stderr, "encode error: %v\n", err)
+			return true, 1
+		}
+		return true, 0
+	case "--eject-windows-usb":
+		root := ""
+		for _, arg := range args[2:] {
+			if strings.HasPrefix(arg, "--root=") {
+				root = strings.TrimSpace(strings.TrimPrefix(arg, "--root="))
+			}
+		}
+		res := usb.EjectWindowsUSB(root)
+		enc := json.NewEncoder(os.Stdout)
+		if err := enc.Encode(res); err != nil {
+			fmt.Fprintf(os.Stderr, "encode error: %v\n", err)
+			return true, 1
+		}
+		if !res.OK {
+			return true, 1
+		}
+		return true, 0
+	default:
+		return false, 0
 	}
-	res := usb.EnumerateWindowsUSB(opts)
-	enc := json.NewEncoder(os.Stdout)
-	if err := enc.Encode(res); err != nil {
-		fmt.Fprintf(os.Stderr, "encode error: %v\n", err)
-		return true, 1
-	}
-	return true, 0
 }
 
 func main() {

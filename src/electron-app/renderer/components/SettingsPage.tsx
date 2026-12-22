@@ -553,11 +553,15 @@ export default function SettingsPage({
     try {
       const r = await window.godsendApi.ftpScanPorts(ftpScanSubnet.trim());
       if (r.ok) {
-        setFtpDebugStatus(
-          r.hosts.length
-            ? `Encontrado(s) ${r.hosts.length} host(s) FTP: ${r.hosts.join(", ")}`
-            : "Nenhum servidor FTP encontrado nesta sub-rede."
-        );
+        if (r.hosts.length) {
+          setFtpDebugStatus(`Encontrado(s) ${r.hosts.length} possível(is) Xbox 360: ${r.hosts.join(", ")}`);
+        } else if (Array.isArray(r.ignoredHosts) && r.ignoredHosts.length > 0) {
+          setFtpDebugStatus(
+            "Nenhum Xbox 360 encontrado nesta sub-rede (outros aparelhos na porta 21 foram ignorados; veja o log abaixo)."
+          );
+        } else {
+          setFtpDebugStatus("Nenhum servidor FTP encontrado nesta sub-rede.");
+        }
       } else {
         setFtpDebugStatus(formatErrorForUser(r.error, { area: "ftp" }));
       }

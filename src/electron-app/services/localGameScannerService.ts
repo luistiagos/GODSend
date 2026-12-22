@@ -820,6 +820,10 @@ export async function scanUsbAndLocalGames(forceRefresh = false): Promise<Instal
 
           if (hasXboxFolders) {
             await scanDriveRoot(r, letter, nameMap, seenPaths, allGames);
+            // HDs externos/volumes que escaparem da enumeração USB do passo 1 ainda chegam aqui:
+            // `collectConsoleCrashArtifacts` exige marcador ready-to-play ou `XboxCompanionReady.lua`
+            // e recusa links/junctions, então unidades comuns do PC nunca são lidas.
+            void reportConsoleCrashesOnConnectedDevice(r);
           }
         }
       }

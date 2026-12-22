@@ -49,6 +49,7 @@ export interface PhysicalReadbackResult {
   bypassedCache: boolean;
   checkedCount: number;
   clearedAttributeCount: number;
+  volumeFlushed?: boolean;
   failures: PhysicalReadbackFileFailure[];
   diagnosticError?: string;
 }
@@ -136,6 +137,7 @@ function Add-Win32PInvoke([string]$name, [type]$ret, [type[]]$paramTypes, [Syste
 
 Add-Win32PInvoke 'CreateFileW' ([IntPtr]) @([string],[uint32],[uint32],[IntPtr],[uint32],[uint32],[IntPtr]) ([System.Runtime.InteropServices.CharSet]::Unicode)
 Add-Win32PInvoke 'ReadFile' ([bool]) @([IntPtr],[IntPtr],[uint32],[uint32].MakeByRefType(),[IntPtr]) ([System.Runtime.InteropServices.CharSet]::Auto)
+Add-Win32PInvoke 'FlushFileBuffers' ([bool]) @([IntPtr]) ([System.Runtime.InteropServices.CharSet]::Auto)
 Add-Win32PInvoke 'CloseHandle' ([bool]) @([IntPtr]) ([System.Runtime.InteropServices.CharSet]::Auto)
 Add-Win32PInvoke 'VirtualAlloc' ([IntPtr]) @([IntPtr],[UIntPtr],[uint32],[uint32]) ([System.Runtime.InteropServices.CharSet]::Auto)
 Add-Win32PInvoke 'VirtualFree' ([bool]) @([IntPtr],[UIntPtr],[uint32]) ([System.Runtime.InteropServices.CharSet]::Auto)
@@ -144,8 +146,12 @@ Add-Win32PInvoke 'SetFileAttributesW' ([bool]) @([string],[uint32]) ([System.Run
 $k32 = $tb.CreateType()
 
 $GENERIC_READ = [uint32]2147483648
+$GENERIC_WRITE = [uint32]1073741824
+$GENERIC_RW = [uint32]3221225472
 $FILE_SHARE_RW = [uint32]3
+$FILE_SHARE_RWD = [uint32]7
 $OPEN_EXISTING = [uint32]3
+$FILE_FLAG_BACKUP_SEMANTICS = [uint32]0x02000000
 $FILE_FLAG_NO_BUFFERING = [uint32]0x20000000
 $INVALID_HANDLE = [IntPtr](-1)
 $INVALID_ATTRS = [uint32]4294967295
@@ -161,6 +167,43 @@ foreach ($attrPath in @($spec.clearAttrPaths)) {
     if ($clean -ne $a) {
       if ($clean -eq 0) { $clean = $ATTR_NORMAL }
       if ($k32::SetFileAttributesW([string]$attrPath, $clean)) { $cleared++ }
+    }
+  }
+}
+
+# Descarrega os buffers de cada arquivo critico promovido por rename() e de seus diretorios
+# ancestrais + raiz (FILE_FLAG_BACKUP_SEMANTICS, que funciona sem admin e chama FatFlushDirectory +
+# FatFlushFat no driver fastfat), alem de tentar FlushFileBuffers no volume inteiro quando elevado.
+foreach ($item in @($spec.files)) {
+  $fp = [string]$item.fullPath
+  if (-not $fp -or -not (Test-Path -LiteralPath $fp -PathType Leaf)) { continue }
+  $hw = $k32::CreateFileW($fp, $GENERIC_WRITE, $FILE_SHARE_RW, [IntPtr]::Zero, $OPEN_EXISTING, [uint32]0, [IntPtr]::Zero)
+  if ($hw -ne $INVALID_HANDLE) {
+    try { [void]$k32::FlushFileBuffers($hw) } finally { [void]$k32::CloseHandle($hw) }
+  }
+}
+
+$volumeFlushed = $false
+if ($spec.volumeDevicePath) {
+  $hVol = $k32::CreateFileW([string]$spec.volumeDevicePath, $GENERIC_RW, $FILE_SHARE_RW, [IntPtr]::Zero, $OPEN_EXISTING, [uint32]0, [IntPtr]::Zero)
+  if ($hVol -ne $INVALID_HANDLE) {
+    try {
+      $volumeFlushed = [bool]$k32::FlushFileBuffers($hVol)
+    } finally {
+      [void]$k32::CloseHandle($hVol)
+    }
+  }
+}
+if (-not $volumeFlushed) {
+  foreach ($dirPath in @($spec.flushDirPaths)) {
+    if (-not $dirPath -or -not (Test-Path -LiteralPath $dirPath -PathType Container)) { continue }
+    $hDir = $k32::CreateFileW([string]$dirPath, $GENERIC_WRITE, $FILE_SHARE_RWD, [IntPtr]::Zero, $OPEN_EXISTING, $FILE_FLAG_BACKUP_SEMANTICS, [IntPtr]::Zero)
+    if ($hDir -ne $INVALID_HANDLE) {
+      try {
+        if ($k32::FlushFileBuffers($hDir)) { $volumeFlushed = $true }
+      } finally {
+        [void]$k32::CloseHandle($hDir)
+      }
     }
   }
 }
@@ -273,6 +316,7 @@ try {
   ok = ($failures.Count -eq 0)
   checkedCount = $checked
   clearedAttributeCount = $cleared
+  volumeFlushed = $volumeFlushed
   failures = $failures
 } | ConvertTo-Json -Compress -Depth 4
 `;
@@ -400,8 +444,22 @@ export async function verifyCriticalFilesPhysicalReadback(
   const specPath = path.join(tmpDir, "spec.json");
   try {
     const root = path.resolve(driveRoot);
+    const systemLetter = String(process.env.SystemDrive || "C:").trim().slice(0, 1).toUpperCase();
+    const driveMatch = String(driveRoot || "").trim().match(/^([A-Za-z]):[\\/]?$/);
+    const targetLetter = driveMatch ? driveMatch[1].toUpperCase() : "";
+    const volumeDevicePath =
+      targetLetter && targetLetter !== systemLetter ? `\\\\.\\${targetLetter}:` : "";
     const clearAttrPaths = collectCriticalAttributePaths(root, criticalFiles);
+    const fileFullSet = new Set(
+      criticalFiles.map((file) => path.join(root, ...file.relativePath.split("/")).toLowerCase()),
+    );
+    const flushDirPaths = [
+      root,
+      ...clearAttrPaths.filter((p) => !fileFullSet.has(p.toLowerCase())),
+    ];
     const spec = {
+      volumeDevicePath,
+      flushDirPaths,
       clearAttrPaths,
       files: criticalFiles.map((file) => ({
         relativePath: file.relativePath,
@@ -431,6 +489,7 @@ export async function verifyCriticalFilesPhysicalReadback(
       bypassedCache: true,
       checkedCount: Number(parsed.checkedCount) || 0,
       clearedAttributeCount: Number(parsed.clearedAttributeCount) || 0,
+      volumeFlushed: parsed.volumeFlushed === true,
       failures,
     };
   } catch (err: any) {

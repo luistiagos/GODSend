@@ -62,6 +62,8 @@ func (d *Deps) NewRouter() *stdhttp.ServeMux {
 	mux.HandleFunc("/tools/iso2xex", d.wrap(d.handleToolsISO2XEX))
 	mux.HandleFunc("/tools/storage-drives", d.wrap(d.handleToolsStorageDrives))
 	mux.HandleFunc("/tools/windows-usb-drives", d.wrap(d.handleToolsWindowsUSBDrives))
+	mux.HandleFunc("/tools/windows-usb-eject", d.wrap(d.handleToolsWindowsUSBEject))
+	mux.HandleFunc("/tools/windows-usb-flush", d.wrap(d.handleToolsWindowsUSBFlush))
 
 	// FTP Manager — synchronous utility operations
 	mux.HandleFunc("/ftp/discover", d.wrap(d.handleFTPDiscover))
