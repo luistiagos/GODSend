@@ -18,6 +18,8 @@ interface ProbeProgress {
   totalGb: number;
   status: string;
   detail?: string;
+  writeSpeedMBps?: number;
+  readSpeedMBps?: number;
 }
 
 export default function FakeDriveProbeModal({
@@ -28,15 +30,23 @@ export default function FakeDriveProbeModal({
   onClose,
 }: FakeDriveProbeModalProps) {
   const [running, setRunning] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelledNotice, setCancelledNotice] = useState(false);
   const [fastMode, setFastMode] = useState(true);
   const [progress, setProgress] = useState<ProbeProgress | null>(null);
   const [result, setResult] = useState<{
     ok: boolean;
     authentic: boolean;
+    coverageMode?: "partial" | "full";
+    bypassedCache?: boolean;
     wrapAroundDetected: boolean;
     readErrorsDetected: boolean;
+    writeSpeedMBps?: number;
+    readSpeedMBps?: number;
+    slowDriveDetected?: boolean;
     summary: string;
     details: string;
+    testedSizeBytes?: number;
     realCapacityEstimateBytes?: number;
     advertisedSizeBytes?: number;
   } | null>(null);
@@ -44,6 +54,8 @@ export default function FakeDriveProbeModal({
   useEffect(() => {
     if (!open) {
       setRunning(false);
+      setCancelling(false);
+      setCancelledNotice(false);
       setProgress(null);
       setResult(null);
       return;
@@ -62,8 +74,14 @@ export default function FakeDriveProbeModal({
 
   if (!open) return null;
 
-  async function handleStartProbe() {
+  async function handleStartProbe(overrideFastMode?: boolean) {
+    const effectiveFastMode = typeof overrideFastMode === "boolean" ? overrideFastMode : fastMode;
+    if (typeof overrideFastMode === "boolean") {
+      setFastMode(overrideFastMode);
+    }
     setRunning(true);
+    setCancelling(false);
+    setCancelledNotice(false);
     setProgress({
       phase: "init",
       percent: 0,
@@ -74,8 +92,11 @@ export default function FakeDriveProbeModal({
     setResult(null);
 
     try {
-      const res = await window.godsendApi.toolsDriveProbeFake(driveRoot, fastMode);
-      if (res && res.result) {
+      const res = await window.godsendApi.toolsDriveProbeFake(driveRoot, effectiveFastMode);
+      if (res?.cancelled) {
+        setCancelledNotice(true);
+        setResult(null);
+      } else if (res && res.result) {
         setResult(res.result);
       } else {
         const msg = formatErrorForUser(res?.error, { area: "drive-maintenance", driveRoot });
@@ -100,14 +121,18 @@ export default function FakeDriveProbeModal({
       });
     } finally {
       setRunning(false);
+      setCancelling(false);
     }
   }
 
   async function handleCancelProbe() {
+    if (cancelling) return;
+    setCancelling(true);
     try {
       await window.godsendApi.toolsDriveProbeFakeCancel();
-    } catch {}
-    setRunning(false);
+    } catch {
+      /* cleanup finishes in handleStartProbe finally */
+    }
   }
 
   const driveGb = driveSizeBytes && driveSizeBytes > 0 ? (driveSizeBytes / (1024 ** 3)).toFixed(1) : "";
@@ -144,20 +169,20 @@ export default function FakeDriveProbeModal({
           <div className="rounded-xl border border-border/60 bg-muted/15 p-3.5 text-xs text-muted-foreground leading-relaxed flex items-start gap-2.5">
             <HardDrive className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
             <div>
-              Este teste grava e valida pequenos blocos de verificação (com SHA-256) em posições estratégicas da memória. Se o pendrive tiver chip reprogramado (capacidade adulterada), o teste detectará a sobrescrita imediata do setor inicial sem danificar seus arquivos existentes.
+              Este teste grava dados reais no espaço livre do dispositivo e os relê direto da memória física (fora do cache do Windows) com validação SHA-256, sem apagar seus jogos ou arquivos existentes. Se o pendrive tiver capacidade falsa, detectará a sobrescrita imediatamente.
             </div>
           </div>
 
-          {/* Option: Fast Mode */}
-          {!running && !result && (
-            <div className="rounded-xl border border-border/60 bg-surface p-3 flex items-center justify-between">
+          {/* Option: Fast Mode — keep visible whenever not running so user can switch to Full Mode after a partial pass */}
+          {!running && (
+            <div className="rounded-xl border border-border/60 bg-surface p-3 flex items-center justify-between gap-3">
               <div className="flex flex-col">
                 <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                   <Zap className="h-3.5 w-3.5 text-amber-400" />
-                  Modo Rápido (Recomendado)
+                  Modo Essencial — até 2 GB (Recomendado)
                 </span>
                 <span className="text-[11px] text-muted-foreground">
-                  Valida 6 checkpoints ao longo de toda a capacidade em menos de 1 minuto.
+                  Grava e confere até 2 GB reais (suficiente para o BadAvatar). Desmarque para testar todo o espaço livre do dispositivo (mais demorado, confirma 100% da capacidade).
                 </span>
               </div>
               <input
@@ -188,6 +213,13 @@ export default function FakeDriveProbeModal({
             </div>
           )}
 
+          {/* Cancelled Notice */}
+          {!running && cancelledNotice && !result && (
+            <div className="rounded-xl border border-border/70 bg-muted/20 p-3.5 text-xs text-muted-foreground leading-relaxed animate-fade-in">
+              Teste de capacidade cancelado. Os arquivos temporários do teste foram removidos e seus jogos continuam intactos.
+            </div>
+          )}
+
           {/* Result Card */}
           {result && (
             <div
@@ -210,12 +242,19 @@ export default function FakeDriveProbeModal({
                 <div className="flex-1">
                   <h4 className="font-bold text-sm leading-tight mb-1">
                     {result.authentic
-                      ? "Pendrive Autêntico e Confiável!"
+                      ? result.coverageMode === "partial"
+                        ? "Teste Essencial Aprovado (Parcial)"
+                        : "Pendrive Autêntico e Confiável!"
                       : result.wrapAroundDetected
                       ? "ALERTA: Pendrive com Capacidade Falsificada!"
                       : "Atenção: Inconsistências na Memória Flash"}
                   </h4>
                   <p className="leading-relaxed opacity-90">{result.summary}</p>
+                  {(result.writeSpeedMBps || result.readSpeedMBps) && (
+                    <p className="mt-1.5 text-[11px] font-mono opacity-85">
+                      Gravação: {result.writeSpeedMBps?.toFixed(1) ?? "?"} MB/s · Leitura física: {result.readSpeedMBps?.toFixed(1) ?? "?"} MB/s
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -231,8 +270,14 @@ export default function FakeDriveProbeModal({
         {/* Footer Actions */}
         <div className="border-t border-border/60 px-5 py-3.5 bg-muted/20 flex items-center justify-end gap-2.5">
           {running ? (
-            <Button variant="ghost" size="sm" onClick={handleCancelProbe} className="text-red-400 hover:text-red-300 cursor-pointer">
-              Cancelar Teste
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={cancelling}
+              onClick={handleCancelProbe}
+              className="text-red-400 hover:text-red-300 cursor-pointer"
+            >
+              {cancelling ? "Cancelando e limpando..." : "Cancelar Teste"}
             </Button>
           ) : (
             <Button variant="ghost" size="sm" onClick={onClose} className="cursor-pointer">
@@ -240,11 +285,23 @@ export default function FakeDriveProbeModal({
             </Button>
           )}
 
+          {!running && result?.authentic && result?.coverageMode === "partial" && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => handleStartProbe(false)}
+              className="gap-1.5 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/15 font-semibold cursor-pointer"
+            >
+              <HardDrive className="h-3.5 w-3.5" />
+              Verificar Capacidade Completa
+            </Button>
+          )}
+
           {!running && (
             <Button
               variant="primary"
               size="sm"
-              onClick={handleStartProbe}
+              onClick={() => handleStartProbe()}
               className="gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
             >
               <ShieldCheck className="h-3.5 w-3.5" />

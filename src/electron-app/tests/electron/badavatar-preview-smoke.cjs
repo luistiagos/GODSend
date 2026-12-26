@@ -46,7 +46,7 @@ async function main() {
     const toolboxBtn = page.getByRole("button", { name: "Mais opções e ferramentas", exact: true });
     await toolboxBtn.waitFor({ state: "visible" });
     await toolboxBtn.click();
-    await page.getByText("Preparar dispositivo", { exact: true }).click();
+    await page.getByText("Preparar USB (Xbox 360)", { exact: true }).click();
 
     // Navigate the step wizard to the final preparation page. Which step opens
     // first depends on the machine — with a prepared drive plugged in the page
@@ -85,7 +85,7 @@ async function main() {
     await heading.waitFor({ state: "visible" });
 
     assert.equal(await page.getByText("BadAvatar + Aurora", { exact: true }).count(), 1);
-    assert.equal(await page.getByText("Formatar antes", { exact: true }).count(), 1);
+    assert.equal(await page.locator("label").filter({ hasText: "Formatar antes" }).count(), 1);
     assert.equal(await page.getByRole("checkbox").count(), 2, "simple mode exposes only two choices");
     assert.equal(await page.getByRole("button", { name: "Adicionar jogos", exact: true }).count(), 0);
 

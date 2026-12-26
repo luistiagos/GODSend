@@ -2,7 +2,9 @@
 package app
 
 import (
+	"crypto/rand"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -657,6 +659,7 @@ func (a *App) SetupPaths() error {
 	}
 	// The Electron app sends this when config.json has errorReportingEndpoint; it was never read.
 	a.TelemetryEndpoint = strings.TrimSpace(os.Getenv("GODSEND_ERROR_REPORTING_ENDPOINT"))
+	a.InstallID = loadOrCreateInstallID(a.ToolsDir)
 	a.MinDownloadSpeedThreshold = MinDownloadSpeedThresholdDefault
 	if v := strings.TrimSpace(os.Getenv("GODSEND_MIN_DOWNLOAD_SPEED")); v != "" {
 		if parsed, err := ParseSpeedBytes(v); err == nil {
@@ -674,6 +677,51 @@ func (a *App) SetupPaths() error {
 
 	a.CleanupEmptyReadyDirs()
 	return nil
+}
+
+const installIDFileName = "install-id"
+
+// normalizeInstallID validates an anonymous hexadecimal installation identifier
+// (16 to 64 hex chars, zero PII) and returns it lowercased, or "" if invalid.
+func normalizeInstallID(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if len(s) < 16 || len(s) > 64 {
+		return ""
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return ""
+		}
+	}
+	return s
+}
+
+// loadOrCreateInstallID resolves a persistent anonymous installation ID shared
+// across Electron and Go backend telemetry. Prefers GODSEND_INSTALL_ID from the
+// Electron parent, falling back to ToolsDir/install-id or a new random 64-bit hex ID.
+func loadOrCreateInstallID(toolsDir string) string {
+	if id := normalizeInstallID(os.Getenv("GODSEND_INSTALL_ID")); id != "" {
+		return id
+	}
+	path := ""
+	if strings.TrimSpace(toolsDir) != "" {
+		path = filepath.Join(toolsDir, installIDFileName)
+		if data, err := os.ReadFile(path); err == nil {
+			if id := normalizeInstallID(string(data)); id != "" {
+				return id
+			}
+		}
+	}
+	var buf [8]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return ""
+	}
+	id := hex.EncodeToString(buf[:])
+	if path != "" {
+		_ = os.WriteFile(path, []byte(id+"\n"), 0644)
+	}
+	return id
 }
 
 // LoadIAAuthFromEnv reads optional Internet Archive credentials and download settings.

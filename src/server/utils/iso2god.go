@@ -683,6 +683,13 @@ func writeGODPartWithContext(ctx context.Context, iso *os.File, partOff uint64, 
 	if err != nil {
 		return 0, err
 	}
+	if err := out.Sync(); err != nil {
+		return 0, fmt.Errorf("sync GOD part: %w", err)
+	}
+	closed = true
+	if err := out.Close(); err != nil {
+		return 0, fmt.Errorf("close GOD part: %w", err)
+	}
 	return size, nil
 }
 
@@ -990,6 +997,10 @@ func ExtractISOWithProgress(archivePath, safeName, tempRoot string, callback fun
 	return ExtractISOWithContext(context.Background(), archivePath, safeName, tempRoot, callback)
 }
 
+// ErrNoISOInArchive is returned by ExtractISOWithContext when the archive
+// contains no .iso file (for example, a loose XEX folder rip or XBLA package).
+var ErrNoISOInArchive = errors.New("no .iso found in archive")
+
 // ExtractISOWithContext behaves like ExtractISOWithProgress and aborts
 // cooperatively when ctx is cancelled.
 func ExtractISOWithContext(ctx context.Context, archivePath, safeName, tempRoot string, callback func(ExtractionProgress)) (string, error) {
@@ -1000,7 +1011,7 @@ func ExtractISOWithContext(ctx context.Context, archivePath, safeName, tempRoot 
 	}
 	iso := findFirstFileByExt(dest, ".iso")
 	if iso == "" {
-		return "", fmt.Errorf("no .iso found in archive")
+		return "", ErrNoISOInArchive
 	}
 	progress.markDone()
 	return iso, nil

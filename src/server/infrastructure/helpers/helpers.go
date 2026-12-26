@@ -124,6 +124,23 @@ func ValidateGodStructure(godDir string) (string, string, error) {
 	return "", "", fmt.Errorf("GOD structure not found")
 }
 
+// RevalidateGodPart re-validates only Data<partIndex> inside godDir, avoiding a
+// multi-gigabyte full reread when diagnosing a single-part SHT/MHT mismatch.
+func RevalidateGodPart(godDir string, partIndex uint64) error {
+	entries, err := os.ReadDir(godDir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || len(entry.Name()) != 8 || !IsHexString(entry.Name()) {
+			continue
+		}
+		titleID := strings.ToUpper(entry.Name())
+		return utils.ValidateGODPartInContentDir(filepath.Join(godDir, entry.Name()), titleID, partIndex)
+	}
+	return fmt.Errorf("GOD structure not found")
+}
+
 // IsHexString returns true if all characters in s are hex digits.
 func IsHexString(s string) bool {
 	for _, c := range s {

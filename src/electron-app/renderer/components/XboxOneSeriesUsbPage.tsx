@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -19,6 +19,15 @@ import {
   isSmallCapacityForXeniaGames,
   XBOX_ONE_SERIES_MBR_MAX_BYTES,
 } from "../../infrastructure/xboxOneSeriesDiskLayoutPolicy.ts";
+import {
+  collectOtherUsbSummaries,
+  createPreparedUsbSnapshot,
+  describeUsbDevice,
+  formatUsbBytes,
+  resolveUsbDriveSelection,
+  type PreparedUsbSnapshot,
+  type UsbDeviceDisplayInput,
+} from "../../infrastructure/usbPreparationSelection.ts";
 import {
   XENIA_DEVICE_STATE_BADGE,
 } from "../../services/preparedDeviceCopy.ts";
@@ -78,13 +87,52 @@ function blockReason(device?: XeniaMountedDrive): string {
   return device?.safety?.reasons?.[0] || "Escolha outro pendrive ou HD USB.";
 }
 
-function formatBytes(bytes?: number): string {
-  if (!bytes || bytes <= 0) return "";
-  const tb = bytes / (1024 ** 4);
-  if (tb >= 1) return `${tb.toFixed(1)} TB`;
-  const gb = bytes / (1024 ** 3);
-  if (gb >= 1) return `${gb.toFixed(1)} GB`;
-  return `${Math.round(bytes / (1024 ** 2))} MB`;
+const formatBytes = formatUsbBytes;
+
+type XeniaSelectableItem =
+  | { kind: "mounted"; key: string; drive: XeniaMountedDrive; allowed: boolean }
+  | { kind: "unassigned"; key: string; disk: UnassignedDisk; allowed: boolean };
+
+function toDisplayInput(item: XeniaSelectableItem): UsbDeviceDisplayInput {
+  if (item.kind === "mounted") {
+    return {
+      rootPath: item.drive.rootPath,
+      label: item.drive.label,
+      friendlyName: item.drive.friendlyName,
+      manufacturer: item.drive.manufacturer,
+      sizeBytes: item.drive.sizeBytes,
+      fileSystem: item.drive.fileSystem,
+      freeBytes: item.drive.freeBytes,
+      diskNumber: item.drive.diskNumber,
+    };
+  }
+  return {
+    isUnassigned: true,
+    friendlyName: item.disk.friendlyName,
+    manufacturer: item.disk.manufacturer,
+    sizeBytes: item.disk.sizeBytes,
+    diskNumber: item.disk.diskNumber,
+  };
+}
+
+function buildXeniaSelectableItems(
+  drives: XeniaMountedDrive[],
+  unassignedDisks: UnassignedDisk[],
+): XeniaSelectableItem[] {
+  return [
+    ...drives.map((drive): XeniaSelectableItem => ({
+      kind: "mounted",
+      key: `vol:${drive.rootPath}`,
+      drive,
+      allowed: drive.safety?.allowed === true,
+    })),
+    ...unassignedDisks.map((disk): XeniaSelectableItem => ({
+      kind: "unassigned",
+      key: `disk:${disk.diskNumber}`,
+      disk,
+      allowed: !disk.isReadOnly,
+    })),
+  ];
 }
 
 export interface XboxOneSeriesUsbPageProps {
@@ -101,6 +149,7 @@ export default function XboxOneSeriesUsbPage({
   const [drives, setDrives] = useState<XeniaMountedDrive[]>([]);
   const [unassignedDisks, setUnassignedDisks] = useState<UnassignedDisk[]>([]);
   const [selectedKey, setSelectedKey] = useState("");
+  const selectionWasManualRef = useRef(false);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [formatDrive, setFormatDrive] = useState(true);
@@ -111,11 +160,15 @@ export default function XboxOneSeriesUsbPage({
   const [done, setDone] = useState(false);
   const [preparedDriveRoot, setPreparedDriveRoot] = useState("");
   const [preparedPartitionStyle, setPreparedPartitionStyle] = useState("");
+  const [preparedDevice, setPreparedDevice] = useState<PreparedUsbSnapshot | null>(null);
+  const [preparedOtherSummaries, setPreparedOtherSummaries] = useState<string[]>([]);
   const [ejecting, setEjecting] = useState(false);
   const [ejected, setEjected] = useState(false);
   const [ejectError, setEjectError] = useState("");
 
-  const refreshDevices = useCallback(async (manual = false) => {
+  const refreshDevices = useCallback(async (
+    manual = false,
+  ): Promise<{ ok: boolean; drives: XeniaMountedDrive[]; unassignedDisks: UnassignedDisk[] }> => {
     setLoading(true);
     setLoadError("");
     try {
@@ -123,33 +176,36 @@ export default function XboxOneSeriesUsbPage({
       if (!res?.ok) {
         setDrives([]);
         setUnassignedDisks([]);
+        selectionWasManualRef.current = false;
         setSelectedKey("");
         setLoadError(res?.error || "Não foi possível procurar dispositivos USB.");
-        return;
+        return { ok: false, drives: [], unassignedDisks: [] };
       }
       const nextDrives: XeniaMountedDrive[] = Array.isArray(res.drives) ? res.drives : [];
       const nextUnassigned: UnassignedDisk[] = Array.isArray(res.unassignedDisks) ? res.unassignedDisks : [];
       setDrives(nextDrives);
       setUnassignedDisks(nextUnassigned);
 
+      const nextItems = buildXeniaSelectableItems(nextDrives, nextUnassigned);
       setSelectedKey((current) => {
-        const allKeys = [
-          ...nextDrives.map((d) => `vol:${d.rootPath}`),
-          ...nextUnassigned.map((u) => `disk:${u.diskNumber}`),
-        ];
-        if (current && allKeys.includes(current)) return current;
-        const preferredXenia = nextDrives.find((d) => d.xboxOneSeriesState === "preparado-xenia" && d.safety?.allowed);
-        if (preferredXenia) return `vol:${preferredXenia.rootPath}`;
-        const preferredSafe = nextDrives.find((d) => d.safety?.allowed);
-        if (preferredSafe) return `vol:${preferredSafe.rootPath}`;
-        if (nextUnassigned.length > 0) return `disk:${nextUnassigned[0].diskNumber}`;
-        return allKeys[0] || "";
+        const resolution = resolveUsbDriveSelection({
+          items: nextItems,
+          currentSelection: current,
+          selectionWasManual: selectionWasManualRef.current,
+          getKey: (item) => item.key,
+          isAllowed: (item) => item.allowed,
+        });
+        selectionWasManualRef.current = resolution.selectionWasManual;
+        return resolution.selectedKey;
       });
+      return { ok: true, drives: nextDrives, unassignedDisks: nextUnassigned };
     } catch (err: any) {
       setDrives([]);
       setUnassignedDisks([]);
+      selectionWasManualRef.current = false;
       setSelectedKey("");
       setLoadError(formatErrorForUser(err, { area: "drive-maintenance" }));
+      return { ok: false, drives: [], unassignedDisks: [] };
     } finally {
       setLoading(false);
     }
@@ -169,6 +225,16 @@ export default function XboxOneSeriesUsbPage({
     );
   }, []);
 
+  const selectableItems = useMemo(
+    () => buildXeniaSelectableItems(drives, unassignedDisks),
+    [drives, unassignedDisks],
+  );
+  const allowedDevicesCount = useMemo(
+    () => selectableItems.filter((item) => item.allowed).length,
+    [selectableItems],
+  );
+  const requiresExplicitChoice = allowedDevicesCount > 1;
+
   const selectedMounted = useMemo(
     () => (selectedKey.startsWith("vol:") ? drives.find((d) => `vol:${d.rootPath}` === selectedKey) : undefined),
     [drives, selectedKey],
@@ -177,13 +243,51 @@ export default function XboxOneSeriesUsbPage({
     () => (selectedKey.startsWith("disk:") ? unassignedDisks.find((u) => `disk:${u.diskNumber}` === selectedKey) : undefined),
     [unassignedDisks, selectedKey],
   );
+  const selectedDeviceInfo = useMemo(() => {
+    if (selectedMounted) return describeUsbDevice(selectedMounted);
+    if (selectedUnassigned) {
+      return describeUsbDevice({
+        isUnassigned: true,
+        friendlyName: selectedUnassigned.friendlyName,
+        manufacturer: selectedUnassigned.manufacturer,
+        sizeBytes: selectedUnassigned.sizeBytes,
+        diskNumber: selectedUnassigned.diskNumber,
+      });
+    }
+    return null;
+  }, [selectedMounted, selectedUnassigned]);
 
+  const completionOtherUsbSummaries = useMemo(() => {
+    if (!preparedDevice) return [];
+    const liveOthers = collectOtherUsbSummaries(
+      selectableItems.map((item) => ({ ...toDisplayInput(item), _key: item.key })),
+      (item) => item._key,
+      preparedDevice,
+    );
+    return liveOthers.length > 0 ? liveOthers : preparedOtherSummaries;
+  }, [selectableItems, preparedDevice, preparedOtherSummaries]);
+
+  function handleSelectDevice(nextKey: string) {
+    selectionWasManualRef.current = Boolean(nextKey);
+    setSelectedKey(nextKey);
+    setDone(false);
+    setPreparedDriveRoot("");
+    setPreparedPartitionStyle("");
+    setPreparedDevice(null);
+    setPreparedOtherSummaries([]);
+    setEjected(false);
+    setEjectError("");
+    setStatus("");
+    setError("");
+  }
+
+  const hasSelection = Boolean(selectedMounted || selectedUnassigned);
   const isNtfsMounted = Boolean(
     selectedMounted && String(selectedMounted.fileSystem || "").trim().toUpperCase() === "NTFS",
   );
   const isXbox360Drive = selectedMounted?.xboxOneSeriesState === "preparado-outro-console";
   const formatRequired = Boolean(
-    selectedUnassigned || !isNtfsMounted || isXbox360Drive,
+    hasSelection && (selectedUnassigned || !isNtfsMounted || isXbox360Drive),
   );
 
   // Sempre força formatação quando o volume não é NTFS válido, é de Xbox 360 ou está sem letra.
@@ -201,11 +305,11 @@ export default function XboxOneSeriesUsbPage({
     : Boolean(selectedUnassigned && !selectedUnassigned.isReadOnly);
 
   const selectedSizeBytes = selectedMounted?.sizeBytes ?? selectedUnassigned?.sizeBytes ?? 0;
-  const isSmallCapacity = isSmallCapacityForXeniaGames(selectedSizeBytes);
-  const isOver2Tb = selectedSizeBytes > XBOX_ONE_SERIES_MBR_MAX_BYTES;
+  const isSmallCapacity = hasSelection && isSmallCapacityForXeniaGames(selectedSizeBytes);
+  const isOver2Tb = hasSelection && selectedSizeBytes > XBOX_ONE_SERIES_MBR_MAX_BYTES;
 
   const canPrepare = Boolean(
-    (selectedMounted || selectedUnassigned) &&
+    hasSelection &&
       deviceAllowed &&
       !loading &&
       !busy &&
@@ -215,21 +319,22 @@ export default function XboxOneSeriesUsbPage({
   async function handlePrepare() {
     if (!canPrepare) return;
     const effectiveFormat = formatRequired || formatDrive;
+    const targetSummary = selectedDeviceInfo?.summary || selectedMounted?.rootPath || "";
 
     if (effectiveFormat) {
       let confirmMsg: string;
       if (selectedUnassigned) {
         confirmMsg =
-          `Formatar o HD/Pendrive sem letra (${selectedUnassigned.friendlyName} — ${formatBytes(selectedUnassigned.sizeBytes)}) em NTFS e preparar para o Xbox One / Series (Xenia)?\n\n` +
+          `Formatar o HD/Pendrive sem letra (${targetSummary}) em NTFS e preparar para o Xbox One / Series (Xenia)?\n\n` +
           `Todos os dados/jogos originais presentes neste dispositivo serão apagados para que ele volte a funcionar no computador e no Xenia.`;
       } else if (isXbox360Drive) {
         confirmMsg =
-          `ATENÇÃO: O dispositivo ${selectedMounted?.rootPath} está preparado para o XBOX 360!\n\n` +
+          `ATENÇÃO: O dispositivo ${targetSummary} está preparado para o XBOX 360!\n\n` +
           `Formatar em NTFS para o Xbox One / Series vai APAGAR o desbloqueio (BadAvatar/Aurora) e os arquivos do Xbox 360 gravados nele.\n\n` +
           `Deseja continuar e transformar este dispositivo para uso no Xbox One / Series (Xenia)?`;
       } else {
         confirmMsg =
-          `Formatar ${selectedMounted?.rootPath} em NTFS e aplicar as permissões do Xbox One / Series (Modo Desenvolvedor / Xenia)?\n\n` +
+          `Formatar ${targetSummary} em NTFS e aplicar as permissões do Xbox One / Series (Modo Desenvolvedor / Xenia)?\n\n` +
           `Todos os arquivos existentes nesta unidade serão apagados.`;
       }
       if (!(await confirmDialog(confirmMsg))) return;
@@ -239,6 +344,8 @@ export default function XboxOneSeriesUsbPage({
     setDone(false);
     setPreparedDriveRoot("");
     setPreparedPartitionStyle("");
+    setPreparedDevice(null);
+    setPreparedOtherSummaries([]);
     setEjected(false);
     setEjectError("");
     setError("");
@@ -269,12 +376,56 @@ export default function XboxOneSeriesUsbPage({
         throw new Error(res?.error || "Não foi possível preparar o dispositivo para Xbox One / Series.");
       }
       const finalRoot = res.result?.driveRoot || selectedMounted?.rootPath || "";
+      const initialSnapshot = createPreparedUsbSnapshot(
+        finalRoot ? `vol:${finalRoot}` : selectedKey,
+        selectedMounted
+          ? {
+              ...selectedMounted,
+              rootPath: finalRoot || selectedMounted.rootPath,
+              label: effectiveFormat ? "XENIA_USB" : selectedMounted.label,
+            }
+          : {
+              rootPath: finalRoot,
+              isUnassigned: !finalRoot,
+              friendlyName: selectedUnassigned?.friendlyName,
+              manufacturer: selectedUnassigned?.manufacturer,
+              label: finalRoot ? "XENIA_USB" : "",
+              sizeBytes: selectedUnassigned?.sizeBytes,
+              diskNumber: selectedUnassigned?.diskNumber,
+            },
+      );
+      const initialOthers = collectOtherUsbSummaries(
+        selectableItems.map((item) => ({ ...toDisplayInput(item), _key: item.key })),
+        (item) => item._key,
+        initialSnapshot,
+      );
       setPreparedDriveRoot(finalRoot);
       setPreparedPartitionStyle(res.result?.partitionStyle || "");
+      setPreparedDevice(initialSnapshot);
+      setPreparedOtherSummaries(initialOthers);
       setDone(true);
-      setStatus(`Pronto! ${finalRoot} está formatado em NTFS com as permissões do Xbox One / Series verificadas.`);
+      setStatus(`Pronto! ${initialSnapshot.summary} está formatado em NTFS com as permissões do Xbox One / Series verificadas.`);
       setPercent(100);
-      await refreshDevices(true);
+      const postRefresh = await refreshDevices(true);
+      if (postRefresh.ok) {
+        const refreshedMounted = finalRoot
+          ? postRefresh.drives.find((d) => d.rootPath === finalRoot)
+          : undefined;
+        const finalSnapshot = refreshedMounted
+          ? createPreparedUsbSnapshot(`vol:${refreshedMounted.rootPath}`, refreshedMounted)
+          : initialSnapshot;
+        setPreparedDevice(finalSnapshot);
+        setStatus(`Pronto! ${finalSnapshot.summary} está formatado em NTFS com as permissões do Xbox One / Series verificadas.`);
+        const postItems = buildXeniaSelectableItems(postRefresh.drives, postRefresh.unassignedDisks);
+        const postOthers = collectOtherUsbSummaries(
+          postItems.map((item) => ({ ...toDisplayInput(item), _key: item.key })),
+          (item) => item._key,
+          finalSnapshot,
+        );
+        if (postOthers.length > 0) {
+          setPreparedOtherSummaries(postOthers);
+        }
+      }
     } catch (err: any) {
       setError(err?.message || "Não foi possível preparar o dispositivo.");
       await refreshDevices(true);
@@ -370,50 +521,138 @@ export default function XboxOneSeriesUsbPage({
               </div>
             ) : (
               <>
-                <select
-                  aria-label="Pendrive ou HD para Xbox One / Series"
-                  className="h-11 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-sky-500/70"
-                  value={selectedKey}
-                  disabled={loading || busy}
-                  onChange={(event) => {
-                    setSelectedKey(event.target.value);
-                    setDone(false);
-                    setPreparedDriveRoot("");
-                    setPreparedPartitionStyle("");
-                    setEjected(false);
-                    setEjectError("");
-                    setStatus("");
-                    setError("");
-                  }}
-                >
-                  {drives.map((drive) => (
-                    <option key={`vol:${drive.rootPath}`} value={`vol:${drive.rootPath}`}>
-                      {drive.rootPath} — {drive.friendlyName || drive.label}
-                      {formatBytes(drive.sizeBytes) ? ` (${formatBytes(drive.sizeBytes)})` : ""}
-                      {drive.fileSystem ? ` · ${drive.fileSystem}` : ""}
-                      {drive.xboxOneSeriesState === "preparado-xenia"
-                        ? " [Pronto Xenia]"
-                        : drive.xboxOneSeriesState === "preparado-outro-console"
-                          ? " [Xbox 360]"
-                          : ""}
-                    </option>
-                  ))}
-                  {unassignedDisks.map((disk) => (
-                    <option key={`disk:${disk.diskNumber}`} value={`disk:${disk.diskNumber}`}>
-                      HD/Pendrive USB (Sem letra / Formato Xbox) — {disk.friendlyName}
-                      {formatBytes(disk.sizeBytes) ? ` (${formatBytes(disk.sizeBytes)})` : ""}
-                    </option>
-                  ))}
-                </select>
+                {requiresExplicitChoice ? (
+                  <div className="space-y-3">
+                    <div className="rounded-lg border border-amber-500/45 bg-amber-950/25 px-3.5 py-3 text-[12px] leading-relaxed text-amber-100 flex items-start gap-2.5">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+                      <div>
+                        <span className="font-semibold block text-amber-300">
+                          Encontramos {allowedDevicesCount} dispositivos USB conectados — escolha qual preparar
+                        </span>
+                        {selectedDeviceInfo ? (
+                          <>
+                            Selecionado: <strong className="text-foreground">{selectedDeviceInfo.summary}</strong>. Confira se é realmente o dispositivo que você vai formatar e levar para o Xbox One / Series.
+                          </>
+                        ) : (
+                          <>
+                            Por segurança, nenhum dispositivo foi selecionado automaticamente. Confira o nome, o tamanho e o rótulo de cada um abaixo e clique no pendrive ou HD que você vai levar para o Xbox One / Series.
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <div
+                      role="radiogroup"
+                      aria-label="Pendrive ou HD para Xbox One / Series"
+                      className="flex flex-col gap-2"
+                    >
+                      {selectableItems.map((item) => {
+                        const info = describeUsbDevice(toDisplayInput(item));
+                        const isSelected = item.key === selectedKey;
+                        const mountedDrive = item.kind === "mounted" ? item.drive : null;
+                        const statusTag = item.kind === "mounted"
+                          ? item.drive.safety?.allowed !== true
+                            ? { text: "Não pode ser usado", cls: "text-red-300" }
+                            : item.drive.xboxOneSeriesState === "preparado-xenia"
+                              ? { text: "Pronto Xenia", cls: "text-emerald-400" }
+                              : item.drive.xboxOneSeriesState === "preparado-outro-console"
+                                ? { text: "Xbox 360", cls: "text-amber-300" }
+                                : { text: "Disponível", cls: "text-sky-400" }
+                          : item.disk.isReadOnly
+                            ? { text: "Somente leitura", cls: "text-red-300" }
+                            : { text: "Sem letra (Formato Xbox)", cls: "text-sky-300" };
+
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            disabled={loading || busy}
+                            onClick={() => handleSelectDevice(item.key)}
+                            className={`w-full rounded-lg border px-3.5 py-3 text-left transition-colors ${
+                              isSelected
+                                ? "border-sky-500 bg-sky-950/25"
+                                : "border-border bg-background hover:border-sky-500/50 hover:bg-muted/30"
+                            } ${loading || busy ? "opacity-60 cursor-not-allowed" : "cursor-pointer"}`}
+                          >
+                            <div className="flex items-start gap-3">
+                              <span
+                                aria-hidden="true"
+                                className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                                  isSelected
+                                    ? "border-sky-400 bg-sky-500/20"
+                                    : "border-muted-foreground/50"
+                                }`}
+                              >
+                                {isSelected && <span className="h-2 w-2 rounded-full bg-sky-400" />}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                                  <span className="text-[13px] font-semibold text-foreground">
+                                    {info.rootLabel} — {info.deviceName}
+                                  </span>
+                                  {info.sizeText && (
+                                    <span className="rounded bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground">
+                                      {info.sizeText}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                                  <span>
+                                    Rótulo:{" "}
+                                    <strong className="font-medium text-foreground">
+                                      {mountedDrive ? (info.volumeLabel || "Sem rótulo") : "Sem rótulo"}
+                                    </strong>
+                                  </span>
+                                  {mountedDrive?.fileSystem && <span>{mountedDrive.fileSystem}</span>}
+                                  {info.freeText && <span>{info.freeText} livres</span>}
+                                  <span className={statusTag.cls}>{statusTag.text}</span>
+                                </div>
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <select
+                    aria-label="Pendrive ou HD para Xbox One / Series"
+                    className="h-11 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-sky-500/70"
+                    value={selectedKey}
+                    disabled={loading || busy}
+                    onChange={(event) => handleSelectDevice(event.target.value)}
+                  >
+                    {drives.map((drive) => (
+                      <option key={`vol:${drive.rootPath}`} value={`vol:${drive.rootPath}`}>
+                        {describeUsbDevice(drive).summary}
+                        {drive.fileSystem ? ` · ${drive.fileSystem}` : ""}
+                        {drive.xboxOneSeriesState === "preparado-xenia"
+                          ? " [Pronto Xenia]"
+                          : drive.xboxOneSeriesState === "preparado-outro-console"
+                            ? " [Xbox 360]"
+                            : ""}
+                      </option>
+                    ))}
+                    {unassignedDisks.map((disk) => (
+                      <option key={`disk:${disk.diskNumber}`} value={`disk:${disk.diskNumber}`}>
+                        HD/Pendrive USB (Sem letra / Formato Xbox) — {disk.friendlyName}
+                        {formatBytes(disk.sizeBytes) ? ` (${formatBytes(disk.sizeBytes)})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                )}
 
                 {/* Metadados do dispositivo selecionado */}
                 {selectedMounted && (
                   <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-muted/45 px-3 py-2.5 text-[11px] text-muted-foreground">
                     <span className="font-medium text-foreground">
-                      {[selectedMounted.manufacturer, selectedMounted.friendlyName || selectedMounted.label]
-                        .filter(Boolean)
-                        .join(" ") || selectedMounted.rootPath}
+                      {selectedDeviceInfo?.deviceName || selectedMounted.rootPath}
                     </span>
+                    {selectedDeviceInfo?.volumeLabel && (
+                      <span>Rótulo: {selectedDeviceInfo.volumeLabel}</span>
+                    )}
                     {selectedMounted.fileSystem && <span>{selectedMounted.fileSystem}</span>}
                     {formatBytes(selectedMounted.freeBytes) && (
                       <span>{formatBytes(selectedMounted.freeBytes)} livres</span>
@@ -529,13 +768,15 @@ export default function XboxOneSeriesUsbPage({
                   {formatRequired ? "Formatar em NTFS (obrigatório)" : "Formatar e preparar do zero (NTFS)"}
                 </span>
                 <span className="mt-1 block text-[11px] leading-relaxed text-muted-foreground">
-                  {selectedUnassigned
-                    ? "Obrigatório para recuperar este HD sem letra e formatá-lo em NTFS."
-                    : isXbox360Drive
-                      ? "Obrigatório porque este pendrive está em FAT32 para Xbox 360 — o Xbox One / Series exige NTFS."
-                      : !isNtfsMounted
-                        ? `Obrigatório porque o dispositivo está em ${selectedMounted?.fileSystem || "outro formato"} — o Xenia exige NTFS.`
-                        : "Opcional. Desmarque se quiser apenas corrigir/reaplicar as permissões do Xenia preservando os jogos que já estão neste HD NTFS."}
+                  {!hasSelection
+                    ? "Escolha primeiro um dispositivo USB acima."
+                    : selectedUnassigned
+                      ? "Obrigatório para recuperar este HD sem letra e formatá-lo em NTFS."
+                      : isXbox360Drive
+                        ? "Obrigatório porque este pendrive está em FAT32 para Xbox 360 — o Xbox One / Series exige NTFS."
+                        : !isNtfsMounted
+                          ? `Obrigatório porque o dispositivo está em ${selectedMounted?.fileSystem || "outro formato"} — o Xenia exige NTFS.`
+                          : "Opcional. Desmarque se quiser apenas corrigir/reaplicar as permissões do Xenia preservando os jogos que já estão neste HD NTFS."}
                 </span>
               </span>
             </label>
@@ -588,6 +829,11 @@ export default function XboxOneSeriesUsbPage({
 
           {/* Botão principal */}
           <div>
+            {requiresExplicitChoice && !hasSelection && !busy && !done && (
+              <p className="mb-2 text-center text-[12px] font-medium text-amber-300">
+                Escolha acima qual dos {allowedDevicesCount} dispositivos USB conectados você deseja preparar.
+              </p>
+            )}
             <Button
               variant="primary"
               className="h-11 w-full text-sm font-semibold flex items-center justify-center gap-2 bg-sky-600 hover:bg-sky-500 text-white"
@@ -605,9 +851,11 @@ export default function XboxOneSeriesUsbPage({
                 ? "Preparando para Xbox One / Series…"
                 : done
                   ? "Dispositivo pronto para o Xenia!"
-                  : formatRequired || formatDrive
-                    ? "Formatar e preparar para Xbox One / Series"
-                    : "Corrigir permissões (preservando jogos)"}
+                  : !hasSelection
+                    ? "Preparar para Xbox One / Series"
+                    : formatRequired || formatDrive
+                      ? "Formatar e preparar para Xbox One / Series"
+                      : "Corrigir permissões (preservando jogos)"}
             </Button>
           </div>
 
@@ -646,6 +894,28 @@ export default function XboxOneSeriesUsbPage({
 
               {done && !error && (
                 <>
+                  {preparedDevice && (
+                    <div className="mt-2 rounded-lg border border-sky-500/35 bg-sky-950/35 px-3 py-2 text-[11.5px] leading-relaxed text-sky-100">
+                      <span className="font-semibold text-sky-300">Dispositivo preparado: </span>
+                      <strong className="text-foreground">{preparedDevice.summary}</strong>
+                    </div>
+                  )}
+
+                  {preparedDevice && completionOtherUsbSummaries.length > 0 && (
+                    <div className="mt-2 flex items-start gap-2 rounded-lg border border-amber-500/45 bg-amber-500/15 p-2.5 text-[11.5px] leading-relaxed text-amber-100">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+                      <div>
+                        <span className="font-semibold block text-amber-300">
+                          Atenção: há {completionOtherUsbSummaries.length === 1 ? "outro dispositivo USB" : `outros ${completionOtherUsbSummaries.length} dispositivos USB`} neste computador
+                        </span>
+                        Leve ao Xbox One / Series apenas o dispositivo{" "}
+                        <strong className="text-foreground">{preparedDevice.summary}</strong>
+                        {ejected ? " (que acabou de ser ejetado)" : ""}. Não confunda com{" "}
+                        <strong className="text-foreground">{completionOtherUsbSummaries.join(" · ")}</strong>, que não foi preparado agora.
+                      </div>
+                    </div>
+                  )}
+
                   <div className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-[11.5px] leading-relaxed text-amber-200">
                     <strong className="block text-amber-300 mb-1">
                       ⚠️ Lembrete obrigatório ao plugar no Xbox One / Series:
@@ -662,7 +932,10 @@ export default function XboxOneSeriesUsbPage({
                   {ejected ? (
                     <div className="mt-3 flex items-center gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-[11.5px] font-medium text-emerald-300">
                       <Check className="h-4 w-4 shrink-0 text-emerald-400" />
-                      <span>Dispositivo ejetado com segurança! Você já pode removê-lo do PC e conectar no Xbox One / Series.</span>
+                      <span>
+                        Dispositivo ejetado com segurança! Você já pode remover{" "}
+                        {preparedDevice ? preparedDevice.summary : "o dispositivo preparado"} do PC e conectar no Xbox One / Series.
+                      </span>
                     </div>
                   ) : (
                     <div className="mt-3 flex flex-col gap-2">

@@ -1336,7 +1336,6 @@
     "Resident Evil Revelations 1",
     "Resonance of Fate",
     "Retro Arch 360 ( XBOX 360 RGH )",
-    "Riddick - Assault on Dark Athena ( XBOX 360 RGH _ XPLOIT )",
     "Ride",
     "Ride To Hell Retribution",
     "Ridge Racer 6",
@@ -7173,10 +7172,6 @@
     "hf_\u0000retro arch 360 ( xbox 360 rgh )": {
       "collection_id": "26.82 GiB",
       "filename": "https://huggingface.co/datasets/luisluis123/xboxrghgames/resolve/main/Retro%20Arch%20360%20%28%20XBOX%20360%20RGH%20%29.zip"
-    },
-    "hf_\u0000riddick - assault on dark athena ( xbox 360 rgh _ xploit )": {
-      "collection_id": "4.46 GiB",
-      "filename": "https://huggingface.co/datasets/luisluis123/xboxrghgames/resolve/main/Riddick%20-%20Assault%20on%20Dark%20Athena%20%28%20XBOX%20360%20RGH%20_%20XPLOIT%20%29.zip"
     },
     "hf_\u0000ride": {
       "collection_id": "4.52 GiB",

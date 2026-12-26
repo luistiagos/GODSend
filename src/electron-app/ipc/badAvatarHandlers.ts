@@ -24,7 +24,7 @@ import {
   type FixedPreparationRequest,
 } from "../services/fixedBadAvatarPreparationService";
 import { appendAppEvent } from "../infrastructure/serverLog";
-import { reportError } from "../infrastructure/telemetry";
+import { reportError, reportErrorWithResult } from "../infrastructure/telemetry";
 import { describeWindowsExecutableEnvironment } from "../infrastructure/windowsSystemExecutables";
 import {
   formatBadAvatarListErrorForUser,
@@ -35,6 +35,9 @@ import { formatErrorForUser } from "../infrastructure/userFriendlyError";
 let previewInProgress = false;
 let previewAbortController: AbortController | null = null;
 let preparationInProgress = false;
+let lastDiagnosticsSentAt = 0;
+
+const DIAGNOSTICS_COOLDOWN_MS = 30_000;
 
 export function register(ipcMain: IpcMain): void {
   ipcMain.handle("tools:badavatar-list-drives", async (_event, options?: { fresh?: boolean }) => {
@@ -103,7 +106,7 @@ export function register(ipcMain: IpcMain): void {
       return { ok: false, error: "Já existe uma preparação em andamento." };
     }
     preparationInProgress = true;
-    setUsbPreparationActive(true);
+    setUsbPreparationActive(true, request?.driveRoot);
     const wc = getWebContentsForPush();
     let lastProgress: FixedPreparationProgress | null = null;
     try {
@@ -186,5 +189,81 @@ export function register(ipcMain: IpcMain): void {
     previewAbortController.abort();
     return { ok: true };
   });
+
+  ipcMain.handle(
+    "tools:send-support-diagnostics",
+    async (
+      _event,
+      payload?: { area?: string; driveRoot?: string; summary?: string },
+    ) => {
+      const now = Date.now();
+      if (now - lastDiagnosticsSentAt < DIAGNOSTICS_COOLDOWN_MS) {
+        const waitSec = Math.max(1, Math.ceil((DIAGNOSTICS_COOLDOWN_MS - (now - lastDiagnosticsSentAt)) / 1000));
+        return {
+          ok: false,
+          error: `Você acabou de enviar um diagnóstico. Aguarde ${waitSec} segundo(s) antes de enviar novamente.`,
+        };
+      }
+      const area = String(payload?.area || "badavatar-usb").slice(0, 60);
+      const driveMatch = String(payload?.driveRoot || "").trim().match(/^([A-Za-z]):/);
+      const driveLetter = driveMatch ? `${driveMatch[1].toUpperCase()}:` : "nenhuma";
+      const summary = String(payload?.summary || "").trim().slice(0, 400);
+      const envDiag = typeof describeWindowsExecutableEnvironment === "function"
+        ? describeWindowsExecutableEnvironment()
+        : "";
+      const contextLine = [
+        `area=${area}`,
+        `unidade=${driveLetter}`,
+        `arch=${process.arch}`,
+        summary ? `resumo=${summary}` : "",
+        envDiag ? `env=${envDiag}` : "",
+      ].filter(Boolean).join("; ");
+
+      appendAppEvent("DIAGNOSTICS", `envio manual solicitado pelo usuario: ${contextLine}`);
+      const msg = `Diagnóstico enviado pelo usuário (${area}, unidade=${driveLetter}, arch=${process.arch})`;
+      let delivered = false;
+      try {
+        if (typeof reportErrorWithResult === "function") {
+          delivered = await reportErrorWithResult(
+            "support-diagnostics",
+            "badAvatarHandlers.ts",
+            "tools:send-support-diagnostics",
+            msg,
+            "",
+            [contextLine],
+            { timeoutMs: 12_000, allowGetFallback: false, skipSessionDedup: true },
+          );
+        } else {
+          reportError(
+            "support-diagnostics",
+            "badAvatarHandlers.ts",
+            "tools:send-support-diagnostics",
+            msg,
+            "",
+            [contextLine],
+            false,
+          );
+          delivered = true;
+        }
+      } catch (err: any) {
+        appendAppEvent("DIAGNOSTICS", `falha ao enviar diagnostico manual: ${err?.message || String(err)}`);
+        delivered = false;
+      }
+
+      if (!delivered) {
+        return {
+          ok: false,
+          error:
+            "Não foi possível enviar o diagnóstico agora (sem internet ou envio de relatórios desativado em Configurações). Tente novamente com internet conectada.",
+        };
+      }
+      lastDiagnosticsSentAt = Date.now();
+      return {
+        ok: true,
+        message:
+          "Diagnóstico enviado ao suporte com sucesso! Pode avisar no WhatsApp que acabou de enviar.",
+      };
+    },
+  );
 
 }

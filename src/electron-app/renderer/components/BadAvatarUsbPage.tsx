@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
+  FolderOpen,
   Gamepad2,
   HardDrive,
   Loader2,
   LogOut,
   RefreshCw,
+  Send,
   ShieldCheck,
   Usb,
   Wrench,
@@ -32,6 +34,14 @@ import {
 } from "../../services/preparedDeviceCopy.ts";
 import { XBOX360_SYSTEM_UPDATE_USB_URL } from "../../infrastructure/navigationPolicy.ts";
 import { isSamePhysicalUsbSelection } from "../../infrastructure/usbSelectionIdentity.ts";
+import {
+  collectOtherUsbSummaries,
+  createPreparedUsbSnapshot,
+  describeUsbDevice,
+  formatUsbBytes,
+  resolveUsbDriveSelection,
+  type PreparedUsbSnapshot,
+} from "../../infrastructure/usbPreparationSelection.ts";
 import { confirmDialog } from "../lib/confirmDialog";
 
 interface UsbDrive {
@@ -98,14 +108,7 @@ interface BadAvatarUsbPageProps {
 // 32 bits — os dois limites caem em 2 TiB. Ver docs/CAPACIDADE-E-ESPACO.md.
 const MBR_MAX_VOLUME_BYTES = 2 * 1024 ** 4;
 
-function formatBytes(bytes?: number): string {
-  if (!bytes || bytes <= 0) return "";
-  const tb = bytes / (1024 ** 4);
-  if (tb >= 1) return `${tb.toFixed(1)} TB`;
-  const gb = bytes / (1024 ** 3);
-  if (gb >= 1) return `${gb.toFixed(1)} GB`;
-  return `${Math.round(bytes / (1024 ** 2))} MB`;
-}
+const formatBytes = formatUsbBytes;
 
 export default function BadAvatarUsbPage({
   onBrowseGames,
@@ -117,6 +120,7 @@ export default function BadAvatarUsbPage({
 }: BadAvatarUsbPageProps) {
   const [drives, setDrives] = useState<UsbDrive[]>([]);
   const [selectedDrive, setSelectedDrive] = useState("");
+  const selectionWasManualRef = useRef(false);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [formatAvailable, setFormatAvailable] = useState(false);
@@ -131,9 +135,23 @@ export default function BadAvatarUsbPage({
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
   const [preparedDriveRoot, setPreparedDriveRoot] = useState("");
+  const [preparedDevice, setPreparedDevice] = useState<PreparedUsbSnapshot | null>(null);
+  const [preparedOtherSummaries, setPreparedOtherSummaries] = useState<string[]>([]);
+  const [prepResult, setPrepResult] = useState<{
+    fileCount?: number;
+    writtenFiles?: number;
+    durationMs?: number;
+    averageWriteBytesPerSec?: number;
+    verificationBypassedCache?: boolean;
+    volumeFlushed?: boolean;
+    verificationWarning?: string;
+    slowDriveWarning?: string;
+  } | null>(null);
   const [ejecting, setEjecting] = useState(false);
   const [ejected, setEjected] = useState(false);
   const [ejectError, setEjectError] = useState("");
+  const [sendingDiag, setSendingDiag] = useState(false);
+  const [diagFeedback, setDiagFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [repairModalOpen, setRepairModalOpen] = useState(false);
 
   // Wizard state: "detect" | "unlock-selection" | "preparation"
@@ -160,6 +178,7 @@ export default function BadAvatarUsbPage({
       if (!driveResult?.ok) {
         const message = driveResult?.error || "Não foi possível procurar dispositivos USB.";
         setDrives([]);
+        selectionWasManualRef.current = false;
         setSelectedDrive("");
         setLoadError(message);
         refreshedResult = { ok: false, drives: [], error: message };
@@ -167,16 +186,21 @@ export default function BadAvatarUsbPage({
         const nextDrives = Array.isArray(driveResult.drives) ? driveResult.drives : [];
         setDrives(nextDrives);
         setSelectedDrive((current) => {
-          if (current && nextDrives.some((drive: UsbDrive) => drive.rootPath === current)) {
-            return current;
-          }
-          const safeDrive = nextDrives.find((drive: UsbDrive) => drive.safety?.allowed);
-          return (safeDrive || nextDrives[0])?.rootPath || "";
+          const resolution = resolveUsbDriveSelection({
+            items: nextDrives,
+            currentSelection: current,
+            selectionWasManual: selectionWasManualRef.current,
+            getKey: (drive: UsbDrive) => drive.rootPath,
+            isAllowed: (drive: UsbDrive) => drive.safety?.allowed === true,
+          });
+          selectionWasManualRef.current = resolution.selectionWasManual;
+          return resolution.selectedKey;
         });
         refreshedResult = { ok: true, drives: nextDrives };
       }
     }).catch(() => {
       setDrives([]);
+      selectionWasManualRef.current = false;
       setSelectedDrive("");
       setLoadError("Não foi possível procurar dispositivos USB.");
       refreshedResult = {
@@ -267,6 +291,39 @@ export default function BadAvatarUsbPage({
     () => drives.find((drive) => drive.rootPath === selectedDrive),
     [drives, selectedDrive],
   );
+  const allowedDrivesCount = useMemo(
+    () => drives.filter((drive) => drive.safety?.allowed === true).length,
+    [drives],
+  );
+  const requiresExplicitChoice = allowedDrivesCount > 1;
+  const selectedDeviceInfo = useMemo(
+    () => (selectedDevice ? describeUsbDevice(selectedDevice) : null),
+    [selectedDevice],
+  );
+  const completionOtherUsbSummaries = useMemo(() => {
+    if (!preparedDevice) return [];
+    const liveOthers = collectOtherUsbSummaries(
+      drives,
+      (drive) => drive.rootPath,
+      preparedDevice,
+    );
+    return liveOthers.length > 0 ? liveOthers : preparedOtherSummaries;
+  }, [drives, preparedDevice, preparedOtherSummaries]);
+
+  function handleSelectDrive(nextRoot: string) {
+    selectionWasManualRef.current = Boolean(nextRoot);
+    setSelectedDrive(nextRoot);
+    setDone(false);
+    setPreparedDriveRoot("");
+    setPreparedDevice(null);
+    setPreparedOtherSummaries([]);
+    setPrepResult(null);
+    setEjected(false);
+    setEjectError("");
+    setDiagFeedback(null);
+    setStatus("");
+    setError("");
+  }
   const skipEligibleState = useMemo(
     () => drives.find((drive) => canSkipPreparation(drive.preparedState, declaredRghOrPersisted))?.preparedState,
     [drives, declaredRghOrPersisted],
@@ -308,11 +365,7 @@ export default function BadAvatarUsbPage({
       !done,
   );
 
-  const deviceName = selectedDevice
-    ? [selectedDevice.manufacturer, selectedDevice.friendlyName || selectedDevice.label]
-      .filter(Boolean)
-      .join(" ")
-    : "";
+  const deviceName = selectedDeviceInfo?.deviceName || "";
 
   async function handlePrepare() {
     if (!canPrepare || !selectedDevice?.fingerprint) return;
@@ -324,8 +377,12 @@ export default function BadAvatarUsbPage({
     setBusy(true);
     setDone(false);
     setPreparedDriveRoot("");
+    setPreparedDevice(null);
+    setPreparedOtherSummaries([]);
+    setPrepResult(null);
     setEjected(false);
     setEjectError("");
+    setDiagFeedback(null);
     setError("");
     setStatus("Conferindo dispositivo conectado…");
     setPercent(0);
@@ -357,8 +414,9 @@ export default function BadAvatarUsbPage({
       );
       const effectiveFormatDrive = formatDrive && formatAvailable && latestHasStableVolume;
       if (effectiveFormatDrive) {
+        const latestInfo = describeUsbDevice(latestDevice);
         const confirmed = await confirmDialog(
-          `Formatar ${latestDevice.rootPath} e preparar para o Xbox 360?\n\nOs jogos instalados nesta unidade serão apagados.\n\nNota: Perfis pessoais e saves de jogos encontrados no pendrive serão salvos em backup no computador e restaurados automaticamente após a formatação.`,
+          `Formatar ${latestInfo.summary} e preparar para o Xbox 360?\n\nOs jogos instalados nesta unidade serão apagados.\n\nNota: Perfis pessoais e saves de jogos encontrados no pendrive serão salvos em backup no computador e restaurados automaticamente após a formatação.`,
         );
         if (!confirmed) {
           setStatus("");
@@ -376,11 +434,38 @@ export default function BadAvatarUsbPage({
         isRghOnly: isRghOnly === true,
       });
       if (!response?.ok) throw new Error(response?.error || "Não foi possível preparar o dispositivo.");
+      const initialSnapshot = createPreparedUsbSnapshot(latestDevice.rootPath, latestDevice);
+      const initialOthers = collectOtherUsbSummaries(
+        refreshed.drives,
+        (drive) => drive.rootPath,
+        initialSnapshot,
+      );
       setPreparedDriveRoot(latestDevice.rootPath);
+      setPreparedDevice(initialSnapshot);
+      setPreparedOtherSummaries(initialOthers);
+      setPrepResult(response.result || null);
       setDone(true);
-      setStatus("Pronto! O pendrive está preparado para o Xbox 360.");
+      setStatus(`Pronto! ${initialSnapshot.summary} está preparado para o Xbox 360.`);
       setPercent(100);
-      await refreshDrives(true);
+      const postRefresh = await refreshDrives(true);
+      if (postRefresh.ok) {
+        const refreshedPrepared = postRefresh.drives.find(
+          (drive) => drive.rootPath === latestDevice.rootPath,
+        );
+        const finalSnapshot = refreshedPrepared
+          ? createPreparedUsbSnapshot(refreshedPrepared.rootPath, refreshedPrepared)
+          : initialSnapshot;
+        setPreparedDevice(finalSnapshot);
+        setStatus(`Pronto! ${finalSnapshot.summary} está preparado para o Xbox 360.`);
+        const postOthers = collectOtherUsbSummaries(
+          postRefresh.drives,
+          (drive) => drive.rootPath,
+          finalSnapshot,
+        );
+        if (postOthers.length > 0) {
+          setPreparedOtherSummaries(postOthers);
+        }
+      }
     } catch (prepareError: any) {
       setError(prepareError?.message || "Não foi possível preparar o dispositivo.");
       if (prepareInvoked) {
@@ -413,6 +498,51 @@ export default function BadAvatarUsbPage({
       setEjectError(formatErrorForUser(err, { area: "drive-maintenance", driveRoot: targetRoot }));
     } finally {
       setEjecting(false);
+    }
+  }
+
+  async function handleOpenPreparedFolder() {
+    const targetRoot = preparedDriveRoot || selectedDevice?.rootPath || selectedDrive;
+    if (!targetRoot) return;
+    try {
+      await window.godsendApi.toolsOpenFolder(targetRoot);
+    } catch {
+      /* best-effort */
+    }
+  }
+
+  async function handleSendSupportDiagnostics() {
+    if (sendingDiag) return;
+    const targetRoot = preparedDriveRoot || selectedDevice?.rootPath || selectedDrive;
+    setSendingDiag(true);
+    setDiagFeedback(null);
+    try {
+      const summaryParts = [
+        done ? "preparo=concluido" : error ? "preparo=erro" : "preparo=pendente",
+        ejected ? "ejetado=sim" : "ejetado=nao",
+        prepResult?.verificationBypassedCache === false ? "sem-cache=nao" : "",
+        prepResult?.slowDriveWarning ? "pendrive-lento=sim" : "",
+      ].filter(Boolean);
+      const res = await window.godsendApi.toolsSendSupportDiagnostics({
+        area: "badavatar-usb",
+        driveRoot: targetRoot,
+        summary: summaryParts.join(", "),
+      });
+      if (res?.ok) {
+        setDiagFeedback({ ok: true, text: res.message || "Diagnóstico enviado ao suporte com sucesso!" });
+      } else {
+        setDiagFeedback({
+          ok: false,
+          text: res?.error || "Não foi possível enviar o diagnóstico agora.",
+        });
+      }
+    } catch {
+      setDiagFeedback({
+        ok: false,
+        text: "Não foi possível enviar o diagnóstico agora. Verifique sua internet e tente novamente.",
+      });
+    } finally {
+      setSendingDiag(false);
     }
   }
 
@@ -649,31 +779,117 @@ export default function BadAvatarUsbPage({
             </div>
           ) : (
             <>
-              <select
-                aria-label="Pendrive ou HD"
-                className="h-11 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-green-500/70"
-                value={selectedDrive}
-                disabled={loading || busy}
-                onChange={(event) => {
-                  setSelectedDrive(event.target.value);
-                  setDone(false);
-                  setPreparedDriveRoot("");
-                  setEjected(false);
-                  setEjectError("");
-                  setStatus("");
-                }}
-              >
-                {drives.map((drive) => (
-                  <option key={drive.fingerprint || drive.rootPath} value={drive.rootPath}>
-                    {drive.rootPath} — {drive.friendlyName || drive.label}
-                    {formatBytes(drive.sizeBytes) ? ` (${formatBytes(drive.sizeBytes)})` : ""}
-                  </option>
-                ))}
-              </select>
+              {requiresExplicitChoice ? (
+                <div className="space-y-3">
+                  <div className="rounded-lg border border-amber-500/45 bg-amber-950/25 px-3.5 py-3 text-[12px] leading-relaxed text-amber-100 flex items-start gap-2.5">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+                    <div>
+                      <span className="font-semibold block text-amber-300">
+                        Encontramos {allowedDrivesCount} dispositivos USB conectados — escolha qual preparar
+                      </span>
+                      {selectedDeviceInfo ? (
+                        <>
+                          Selecionado: <strong className="text-foreground">{selectedDeviceInfo.summary}</strong>. Confira se é realmente o dispositivo que você vai levar para o Xbox 360 (se marcar &quot;Formatar antes&quot;, apenas este será apagado).
+                        </>
+                      ) : (
+                        <>
+                          Por segurança, nenhum dispositivo foi selecionado automaticamente. Confira o nome, o tamanho e o rótulo de cada um abaixo e clique no pendrive ou HD que você vai levar para o Xbox 360.
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div
+                    role="radiogroup"
+                    aria-label="Pendrive ou HD"
+                    className="flex flex-col gap-2"
+                  >
+                    {drives.map((drive) => {
+                      const info = describeUsbDevice(drive);
+                      const isSelected = drive.rootPath === selectedDrive;
+                      const isAllowedDrive = drive.safety?.allowed === true;
+                      const driveNeedsFormat = Boolean(
+                        drive.fileSystem && !isXbox360FileSystem(drive.fileSystem),
+                      );
+                      return (
+                        <button
+                          key={drive.fingerprint || drive.rootPath}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          disabled={loading || busy}
+                          onClick={() => handleSelectDrive(drive.rootPath)}
+                          className={`w-full rounded-lg border px-3.5 py-3 text-left transition-colors ${
+                            isSelected
+                              ? "border-green-500 bg-green-950/25"
+                              : "border-border bg-background hover:border-green-500/50 hover:bg-muted/30"
+                          } ${loading || busy ? "opacity-60 cursor-not-allowed" : "cursor-pointer"}`}
+                        >
+                          <div className="flex items-start gap-3">
+                            <span
+                              aria-hidden="true"
+                              className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                                isSelected
+                                  ? "border-green-400 bg-green-500/20"
+                                  : "border-muted-foreground/50"
+                              }`}
+                            >
+                              {isSelected && <span className="h-2 w-2 rounded-full bg-green-400" />}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                                <span className="text-[13px] font-semibold text-foreground">
+                                  {info.rootLabel} — {info.deviceName}
+                                </span>
+                                {info.sizeText && (
+                                  <span className="rounded bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground">
+                                    {info.sizeText}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                                <span>
+                                  Rótulo: <strong className="font-medium text-foreground">{info.volumeLabel || "Sem rótulo"}</strong>
+                                </span>
+                                {drive.fileSystem && <span>{drive.fileSystem}</span>}
+                                {info.freeText && <span>{info.freeText} livres</span>}
+                                <span className={!isAllowedDrive ? "text-red-300" : driveNeedsFormat ? "text-amber-300" : "text-green-400"}>
+                                  {!isAllowedDrive
+                                    ? "Não pode ser usado"
+                                    : driveNeedsFormat
+                                      ? "Precisa formatar"
+                                      : "Disponível"}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <select
+                  aria-label="Pendrive ou HD"
+                  className="h-11 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-green-500/70"
+                  value={selectedDrive}
+                  disabled={loading || busy}
+                  onChange={(event) => handleSelectDrive(event.target.value)}
+                >
+                  {drives.map((drive) => (
+                    <option key={drive.fingerprint || drive.rootPath} value={drive.rootPath}>
+                      {describeUsbDevice(drive).summary}
+                    </option>
+                  ))}
+                </select>
+              )}
 
               {selectedDevice && (
                 <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-muted/45 px-3 py-2.5 text-[11px] text-muted-foreground">
                   <span className="font-medium text-foreground">{deviceName || selectedDevice.rootPath}</span>
+                  {selectedDeviceInfo?.volumeLabel && (
+                    <span>Rótulo: {selectedDeviceInfo.volumeLabel}</span>
+                  )}
                   {selectedDevice.fileSystem && <span>{selectedDevice.fileSystem}</span>}
                   {formatBytes(selectedDevice.freeBytes) && (
                     <span>{formatBytes(selectedDevice.freeBytes)} livres</span>
@@ -819,7 +1035,9 @@ export default function BadAvatarUsbPage({
                   ? selectedDevice?.diskNumber === -1
                     ? " O modo alternativo revalidará o volume e o disco USB antes de apagar; o Windows pedirá sua autorização."
                     : " O Windows pedirá sua autorização antes de começar."
-                  : " O formatador FAT32 não está disponível ou o dispositivo não passou na validação de segurança."}
+                  : !selectedDevice
+                    ? " Escolha primeiro um dispositivo USB acima."
+                    : " O formatador FAT32 não está disponível ou o dispositivo não passou na validação de segurança."}
               </span>
             </span>
           </label>
@@ -960,6 +1178,11 @@ export default function BadAvatarUsbPage({
         )}
 
         <div>
+          {requiresExplicitChoice && !selectedDevice && !busy && !done && (
+            <p className="mb-2 text-center text-[12px] font-medium text-amber-300">
+              Escolha acima qual dos {allowedDrivesCount} dispositivos USB conectados você deseja preparar.
+            </p>
+          )}
           <Button
             variant={canSkipPreparation(selectedDevice?.preparedState, isRghOnly) ? "default" : "primary"}
             className="h-11 w-full text-sm font-semibold flex items-center justify-center gap-2"
@@ -1007,6 +1230,46 @@ export default function BadAvatarUsbPage({
             )}
             {done && !error && (
               <>
+                {preparedDevice && (
+                  <div className="mt-2 rounded-lg border border-green-500/30 bg-green-950/30 px-3 py-2 text-[11.5px] leading-relaxed text-green-100">
+                    <span className="font-semibold text-green-300">Dispositivo preparado: </span>
+                    <strong className="text-foreground">{preparedDevice.summary}</strong>
+                  </div>
+                )}
+                {preparedDevice && completionOtherUsbSummaries.length > 0 && (
+                  <div className="mt-2 flex items-start gap-2 rounded-lg border border-amber-500/45 bg-amber-500/15 p-2.5 text-[11.5px] leading-relaxed text-amber-100">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+                    <div>
+                      <span className="font-semibold block text-amber-300">
+                        Atenção: há {completionOtherUsbSummaries.length === 1 ? "outro dispositivo USB" : `outros ${completionOtherUsbSummaries.length} dispositivos USB`} neste computador
+                      </span>
+                      Leve ao Xbox 360 apenas o dispositivo{" "}
+                      <strong className="text-foreground">{preparedDevice.summary}</strong>
+                      {ejected ? " (que acabou de ser ejetado)" : ""}. Não confunda com{" "}
+                      <strong className="text-foreground">{completionOtherUsbSummaries.join(" · ")}</strong>, que não foi preparado agora.
+                    </div>
+                  </div>
+                )}
+                {prepResult?.fileCount && (
+                  <p className="mt-1.5 text-[11px] text-green-300/90">
+                    {typeof prepResult.writtenFiles === "number" && prepResult.writtenFiles < prepResult.fileCount
+                      ? `${prepResult.fileCount} arquivo(s) conferido(s) (${prepResult.writtenFiles} atualizado(s))`
+                      : `${prepResult.fileCount} arquivo(s) gravado(s) e conferido(s)`}
+                    {prepResult.averageWriteBytesPerSec && prepResult.averageWriteBytesPerSec > 0
+                      ? ` · ${(prepResult.averageWriteBytesPerSec / (1024 * 1024)).toFixed(1)} MB/s`
+                      : ""}
+                    {prepResult.verificationBypassedCache ? " · confirmação física fora da memória do Windows" : ""}
+                  </p>
+                )}
+                {(prepResult?.verificationWarning || prepResult?.slowDriveWarning) && (
+                  <div className="mt-2 flex items-start gap-2 rounded bg-amber-500/15 p-2.5 text-[11px] leading-relaxed text-amber-200 border border-amber-500/35">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+                    <div className="space-y-1">
+                      {prepResult.verificationWarning && <p>{prepResult.verificationWarning}</p>}
+                      {prepResult.slowDriveWarning && <p>{prepResult.slowDriveWarning}</p>}
+                    </div>
+                  </div>
+                )}
                 <p className="mt-2 text-[11px] leading-relaxed text-gray-200">
                   {isRghOnly
                     ? "Concluído! Ejete o dispositivo com segurança antes de desconectar, insira no seu Xbox 360 RGH e ligue o videogame para carregar a Aurora automaticamente."
@@ -1021,21 +1284,35 @@ export default function BadAvatarUsbPage({
                 {ejected ? (
                   <div className="mt-3 flex items-center gap-2 rounded-lg border border-green-500/35 bg-green-500/10 px-3 py-2 text-[11px] font-medium text-green-300">
                     <Check className="h-4 w-4 shrink-0 text-green-400" />
-                    <span>Pendrive ejetado com segurança! Você já pode removê-lo do computador e conectar no Xbox 360.</span>
+                    <span>
+                      Pendrive ejetado com segurança! Você já pode remover{" "}
+                      {preparedDevice ? preparedDevice.summary : "o dispositivo preparado"} do computador e conectar no Xbox 360.
+                    </span>
                   </div>
                 ) : (
                   <div className="mt-3 flex flex-col gap-2">
-                    <Button
-                      variant="outline"
-                      className="h-10 w-full border-green-500/40 bg-green-500/10 text-green-200 hover:bg-green-500/20"
-                      disabled={ejecting || !(preparedDriveRoot || selectedDevice?.rootPath)}
-                      onClick={handleEjectPreparedDrive}
-                    >
-                      {ejecting
-                        ? <Loader2 className="h-4 w-4 animate-spin" />
-                        : <LogOut className="h-4 w-4" />}
-                      {ejecting ? "Ejetando com segurança…" : "Ejetar pendrive com segurança"}
-                    </Button>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <Button
+                        variant="outline"
+                        className="h-10 w-full border-green-500/40 bg-green-500/10 text-green-200 hover:bg-green-500/20"
+                        disabled={ejecting || !(preparedDriveRoot || selectedDevice?.rootPath)}
+                        onClick={handleEjectPreparedDrive}
+                      >
+                        {ejecting
+                          ? <Loader2 className="h-4 w-4 animate-spin" />
+                          : <LogOut className="h-4 w-4" />}
+                        {ejecting ? "Ejetando com segurança…" : "Ejetar pendrive com segurança"}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        className="h-10 w-full border-border/70 bg-background/40 text-foreground hover:bg-muted/50"
+                        disabled={ejecting || !(preparedDriveRoot || selectedDevice?.rootPath)}
+                        onClick={handleOpenPreparedFolder}
+                      >
+                        <FolderOpen className="h-4 w-4" />
+                        Abrir pasta do pendrive
+                      </Button>
+                    </div>
                     {ejectError && (
                       <p className="text-[11px] leading-relaxed text-amber-300">{ejectError}</p>
                     )}
@@ -1048,6 +1325,27 @@ export default function BadAvatarUsbPage({
                 <Gamepad2 className="h-4 w-4" />
                 Adicionar jogos
               </Button>
+            )}
+            {(done || error) && (
+              <div className="mt-2.5 flex flex-col gap-1.5 border-t border-border/40 pt-2.5">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="self-start px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                  disabled={sendingDiag}
+                  onClick={handleSendSupportDiagnostics}
+                >
+                  {sendingDiag
+                    ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
+                    : <Send className="h-3.5 w-3.5 mr-1.5" />}
+                  {sendingDiag ? "Enviando diagnóstico ao suporte…" : "Enviar diagnóstico ao suporte"}
+                </Button>
+                {diagFeedback && (
+                  <p className={`text-[11px] leading-relaxed ${diagFeedback.ok ? "text-green-300" : "text-amber-300"}`}>
+                    {diagFeedback.text}
+                  </p>
+                )}
+              </div>
             )}
           </div>
         )}

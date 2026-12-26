@@ -307,6 +307,7 @@ function createFolderAndQueueHandlers({ dialogReply, backendReply } = {}) {
   return {
     chooseFolder: () => handlers.get("browse:choose-folder")(null),
     queueGame: (payload) => handlers.get("browse:queue-game")(null, payload),
+    adoptQueueDevice: (localRoot) => handlers.get("xbox:adopt-queue-device")(null, localRoot),
     calls,
   };
 }
@@ -364,4 +365,27 @@ test("browse:queue-game aceita pasta no PC via localRoot sem exigir IP do Xbox n
   assert.equal(errRes.ok, false);
   assert.doesNotMatch(errRes.error, /pendrive/i);
   assert.match(errRes.error, /pasta escolhida/i);
+});
+
+test("xbox:adopt-queue-device adota dispositivo para a fila e traduz falhas de forma amigavel", async () => {
+  const okHandler = createFolderAndQueueHandlers({
+    backendReply: () => ({ status: 200, body: '{"status":"adopted","local_root":"D:\\\\","updated":"3"}' }),
+  });
+  const okRes = await okHandler.adoptQueueDevice("D:\\");
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.status, "adopted");
+  assert.equal(okRes.updated, "3");
+  assert.equal(okHandler.calls[0], "/queue/adopt-device?local_root=D%3A%5C");
+
+  const emptyRes = await okHandler.adoptQueueDevice("");
+  assert.equal(emptyRes.ok, false);
+  assert.match(emptyRes.error, /pendrive ou HD/i);
+
+  const disconnectedHandler = createFolderAndQueueHandlers({
+    backendReply: () => ({ status: 409, body: '{"state":"Error","message":"O dispositivo local nao esta pronto ou foi desconectado: CreateFile D:\\\\: ENOENT"}' }),
+  });
+  const errRes = await disconnectedHandler.adoptQueueDevice("D:\\");
+  assert.equal(errRes.ok, false);
+  assert.match(errRes.error, /pendrive ou HD/i);
+  assert.doesNotMatch(errRes.error, /ENOENT|HTTP 409|D:\\/i);
 });

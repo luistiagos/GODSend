@@ -86,6 +86,18 @@ func TestFormatErrorForUserTranslatesTechnicalErrors(t *testing.T) {
 			raw:       "Não há espaço no disco do PC (C:) para extrair o jogo: são necessários 7.00 GB e há 2.00 GB livres. Libere espaço e tente novamente; o download já concluído é reaproveitado.",
 			wantMatch: "Libere espaço",
 		},
+		{
+			name:      "local device identity mismatch becomes layman guidance without raw drive path",
+			raw:       `falha no dispositivo local: o dispositivo montado em D:\ nao possui o identificador esperado (outro pendrive ou formatado)`,
+			wantMatch: "trocado ou formatado",
+			forbidden: []string{`D:\`, "identificador esperado"},
+		},
+		{
+			name:      "local device reconnect timeout becomes layman guidance without raw drive path",
+			raw:       `falha no dispositivo local: tempo esgotado aguardando reconexao do dispositivo em D:\`,
+			wantMatch: "desconectou",
+			forbidden: []string{`D:\`, "tempo esgotado aguardando reconexao"},
+		},
 	}
 
 	for _, tc := range cases {
@@ -161,5 +173,36 @@ func TestFormatErrorForUserIANotFoundIsCatalogMessage(t *testing.T) {
 		if got := FormatErrorForUser(raw); !strings.Contains(got, "internet") {
 			t.Fatalf("%q: want internet message, got %q", raw, got)
 		}
+	}
+}
+
+func TestFormatErrorForUserDownloadIntegrityMismatch(t *testing.T) {
+	raw := "Download failed: persistir conclusao do download: download corrompido: hash SHA-256 divergente da fonte (local=aaaa fonte=bbbb instabilidade_leitura=sim)"
+	got := FormatErrorForUser(raw)
+	if !strings.Contains(strings.ToLower(got), "baixado veio incompleto ou danificado") {
+		t.Fatalf("expected corrupt download layman message, got %q", got)
+	}
+	for _, bad := range []string{"SHA-256", "local=", "fonte=", "instabilidade_leitura", "Download failed"} {
+		if strings.Contains(got, bad) {
+			t.Fatalf("leaked technical token %q in %q", bad, got)
+		}
+	}
+}
+
+func TestLoadOrCreateInstallID(t *testing.T) {
+	t.Setenv("GODSEND_INSTALL_ID", "")
+	dir := t.TempDir()
+	first := loadOrCreateInstallID(dir)
+	if len(first) != 16 {
+		t.Fatalf("expected 16-char hex install ID, got %q", first)
+	}
+	second := loadOrCreateInstallID(dir)
+	if second != first {
+		t.Fatalf("expected persisted install ID %q, got %q", first, second)
+	}
+
+	t.Setenv("GODSEND_INSTALL_ID", "ABCDEF0123456789")
+	if envID := loadOrCreateInstallID(dir); envID != "abcdef0123456789" {
+		t.Fatalf("expected env override install ID, got %q", envID)
 	}
 }

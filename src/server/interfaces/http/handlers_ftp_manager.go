@@ -229,9 +229,9 @@ func (d *Deps) handleFTPUploadFile(w stdhttp.ResponseWriter, r *stdhttp.Request)
 // POST /ftp/test  { "ip": "...", "user": "...", "password": "..." }
 func (d *Deps) handleFTPTest(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	var req struct {
-		IP       string `json:"ip"`
-		User     string `json:"user"`
-		Password string `json:"password"`
+		IP       string  `json:"ip"`
+		User     string  `json:"user"`
+		Password *string `json:"password"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.IP == "" {
 		jsonError(w, 400, "ip required")

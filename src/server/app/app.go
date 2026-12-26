@@ -42,6 +42,13 @@ type App struct {
 	ROMRootPath       string // drive-relative path for ROM installs on Xbox
 	TelemetryEnabled  bool
 	TelemetryEndpoint string
+	InstallID         string
+
+	// Per-game integrity diagnostics (hash/size/resume/source comparison)
+	// collected on download/extract/GOD integrity failures and attached to
+	// pipeline telemetry logs.
+	integrityDiagMu sync.Mutex
+	integrityDiags  map[string][]string
 
 	// ── Download speed & fallback settings ────────────────────────────
 	MinDownloadSpeedThreshold int64
@@ -88,8 +95,9 @@ type App struct {
 	IAGameCache   map[string][]string
 	IAGameCacheMu sync.RWMutex
 
-	GameEntryMap   map[string]models.IAGameEntry
-	GameEntryMapMu sync.RWMutex
+	GameEntryMap      map[string]models.IAGameEntry
+	IAPlatformEntries map[string]map[string]models.IAGameEntry
+	GameEntryMapMu    sync.RWMutex
 
 	BuildStates   map[string]*models.BuildState
 	BuildStatesMu sync.Mutex
@@ -145,6 +153,9 @@ type App struct {
 	gameJobSequence  atomic.Uint64
 	gameJobTokens    sync.Map
 	activeGameJobs   sync.Map
+
+	localDeviceNotifyMu sync.Mutex
+	localDeviceNotifyCh chan struct{}
 }
 
 // NewApp creates an App with initialised maps.
@@ -152,6 +163,7 @@ func NewApp() *App {
 	return &App{
 		IAGameCache:          make(map[string][]string),
 		GameEntryMap:         make(map[string]models.IAGameEntry),
+		IAPlatformEntries:    make(map[string]map[string]models.IAGameEntry),
 		BuildStates:          make(map[string]*models.BuildState),
 		IACacheBuilding:      make(map[string]bool),
 		MinervaGameCache:     make(map[string][]string),
@@ -349,6 +361,7 @@ func (a *App) ReleaseGameJob(gameName string, token uint64) {
 	// The whole pipeline, fallback chain included, has returned: this is the job's real end.
 	// Still inside the lane, so no playable disc's pipeline runs while its wait is settled.
 	a.SettleInstallDiscWaits(gameName)
+	a.ClearIntegrityDiags(gameName)
 	a.activeGameJobs.CompareAndDelete(gameName, token)
 	a.gameJobTokens.CompareAndDelete(gameName, token)
 	a.gameProcessingMu.Unlock()
@@ -441,10 +454,34 @@ func (a *App) SettleInstallDiscWaits(installJob string) {
 	}
 }
 
+// LocalDeviceWaitCh returns a channel closed whenever a local destination is
+// adopted or a queued/paused job is cancelled, allowing paused pipelines to
+// wake immediately instead of waiting for the next poll tick.
+func (a *App) LocalDeviceWaitCh() <-chan struct{} {
+	a.localDeviceNotifyMu.Lock()
+	defer a.localDeviceNotifyMu.Unlock()
+	if a.localDeviceNotifyCh == nil {
+		a.localDeviceNotifyCh = make(chan struct{})
+	}
+	return a.localDeviceNotifyCh
+}
+
+// NotifyLocalDeviceChange wakes every goroutine waiting on a local destination.
+func (a *App) NotifyLocalDeviceChange() {
+	a.localDeviceNotifyMu.Lock()
+	ch := a.localDeviceNotifyCh
+	a.localDeviceNotifyCh = make(chan struct{})
+	a.localDeviceNotifyMu.Unlock()
+	if ch != nil {
+		close(ch)
+	}
+}
+
 // CancelGameJob invalidates a queued or running launch. The pipeline keeps its
 // token so requeueing the same title cannot revive the older launch.
 func (a *App) CancelGameJob(gameName string) {
 	a.gameJobTokens.Delete(gameName)
+	a.NotifyLocalDeviceChange()
 }
 
 // IsGameJobCancelled remains true for the active launch even if the same title
@@ -497,4 +534,56 @@ func FmtDuration(secs float64) string {
 		return fmt.Sprintf("%ds", s)
 	}
 	return fmt.Sprintf("%dm%02ds", s/60, s%60)
+}
+
+// ClearIntegrityDiags resets any buffered integrity diagnostics for gameName.
+func (a *App) ClearIntegrityDiags(gameName string) {
+	if a == nil || gameName == "" {
+		return
+	}
+	a.integrityDiagMu.Lock()
+	delete(a.integrityDiags, gameName)
+	a.integrityDiagMu.Unlock()
+}
+
+// RecordIntegrityDiag buffers a structured non-secret integrity diagnostic line
+// for gameName so fallback telemetry attaches it alongside provider errors.
+func (a *App) RecordIntegrityDiag(gameName, line string) {
+	if a == nil || gameName == "" {
+		return
+	}
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return
+	}
+	a.integrityDiagMu.Lock()
+	defer a.integrityDiagMu.Unlock()
+	if a.integrityDiags == nil {
+		a.integrityDiags = make(map[string][]string)
+	}
+	const maxPerGame = 8
+	entries := a.integrityDiags[gameName]
+	if len(entries) >= maxPerGame {
+		entries = append(entries[len(entries)-(maxPerGame-1):], line)
+	} else {
+		entries = append(entries, line)
+	}
+	a.integrityDiags[gameName] = entries
+}
+
+// TakeIntegrityDiags returns and clears the buffered integrity diagnostics for gameName.
+func (a *App) TakeIntegrityDiags(gameName string) []string {
+	if a == nil || gameName == "" {
+		return nil
+	}
+	a.integrityDiagMu.Lock()
+	defer a.integrityDiagMu.Unlock()
+	entries := a.integrityDiags[gameName]
+	delete(a.integrityDiags, gameName)
+	if len(entries) == 0 {
+		return nil
+	}
+	out := make([]string, len(entries))
+	copy(out, entries)
+	return out
 }

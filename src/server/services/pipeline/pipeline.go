@@ -21,6 +21,31 @@ import (
 	"godsend/utils"
 )
 
+// iaDownloadBase is overridden in tests to serve IA archives from httptest.
+var iaDownloadBase = app.IADownloadBase
+
+func isDigitalPlatform(platform string) bool {
+	return platform == "digital" || platform == "xbla" || platform == "dlc" || platform == "xblig"
+}
+
+func isPlayableDigitalTypeDir(typeDir string) bool {
+	switch typeDir {
+	case "000D0000", "00007000", "00005000", "00004000", "00002000":
+		return true
+	default:
+		return false
+	}
+}
+
+func hasPlayableDigitalPackage(packages []digitalContentPackage) bool {
+	for _, pkg := range packages {
+		if isPlayableDigitalTypeDir(pkg.typeDir) {
+			return true
+		}
+	}
+	return false
+}
+
 // Service orchestrates all game processing pipelines.
 type Service struct {
 	App         *app.App
@@ -45,6 +70,12 @@ func (s *Service) ProcessLocalISO(gameName, isoPath string) {
 	safeName := helpers.SanitizeFilename(gameName)
 	if safeName == "" {
 		s.App.LogStatus(gameName, "Error", "Invalid game name")
+		return
+	}
+	if err := s.waitForLocalDestinationReady(gameName); err != nil {
+		if !errors.Is(err, app.ErrJobCancelled) {
+			s.App.LogStatus(gameName, "Error", err.Error())
+		}
 		return
 	}
 	var xboxConn *models.XboxConnection
@@ -156,28 +187,20 @@ func (s *Service) ProcessLocalISO(gameName, isoPath string) {
 // ==========================================
 
 func (s *Service) ProcessGame(gameName, platform string) {
-	if err := s.ProcessGameWithErr(gameName, platform); err != nil {
+	if err := s.ProcessGameWithErr(gameName, platform); err != nil && !errors.Is(err, app.ErrJobCancelled) {
 		s.App.LogStatus(gameName, "Error", err.Error())
 	}
 }
 
 // ProcessGameWithErr runs the online game pipeline and returns any error.
 func (s *Service) ProcessGameWithErr(gameName, platform string) error {
-	s.App.Logf("=== Online ISO: %s (%s) ===", gameName, platform)
-	if failed := s.App.EnsureWorkingVolume(); failed != "" {
-		s.App.Logf("[WARN] Working scratch volume %s was unavailable; reverted to %s for online game %s", failed, s.App.TempDir, gameName)
-	}
 	safeName := helpers.SanitizeFilename(gameName)
 	if safeName == "" {
 		return fmt.Errorf("Invalid game name")
 	}
-	var xboxConn *models.XboxConnection
-	if c, ok := s.App.XboxConnections.Load(gameName); ok {
-		cc := c.(models.XboxConnection)
-		xboxConn = &cc
+	if err := s.waitForLocalDestinationReady(gameName); err != nil {
+		return err
 	}
-	gameDir := filepath.Join(s.App.GetReadyDir(), safeName)
-	os.MkdirAll(gameDir, 0755)
 
 	s.App.LogStatus(gameName, "Processing", "Searching Internet Archive...")
 	if s.IA == nil {
@@ -188,7 +211,40 @@ func (s *Service) ProcessGameWithErr(gameName, platform string) error {
 		s.App.Logf("ERROR [%s]: IA search failed: %v", gameName, err)
 		return fmt.Errorf("IA search failed: %w", err)
 	}
-	downloadURL := app.IADownloadBase + entry.CollectionID + "/" + url.PathEscape(entry.FileName)
+	if entryPlatform := s.IA.PlatformForEntry(entry); entryPlatform != "" && entryPlatform != platform {
+		if isDigitalPlatform(entryPlatform) {
+			s.App.Logf("IA [%s]: entrada encontrada na coleção digital (%s → %s); seguindo pelo pipeline digital", gameName, entry.CollectionID, entry.FileName)
+			return s.processDigitalEntryWithErr(gameName, entryPlatform, entry)
+		}
+		if entryPlatform == "games" {
+			s.App.Logf("IA [%s]: entrada encontrada na coleção games (%s → %s); seguindo pelo pipeline genérico", gameName, entry.CollectionID, entry.FileName)
+			return s.processGenericEntryWithErr(gameName, entry)
+		}
+	}
+	return s.processGameEntryWithErr(gameName, platform, entry)
+}
+
+func (s *Service) processGameEntryWithErr(gameName, platform string, entry models.IAGameEntry) error {
+	s.App.Logf("=== Online ISO: %s (%s) ===", gameName, platform)
+	if failed := s.App.EnsureWorkingVolume(); failed != "" {
+		s.App.Logf("[WARN] Working scratch volume %s was unavailable; reverted to %s for online game %s", failed, s.App.TempDir, gameName)
+	}
+	safeName := helpers.SanitizeFilename(gameName)
+	if safeName == "" {
+		return fmt.Errorf("Invalid game name")
+	}
+	if err := s.waitForLocalDestinationReady(gameName); err != nil {
+		return err
+	}
+	var xboxConn *models.XboxConnection
+	if c, ok := s.App.XboxConnections.Load(gameName); ok {
+		cc := c.(models.XboxConnection)
+		xboxConn = &cc
+	}
+	gameDir := filepath.Join(s.App.GetReadyDir(), safeName)
+	os.MkdirAll(gameDir, 0755)
+
+	downloadURL := iaDownloadBase + entry.CollectionID + "/" + url.PathEscape(entry.FileName)
 	s.App.Logf("IA Download: %s → %s", gameName, entry.FileName)
 
 	archivePath := filepath.Join(s.App.TempDir, safeName+filepath.Ext(entry.FileName))
@@ -198,7 +254,7 @@ func (s *Service) ProcessGameWithErr(gameName, platform string) error {
 		archivePath = s.resolveLocalSourceArchive(gameDir, safeName, ".source"+filepath.Ext(entry.FileName))
 	}
 	s.App.LogStatus(gameName, "Processing", "Downloading from Internet Archive...")
-	if err := s.Download.DownloadWithProgress(downloadURL, archivePath, gameName, app.IADownloadBase); err != nil {
+	if err := s.Download.DownloadWithProgress(downloadURL, archivePath, gameName, iaDownloadBase); err != nil {
 		s.App.Logf("ERROR [%s]: IA download failed: %v", gameName, err)
 		return fmt.Errorf("Download failed: %w", classifyLocalStorageFailure(xboxConn, "download-http", err))
 	}
@@ -235,6 +291,8 @@ func (s *Service) ProcessGameWithErr(gameName, platform string) error {
 			defer s.cleanupStageAfterRun(gameName, isoXexDir, xboxConn)
 			xexFolder = isoXexDir
 			folderName = safeName
+		} else if handled, err := s.deliverExtractedNonISOArchive(gameName, safeName, gameDir, extDir, xboxConn, "IA"); handled {
+			return err
 		} else {
 			return fmt.Errorf("No default.xex in archive — XEX needs a loose folder rip. Use GOD or DLC for ISO-only Redump releases.")
 		}
@@ -287,6 +345,38 @@ func (s *Service) ProcessGameWithErr(gameName, platform string) error {
 
 	s.App.LogStatus(gameName, "Processing", "Extracting ISO...")
 	isoPath, isoExtDir, err := s.extractISOResilient(gameName, safeName, archivePath, filepath.Join(s.App.TempDir))
+	if err != nil && errors.Is(err, utils.ErrNoISOInArchive) && installType != "content" {
+		_ = os.RemoveAll(isoExtDir)
+		_ = os.Remove(stageCheckpointPath(isoExtDir))
+		_ = os.Remove(stageSourceMarkerPath(isoExtDir))
+
+		s.App.Logf("IA [%s]: arquivo %s nao contem .iso; extraindo pacote completo para detectar XEX/GOD/XBLA", gameName, entry.FileName)
+		extDir := filepath.Join(s.App.TempDir, safeName+"_ext")
+		s.App.LogStatus(gameName, "Processing", "Extraindo pacote do jogo...")
+		extErr := s.extractArchiveResilient(gameName, archivePath, extDir)
+		if extErr != nil {
+			extErr = s.invalidateDownloadedArchiveOnCorruptExtract(gameName, archivePath, "internet archive", extErr)
+		}
+		if xboxConn == nil || xboxConn.Mode != "local" {
+			os.Remove(archivePath)
+		}
+		if extErr != nil {
+			s.App.Logf("ERROR [%s]: Full extract fallback failed: %v", gameName, extErr)
+			return fmt.Errorf("Extract failed: %w", extErr)
+		}
+		clearCorruptArchiveRedownloadMarker(archivePath)
+
+		handled, delivErr := s.deliverExtractedNonISOArchive(gameName, safeName, gameDir, extDir, xboxConn, "IA")
+		if handled {
+			s.cleanupStageAfterRun(gameName, extDir, xboxConn)
+			return delivErr
+		}
+		_ = os.RemoveAll(extDir)
+		_ = os.Remove(stageCheckpointPath(extDir))
+		_ = os.Remove(stageSourceMarkerPath(extDir))
+		s.App.Logf("ERROR [%s]: Extract failed: %v", gameName, err)
+		return fmt.Errorf("Extract failed: %w", err)
+	}
 	if err != nil {
 		err = s.invalidateDownloadedArchiveOnCorruptExtract(gameName, archivePath, "internet archive", err)
 	}
@@ -428,4 +518,135 @@ func (s *Service) finalizeGOD(gameName, safeName, gameDir, godDir, titleID, medi
 	}
 	s.App.Logf("=== Complete: %s ===", gameName)
 	return nil
+}
+
+// deliverXEXFolder installs an already-extracted XEX game folder (including
+// FAT32 4 GB check on local FAT volumes, companion install discs, and sibling
+// discs) via FTP, local storage, or HTTP packaging.
+func (s *Service) deliverXEXFolder(gameName, safeName, gameDir, extDir, xexFolder string, xboxConn *models.XboxConnection, sourceLabel string) error {
+	folderName := xexDestinationName(xexFolder, ripFolderName(xexFolder, extDir), gameName)
+	s.App.LogStatus(gameName, "Processing", fmt.Sprintf("XEX folder: %s", folderName))
+	if err := s.installCompanionDiscContent(gameName, extDir, xexFolder, folderName, xboxConn); err != nil {
+		return err
+	}
+	if err := s.installSiblingDiscs(gameName, extDir, xexFolder, folderName, xboxConn); err != nil {
+		return err
+	}
+	if xboxConn != nil && xboxConn.Mode == "ftp" {
+		if err := s.FTP.TransferXEX(xexFolder, folderName, xboxConn, gameName); err != nil {
+			s.App.Logf("FTP: initial XEX transfer failed for %s: %v — scheduling for retry", gameName, err)
+			job := ftp.PendingFTPJob{
+				ID:         helpers.SanitizeFilename(gameName) + "_" + strconv.FormatInt(time.Now().UnixNano(), 36),
+				GameName:   gameName,
+				Type:       "xex",
+				SourceDir:  xexFolder,
+				GameDir:    gameDir,
+				XboxIP:     xboxConn.IP,
+				Drive:      xboxConn.Drive,
+				FolderName: folderName,
+				CreatedAt:  time.Now(),
+			}
+			s.FTP.SchedulePendingFTP(job)
+		} else {
+			os.RemoveAll(gameDir)
+			s.App.LogFTPComplete(gameName, "", xboxConn.IP)
+		}
+	} else if xboxConn != nil && xboxConn.Mode == "local" {
+		largeFile, largeSize := findFileExceedingFAT32Limit(xexFolder)
+		if largeFile != "" && helpers.IsFATVolume(xboxConn.LocalRoot) {
+			s.App.Logf("%s [%s]: XEX contains file >= 4 GB (%s: %.2f GB) incompatible with FAT32 — switching provider for ISO/GOD",
+				sourceLabel, gameName, filepath.Base(largeFile), float64(largeSize)/(1024*1024*1024))
+			return fmt.Errorf("%w: formato XEX possui arquivo de %.2f GB (%s) incompativel com pendrive FAT32 (limite 4 GB)",
+				ErrFAT32FileSizeLimit, float64(largeSize)/(1024*1024*1024), filepath.Base(largeFile))
+		}
+		if err := s.InstallXEXLocal(xexFolder, folderName, xboxConn.LocalRoot, gameName); err != nil {
+			return fmt.Errorf("Gravação local: %w", err)
+		}
+		os.RemoveAll(gameDir)
+		tid := helpers.FindTitleIDInDir(xexFolder)
+		s.App.LogLocalComplete(gameName, tid, xboxConn.LocalRoot)
+	} else {
+		partName := fmt.Sprintf("%s_Part1.7z", safeName)
+		if err := utils.CreateZipFromDir(xexFolder, filepath.Join(gameDir, partName)); err != nil {
+			return fmt.Errorf("Archive XEX: %w", err)
+		}
+		s.App.GamePartsMap.Store(gameName, []string{partName})
+		s.updateGameINI_XEX(gameDir, gameName, folderName, partName)
+		s.App.LogStatus(gameName, "Ready", "Ready to Install")
+	}
+	s.App.Logf("=== Complete (%s XEX): %s ===", sourceLabel, gameName)
+	return nil
+}
+
+// deliverGODPackage installs a pre-built GOD tree extracted from an archive.
+func (s *Service) deliverGODPackage(gameName, safeName, gameDir, extDir, godDir, titleID, mediaID string, xboxConn *models.XboxConnection, sourceLabel string) error {
+	s.App.LogStatus(gameName, "Processing", fmt.Sprintf("GOD package detected: %s (TitleID: %s)", mediaID, titleID))
+	resolvedName := services.LookupTitleName(titleID)
+	if resolvedName == "" {
+		resolvedName = gameName
+	}
+	var godTrees map[string]string
+	if xboxConn != nil && xboxConn.Mode == "local" {
+		godTrees = map[string]string{
+			filepath.Join(godDir, titleID): s.localGODDir(xboxConn.LocalRoot, titleID, resolvedName),
+		}
+	}
+	if err := s.installCompanionDiscContentWithExtraLocalTrees(gameName, extDir, godDir, "", godTrees, xboxConn); err != nil {
+		return err
+	}
+	if xboxConn != nil && xboxConn.Mode == "ftp" {
+		if err := s.FTP.TransferGame(godDir, xboxConn, gameName, titleID, mediaID, resolvedName); err != nil {
+			s.App.Logf("FTP: initial GOD transfer failed for %s: %v — scheduling for retry", gameName, err)
+			job := ftp.PendingFTPJob{
+				ID:           helpers.SanitizeFilename(gameName) + "_" + strconv.FormatInt(time.Now().UnixNano(), 36),
+				GameName:     gameName,
+				Type:         "god",
+				SourceDir:    godDir,
+				GameDir:      gameDir,
+				XboxIP:       xboxConn.IP,
+				Drive:        xboxConn.Drive,
+				TitleID:      titleID,
+				MediaID:      mediaID,
+				ResolvedName: resolvedName,
+				CreatedAt:    time.Now(),
+			}
+			s.FTP.SchedulePendingFTP(job)
+		} else {
+			os.RemoveAll(gameDir)
+			s.App.LogFTPComplete(gameName, titleID, xboxConn.IP)
+		}
+	} else if xboxConn != nil && xboxConn.Mode == "local" {
+		if err := s.InstallGameLocal(godDir, xboxConn.LocalRoot, gameName, titleID, resolvedName); err != nil {
+			return fmt.Errorf("Gravação local: %w", err)
+		}
+		os.RemoveAll(gameDir)
+		s.App.LogLocalComplete(gameName, titleID, xboxConn.LocalRoot)
+	} else {
+		titleID, mediaID, err := helpers.BucketAndZip(s.App, godDir, gameDir, gameName, safeName)
+		if err != nil {
+			return fmt.Errorf("Archive GOD: %w", err)
+		}
+		s.updateGameINI_Parts(gameDir, gameName, titleID, mediaID, resolvedName, nil)
+		s.App.LogStatus(gameName, "Ready", "Ready to Install")
+	}
+	s.App.Logf("=== Complete (%s GOD): %s ===", sourceLabel, gameName)
+	return nil
+}
+
+// deliverExtractedNonISOArchive installs a playable game extracted from an
+// archive that contains no .iso: loose XEX folder, pre-built GOD package, or
+// playable digital STFS container (XBLA/GOD/XBLIG). DLC-only or non-game
+// archives return handled=false so a base-game request never reports success
+// after installing only an add-on.
+func (s *Service) deliverExtractedNonISOArchive(gameName, safeName, gameDir, extDir string, xboxConn *models.XboxConnection, sourceLabel string) (bool, error) {
+	if xexFolder := helpers.FindXEXFolder(extDir); xexFolder != "" {
+		return true, s.deliverXEXFolder(gameName, safeName, gameDir, extDir, xexFolder, xboxConn, sourceLabel)
+	}
+	if godDir, titleID, mediaID, err := helpers.FindGODPackage(extDir); err == nil && godDir != "" {
+		return true, s.deliverGODPackage(gameName, safeName, gameDir, extDir, godDir, titleID, mediaID, xboxConn, sourceLabel)
+	}
+	if packages := collectDigitalContentPackages(extDir); hasPlayableDigitalPackage(packages) {
+		return true, s.deliverDigitalContent(gameName, safeName, gameDir, extDir, xboxConn, sourceLabel+" Digital", "No valid Xbox content found in archive")
+	}
+	return false, nil
 }

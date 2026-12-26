@@ -346,6 +346,7 @@ async function main() {
         xboxFtpHandlers.register(ipcMain);
 
         // Minimal non-FTP IPC handlers needed by BrowsePage and HomePage
+        const savedConnectionCalls = [];
         ipcMain.handle("config:get-xbox-connection", () => ({
           xboxIp: settingsService.getConfiguredXboxIP(),
           ftpUser: settingsService.getConfiguredFtpUser(),
@@ -353,7 +354,20 @@ async function main() {
           ftpScriptsPath: settingsService.getConfiguredFtpScriptsPath(),
         }));
         ipcMain.handle("config:set-xbox-connection", (_ev, p) => {
-          if (p && typeof p.xboxIp === "string") settingsService.writeConfig({ xboxIp: p.xboxIp.trim() });
+          savedConnectionCalls.push(p || {});
+          if (p && typeof p === "object") {
+            const patch = {};
+            if (typeof p.xboxIp === "string") patch.xboxIp = p.xboxIp.trim();
+            if (typeof p.ftpUser === "string") patch.ftpUser = p.ftpUser.trim();
+            if (typeof p.ftpPassword === "string") patch.ftpPassword = p.ftpPassword;
+            if (typeof p.ftpScriptsPath === "string") patch.ftpScriptsPath = p.ftpScriptsPath.trim();
+            settingsService.writeConfig(patch);
+          }
+          return { ok: true };
+        });
+        ipcMain.handle("e2e:get-saved-connection-calls", () => savedConnectionCalls);
+        ipcMain.handle("e2e:clear-saved-connection-calls", () => {
+          savedConnectionCalls.length = 0;
           return { ok: true };
         });
         ipcMain.handle("config:get-default-xbox-drive", () => "Hdd1:");
@@ -631,6 +645,62 @@ async function main() {
     assert.match(homeText5b, /não foi possível confirmar se é o Xbox 360/i);
     assert.match(homeText5b, /Back.*IP Address/i);
     process.stdout.write("PASS Scenario 5: HomePage ignora roteador TP-LINK e nao chama host generico de Xbox ao recusar login\n");
+
+    // ── SCENARIO 6: Saved custom FTP credentials + custom scriptsPath are honored and never overwritten, and IP:21 is normalized
+    await page.evaluate(() =>
+      window.godsendApi.setXboxConnection({
+        xboxIp: "",
+        ftpUser: "customuser",
+        ftpPassword: "custompass",
+        ftpScriptsPath: "/Usb0/Aurora/User/Scripts/Utility/GODSend",
+        skipRestart: true,
+      }),
+    );
+    await electronApp.evaluate(({ ipcMain }) => {});
+    backendState.ftpTestCalls.length = 0;
+    backendState.uploadCalls.length = 0;
+    setScanBanners({});
+    backendState.ftpTestByIp["192.168.0.77"] = (body) => {
+      if (body.user === "customuser" && body.password === "custompass") {
+        return { ok: true, isXbox: true, drives: ["Usb0"], log: ["[TEST] Connection test PASSED."] };
+      }
+      return {
+        ok: false,
+        failureStage: "login",
+        error: "530 Login incorrect",
+        log: [`[TEST] Connecting to 192.168.0.77:21 as ${body.user}...`, "[TEST] Login FAILED: 530 Login incorrect"],
+      };
+    };
+
+    await page.evaluate(() => window.mountBrowse());
+    await page.getByRole("button", { name: "Halo 3", exact: true }).click();
+    await page.getByRole("button", { name: "Enviar via FTP" }).click();
+    await page.getByText("Conexão Automática de Rede").waitFor({ state: "visible" });
+
+    // Wait for auto-scan to finish (no hosts) and reveal manual IP input
+    const ipInput6 = page.locator('input[placeholder="Ex: 192.168.1.50"]');
+    await ipInput6.waitFor({ state: "visible" });
+    await ipInput6.fill("192.168.0.77:21");
+    await page.getByRole("button", { name: "Conectar", exact: true }).click();
+
+    const successText6 = await waitFor(async () => {
+      const el = page.locator("p.text-green-400").first();
+      if ((await el.count()) === 0) return null;
+      return (await el.innerText()).trim();
+    }, 15_000, "sucesso ao conectar com credenciais customizadas e IP:21 normalizado");
+
+    assert.match(successText6, /Conectado com sucesso ao Xbox 360 \(192\.168\.0\.77\)/);
+    assert.deepEqual(
+      backendState.ftpTestCalls.map((c) => ({ ip: c.ip, user: c.user, password: c.password })),
+      [{ ip: "192.168.0.77", user: "customuser", password: "custompass" }],
+    );
+    assert.equal(backendState.uploadCalls.length, 1);
+    assert.equal(backendState.uploadCalls[0].remote_path, "/Usb0/Aurora/User/Scripts/Utility/GODSend");
+    const savedConnAfter = await page.evaluate(() => window.godsendApi.getXboxConnection());
+    assert.equal(savedConnAfter.ftpUser, "customuser");
+    assert.equal(savedConnAfter.ftpPassword, "custompass");
+    assert.equal(savedConnAfter.ftpScriptsPath, "/Usb0/Aurora/User/Scripts/Utility/GODSend");
+    process.stdout.write("PASS Scenario 6: credenciais e scriptsPath customizados preservados + normalizacao de IP:21\n");
 
     assert.deepEqual(pageErrors, [], "no unhandled page errors in renderer");
     console.log(

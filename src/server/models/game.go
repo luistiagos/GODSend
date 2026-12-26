@@ -19,6 +19,7 @@ type JobStatus string
 const (
 	JobStatusIdle       JobStatus = "Idle"
 	JobStatusProcessing JobStatus = "Processing"
+	JobStatusPaused     JobStatus = "Paused"
 	JobStatusReady      JobStatus = "Ready"
 	JobStatusError      JobStatus = "Error"
 )

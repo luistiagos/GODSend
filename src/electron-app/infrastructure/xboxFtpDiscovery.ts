@@ -22,12 +22,20 @@ export interface FtpScanResponse {
   error?: string;
 }
 
-export type FtpTestFailureReason = "dial" | "login" | "not_xbox" | "backend" | "missing_ip";
+export type FtpTestFailureReason =
+  | "dial"
+  | "login"
+  | "not_xbox"
+  | "list_failed"
+  | "backend"
+  | "missing_ip"
+  | "invalid_ip";
 
 export interface FtpTestResponse {
   ok: boolean;
   reason?: FtpTestFailureReason;
   isXbox?: boolean;
+  listFailed?: boolean;
   drives?: string[];
   error?: string;
 }
@@ -39,6 +47,7 @@ export interface RawBackendFtpTestResult {
   failureStage?: string;
   error?: string;
   isXbox?: boolean;
+  listError?: string;
   drives?: string[];
   log?: string[];
 }
@@ -47,7 +56,7 @@ export const MISSING_XBOX_IP_MESSAGE =
   "O endereço do seu Xbox 360 ainda não foi configurado. Vá em “Configurações”, informe o IP do videogame e tente novamente.";
 
 const XBOX_BANNER_PATTERN =
-  /\b(?:aurora|freestyle|fsd|xbox\s*360|xbox|xexmenu|xex\s*menu|ftpdll|minftpd|dashlaunch|rgloader|xenon)\b|\bphoenix\b.*\b(?:ftp|aurora|xbox)\b/i;
+  /\b(?:aurora(?:ftp)?|freestyle(?:\s*dash)?|fsd\d*|xbox\s*360|xbox|xex\s*menu|xexmenu|xexloader|ftpdll|minftpd|dashlaunch|rgloader|xenon)\b|\bphoenix\b.*\b(?:ftp|aurora|xbox)\b/i;
 
 const NON_XBOX_BANNER_PATTERN =
   /\b(?:vsftpd|proftpd|pure-ftpd|pureftpd|filezilla|microsoft\s+ftp|android\s+ftp|iis|serv-u|cerberus|wing\s+ftp|crushftp|gene6|warftpd|wu-ftpd|bftpd|pyftpdlib|sftp|openssh|dropbear|mikrotik|routeros|synology|qnap|asustor|truenas|freenas|openwrt|dd-wrt|tp-link|tplink|d-link|dlink|netgear|asus|huawei|zte|intelbras|fritz!?box|ubiquiti|cisco|linksys|tenda|mercusys|multilaser|brother|canon|epson|xerox|ricoh|lexmark|kyocera|laserjet|deskjet|officejet|samsung|hikvision|dahua|axis|webcam|printer|router|nas)\b/i;
@@ -92,6 +101,48 @@ export function sortFtpScanCandidates(candidates: FtpScanCandidate[]): FtpScanCa
 }
 
 /**
+ * Normalizes a user-supplied Xbox 360 FTP host (stripping optional ftp://
+ * prefix, trailing slash, and default :21 port) and rejects malformed inputs
+ * (wrong port, out-of-range IPv4 octets, commas, spaces) before dialing.
+ */
+export interface NormalizedXboxFtpHost {
+  ok: boolean;
+  host?: string;
+  reason?: "missing_ip" | "invalid_ip";
+}
+
+export function normalizeXboxFtpHost(raw: string): NormalizedXboxFtpHost {
+  let host = String(raw || "").trim();
+  if (!host) return { ok: false, reason: "missing_ip" };
+
+  host = host.replace(/^(?:ftp|https?):\/\//i, "").replace(/\/+$/, "");
+  if (host.endsWith(":21")) {
+    host = host.slice(0, -3);
+  }
+  if (!host || /[\s,/:]/.test(host)) {
+    return { ok: false, reason: "invalid_ip" };
+  }
+
+  // Purely numeric-and-dots input must be a valid IPv4 address (4 octets 0..255).
+  if (/^[0-9.]+$/.test(host)) {
+    const parts = host.split(".");
+    if (parts.length !== 4) return { ok: false, reason: "invalid_ip" };
+    for (const part of parts) {
+      if (!/^\d{1,3}$/.test(part)) return { ok: false, reason: "invalid_ip" };
+      const num = Number(part);
+      if (num < 0 || num > 255) return { ok: false, reason: "invalid_ip" };
+    }
+    return { ok: true, host };
+  }
+
+  // Otherwise allow standard LAN hostnames (e.g. localhost, xbox360.local).
+  if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/.test(host)) {
+    return { ok: false, reason: "invalid_ip" };
+  }
+  return { ok: true, host };
+}
+
+/**
  * Replaces IPv4 addresses (and the explicit xboxIp, if provided) with "<ip>"
  * so telemetry events never leak user LAN addresses and deduplicate cleanly.
  */
@@ -102,6 +153,44 @@ export function scrubIpAddresses(text: string, xboxIp?: string): string {
   }
   out = out.replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, "<ip>");
   return out.trim();
+}
+
+/**
+ * Prepares `/ftp/test` log lines for remote telemetry:
+ * - keeps only `[TEST]` diagnostic lines (never sends root `DIR`/`FILE` names
+ *   from a user's router/NAS/PC FTP server);
+ * - scrubs IPv4 addresses and `xboxIp` to `<ip>`;
+ * - masks non-default FTP usernames to `<user>`.
+ */
+export function sanitizeFtpTestLogForTelemetry(
+  logLines: string[],
+  xboxIp?: string,
+  ftpUser?: string,
+): string {
+  if (!Array.isArray(logLines) || logLines.length === 0) return "";
+  const customUser =
+    typeof ftpUser === "string" && ftpUser.trim() && ftpUser.trim().toLowerCase() !== "xboxftp"
+      ? ftpUser.trim()
+      : "";
+
+  const diagnostic = logLines
+    .map((line) => String(line || "").trim())
+    .filter((line) => line.startsWith("[TEST]"))
+    .slice(-6)
+    .map((line) => {
+      let clean = scrubIpAddresses(line, xboxIp);
+      clean = clean.replace(
+        /(\[TEST\]\s+Connecting to\s+[^\s]+\s+as\s+)(.+?)(\.\.\.|$)/i,
+        (_m, prefix: string, user: string, suffix: string) =>
+          user.trim().toLowerCase() === "xboxftp" ? `${prefix}xboxftp${suffix}` : `${prefix}<user>${suffix}`,
+      );
+      if (customUser && customUser.length >= 3) {
+        clean = clean.split(customUser).join("<user>");
+      }
+      return clean;
+    });
+
+  return diagnostic.join("\n");
 }
 
 /**
@@ -201,10 +290,14 @@ export function formatFtpTestErrorForUser(
   switch (reason) {
     case "missing_ip":
       return MISSING_XBOX_IP_MESSAGE;
+    case "invalid_ip":
+      return "O endereço IP digitado não é válido. Na Aurora do console, aperte Back na tela de capas para ver o IP Address (por exemplo, 192.168.1.50) e digite apenas os números separados por ponto.";
     case "login":
       return "O aparelho neste IP recusou o usuário ou a senha do FTP. Na Aurora do console, aperte Back na tela de capas para conferir se o IP Address está certo e verifique se o usuário e a senha do FTP estão como xboxftp / xboxftp (ou iguais aos de “Configurações”).";
     case "not_xbox":
       return "O aparelho neste IP respondeu na rede, mas não é o Xbox 360 com a Aurora aberta. Na Aurora do console, aperte Back na tela de capas para conferir o IP Address correto do videogame e tente novamente.";
+    case "list_failed":
+      return "Conectamos ao aparelho neste IP, mas não foi possível listar as pastas do Xbox 360. Na Aurora do console, aperte Back na tela de capas para conferir o IP Address e veja se o firewall do Windows não está bloqueando o aplicativo.";
     case "dial":
       return "Não foi possível se conectar ao Xbox 360 neste IP. Na Aurora do console, aperte Back na tela de capas para conferir o IP Address, veja se o Xbox está na mesma rede do computador e confirme se o FTP está ativado na Aurora.";
     case "backend":
@@ -221,6 +314,7 @@ export interface DiscoveryFailureMessageParams {
   classification?: FtpHostClassification;
   error?: string;
   ignoredCount?: number;
+  usingDefaultCreds?: boolean;
 }
 
 /**
@@ -229,19 +323,38 @@ export interface DiscoveryFailureMessageParams {
  * actually failed and never blaming credentials on a connection/dial error.
  */
 export function formatDiscoveryFailureMessage(params: DiscoveryFailureMessageParams): string {
-  const { ip, source, reason, classification, error, ignoredCount = 0 } = params;
+  const {
+    ip,
+    source,
+    reason,
+    classification,
+    error,
+    ignoredCount = 0,
+    usingDefaultCreds = true,
+  } = params;
 
   if (reason === "backend") {
     return error && error.trim() ? error.trim() : BACKEND_UNAVAILABLE_FTP_MESSAGE;
   }
 
+  if (reason === "invalid_ip") {
+    return formatFtpTestErrorForUser("invalid_ip");
+  }
+
+  const credsLabel = usingDefaultCreds
+    ? "o usuário e a senha padrão (xboxftp)"
+    : "o usuário e a senha configurados";
+
   if (source === "manual") {
     const target = ip ? `IP ${ip}` : "endereço informado";
     if (reason === "login") {
-      return `O ${target} respondeu, mas recusou o usuário e a senha padrão (xboxftp). Aperte Back na tela de capas da Aurora para conferir se ${ip || "esse endereço"} é mesmo o IP Address do Xbox e verifique usuário e senha do FTP na Aurora (ou em “Configurações”).`;
+      return `O ${target} respondeu, mas recusou ${credsLabel}. Aperte Back na tela de capas da Aurora para conferir se ${ip || "esse endereço"} é mesmo o IP Address do Xbox e verifique usuário e senha do FTP na Aurora (ou em “Configurações”).`;
     }
     if (reason === "not_xbox") {
       return `O ${target} pertence a outro aparelho da rede e não ao Xbox 360. Aperte Back na tela de capas da Aurora para ver o IP Address do videogame e digite o endereço correto.`;
+    }
+    if (reason === "list_failed") {
+      return `Conectamos ao ${target}, mas não foi possível listar as pastas do console (o firewall do Windows pode estar bloqueando a conexão). Aperte Back na tela de capas da Aurora para conferir o IP Address e tente novamente.`;
     }
     if (reason === "dial") {
       return `Não foi possível conectar ao ${target}. Aperte Back na tela de capas da Aurora para conferir o IP Address do videogame, verifique se o Xbox está na mesma rede do computador e se o FTP está ativado na Aurora.`;
@@ -259,9 +372,14 @@ export function formatDiscoveryFailureMessage(params: DiscoveryFailureMessagePar
 
   if (reason === "login") {
     if (classification === "xbox") {
-      return `Xbox 360 encontrado no IP ${ip}, mas ele recusou o usuário e a senha padrão (xboxftp). Aperte Back na tela de capas da Aurora para confirmar o IP Address e verifique usuário e senha do FTP na Aurora (ou em “Configurações”).`;
+      return `Xbox 360 encontrado no IP ${ip}, mas ele recusou ${credsLabel}. Aperte Back na tela de capas da Aurora para confirmar o IP Address e verifique usuário e senha do FTP na Aurora (ou em “Configurações”).`;
     }
-    return `Encontramos um aparelho no IP ${ip}, mas ele recusou o acesso padrão e não foi possível confirmar se é o Xbox 360. Aperte Back na tela de capas da Aurora para conferir o IP Address do videogame e digite o IP correto abaixo.`;
+    const accessLabel = usingDefaultCreds ? "o acesso padrão" : "o usuário e a senha configurados";
+    return `Encontramos um aparelho no IP ${ip}, mas ele recusou ${accessLabel} e não foi possível confirmar se é o Xbox 360. Aperte Back na tela de capas da Aurora para conferir o IP Address do videogame e digite o IP correto abaixo.`;
+  }
+
+  if (reason === "list_failed") {
+    return `Encontramos um aparelho no IP ${ip}, mas não foi possível listar as pastas para confirmar se é o Xbox 360 (o firewall do Windows pode estar bloqueando a conexão). Aperte Back na tela de capas da Aurora para conferir o IP Address e digite o IP abaixo.`;
   }
 
   if (reason === "not_xbox") {
@@ -296,7 +414,9 @@ export async function selectXboxCandidateFromScan(
   scanRes: FtpScanResponse,
   testHost: (ip: string) => Promise<FtpTestResponse>,
   onProgress?: (message: string) => void,
+  options?: { usingDefaultCreds?: boolean },
 ): Promise<DiscoverySelectionResult> {
+  const usingDefaultCreds = options?.usingDefaultCreds ?? true;
   if (!scanRes || !scanRes.ok) {
     return {
       ok: false,
@@ -327,7 +447,7 @@ export async function selectXboxCandidateFromScan(
     return {
       ok: false,
       state: "not-found",
-      message: formatDiscoveryFailureMessage({ source: "auto", ignoredCount }),
+      message: formatDiscoveryFailureMessage({ source: "auto", ignoredCount, usingDefaultCreds }),
     };
   }
 
@@ -352,7 +472,7 @@ export async function selectXboxCandidateFromScan(
       }
       attempts.push({
         candidate,
-        reason: "not_xbox",
+        reason: testRes.listFailed ? "list_failed" : "not_xbox",
         error: testRes.error,
       });
       continue;
@@ -368,6 +488,7 @@ export async function selectXboxCandidateFromScan(
           source: "auto",
           reason: "backend",
           error: testRes?.error,
+          usingDefaultCreds,
         }),
       };
     }
@@ -379,10 +500,17 @@ export async function selectXboxCandidateFromScan(
     });
   }
 
-  // Pick the most informative failure: confirmed Xbox banner first, then login/dial over not_xbox.
+  // Pick the most informative failure: confirmed Xbox banner first, then login/list_failed/dial over not_xbox.
   const priority = (a: FailedAttempt): number => {
     const xboxBonus = a.candidate.classification === "xbox" ? 0 : 10;
-    const reasonRank = a.reason === "login" ? 0 : a.reason === "dial" ? 1 : 2;
+    const reasonRank =
+      a.reason === "login"
+        ? 0
+        : a.reason === "list_failed"
+          ? 1
+          : a.reason === "dial"
+            ? 2
+            : 3;
     return xboxBonus + reasonRank;
   };
   attempts.sort((a, b) => priority(a) - priority(b));
@@ -392,7 +520,7 @@ export async function selectXboxCandidateFromScan(
     return {
       ok: false,
       state: "not-found",
-      message: formatDiscoveryFailureMessage({ source: "auto", ignoredCount }),
+      message: formatDiscoveryFailureMessage({ source: "auto", ignoredCount, usingDefaultCreds }),
     };
   }
 
@@ -407,6 +535,7 @@ export async function selectXboxCandidateFromScan(
         source: "auto",
         reason: "not_xbox",
         ignoredCount: ignoredCount + attempts.length,
+        usingDefaultCreds,
       }),
     };
   }
@@ -422,6 +551,7 @@ export async function selectXboxCandidateFromScan(
       classification: primary.candidate.classification,
       error: primary.error,
       ignoredCount,
+      usingDefaultCreds,
     }),
   };
 }

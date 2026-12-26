@@ -4,19 +4,28 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"runtime"
+	"strings"
 	"sync"
+	"testing"
 	"time"
 )
 
+const defaultEndpoint = "https://digitalstoregames.pythonanywhere.com/logErr"
+
 var (
-	enabled   = true
-	endpoint  = "https://digitalstoregames.pythonanywhere.com/logErr"
-	version   string
-	seenCache sync.Map
-	initOnce  sync.Once
+	enabled     = true
+	endpoint    = defaultEndpoint
+	version     string
+	installIDMu sync.RWMutex
+	installID   string
+	seenCache   sync.Map
+	initOnce    sync.Once
+	isTesting   = testing.Testing
+	httpClient  = &http.Client{Timeout: 5 * time.Second}
 )
 
 type ErrorReport struct {
@@ -43,12 +52,30 @@ func Initialize(telemetryEnabled bool, telemetryEndpoint, appVersion string) {
 	})
 }
 
+// SetInstallID sets the anonymous per-installation identifier attached to
+// backend/pipeline telemetry reports so recurring failures can be grouped by
+// installation without collecting any user or hardware PII.
+func SetInstallID(id string) {
+	id = strings.ToLower(strings.TrimSpace(id))
+	installIDMu.Lock()
+	installID = id
+	installIDMu.Unlock()
+}
+
+func getInstallID() string {
+	installIDMu.RLock()
+	id := installID
+	installIDMu.RUnlock()
+	return id
+}
+
 // Report reports an error to the telemetry endpoint.
 // It is fully guarded by recovers to ensure it never crashes or blocks the app.
 func Report(component, file, method, message, pageURL string, logs []string, terminal bool) {
 	defer func() { recover() }() // Guard against any panics in formatting/checking
 
-	if !enabled {
+	targetEndpoint := endpoint
+	if shouldSuppress(enabled, targetEndpoint) {
 		return
 	}
 
@@ -59,12 +86,39 @@ func Report(component, file, method, message, pageURL string, logs []string, ter
 	}
 
 	report := buildReport(component, file, method, message, pageURL, logs)
+	client := httpClient
 
 	if terminal {
-		send(report)
+		send(report, targetEndpoint, client)
 	} else {
-		go send(report)
+		go send(report, targetEndpoint, client)
 	}
+}
+
+// shouldSuppress skips telemetry when disabled or during `go test` against any
+// non-loopback endpoint so tests never pollute production telemetry
+// ([[backend-testes-go-enviam-erros-falsos-para-a-telemetria-de-producao_2026-12-23T13-36]]).
+func shouldSuppress(isEnabled bool, targetEndpoint string) bool {
+	if !isEnabled {
+		return true
+	}
+	if isTesting() && !isLoopbackEndpoint(targetEndpoint) {
+		return true
+	}
+	return false
+}
+
+func isLoopbackEndpoint(rawURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return false
+	}
+	host := u.Hostname()
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // buildReport assembles the report sent to /logErr. The server only keeps the
@@ -77,12 +131,21 @@ func buildReport(component, file, method, message, pageURL string, logs []string
 	}
 
 	// Cap log entries to max 20, and max 256KB per log entry (retaining the end/tail)
-	cappedLogs := make([]string, 0, len(logs))
+	cappedLogs := make([]string, 0, len(logs)+1)
 	for i, log := range logs {
 		if i >= 20 {
 			break
 		}
 		cappedLogs = append(cappedLogs, capLog(log))
+	}
+
+	id := getInstallID()
+	screen := ""
+	if id != "" {
+		screen = "install:" + id
+		if len(cappedLogs) < 20 {
+			cappedLogs = append(cappedLogs, "install_id="+id)
+		}
 	}
 
 	userAgent := component
@@ -97,7 +160,7 @@ func buildReport(component, file, method, message, pageURL string, logs []string
 		Message:   message,
 		UserAgent: userAgent,
 		Platform:  fmt.Sprintf("%s/%s", runtime.GOOS, runtime.GOARCH),
-		Screen:    "",
+		Screen:    screen,
 		PageURL:   pageURL,
 		Logs:      cappedLogs,
 	}
@@ -111,16 +174,19 @@ func capLog(log string) string {
 	return log
 }
 
-func send(report ErrorReport) {
+func send(report ErrorReport, targetEndpoint string, client *http.Client) {
+	if client == nil {
+		client = &http.Client{Timeout: 5 * time.Second}
+	}
 	// Try POST first
-	success := sendPost(report)
+	success := sendPost(report, targetEndpoint, client)
 	if !success {
 		// Fallback to GET
-		sendGet(report)
+		sendGet(report, targetEndpoint, client)
 	}
 }
 
-func sendPost(report ErrorReport) bool {
+func sendPost(report ErrorReport, targetEndpoint string, client *http.Client) bool {
 	defer func() { recover() }() // Best-effort: ignore all panics
 
 	data, err := json.Marshal(report)
@@ -128,8 +194,7 @@ func sendPost(report ErrorReport) bool {
 		return false
 	}
 
-	client := &http.Client{Timeout: 5 * time.Second}
-	req, err := http.NewRequest("POST", endpoint, bytes.NewBuffer(data))
+	req, err := http.NewRequest("POST", targetEndpoint, bytes.NewBuffer(data))
 	if err != nil {
 		return false
 	}
@@ -144,10 +209,10 @@ func sendPost(report ErrorReport) bool {
 	return resp.StatusCode == http.StatusOK
 }
 
-func sendGet(report ErrorReport) {
+func sendGet(report ErrorReport, targetEndpoint string, client *http.Client) {
 	defer func() { recover() }() // Best-effort: ignore all panics
 
-	u, err := url.Parse(endpoint)
+	u, err := url.Parse(targetEndpoint)
 	if err != nil {
 		return
 	}
@@ -163,7 +228,6 @@ func sendGet(report ErrorReport) {
 	q.Set("page_url", report.PageURL)
 	u.RawQuery = q.Encode()
 
-	client := &http.Client{Timeout: 5 * time.Second}
 	resp, err := client.Get(u.String())
 	if err == nil {
 		resp.Body.Close()

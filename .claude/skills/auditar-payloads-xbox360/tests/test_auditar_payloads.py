@@ -33,6 +33,26 @@ class TestClassifyZipEntries(unittest.TestCase):
         self.assertFalse(res["is_broken"])
         self.assertEqual(res["god_title_ids"], ["45410998"])
 
+    def test_headerless_truncated_god_broken(self):
+        entries = [
+            {"name": "Content/0000000000000000/494707EE/00007000/6A242E391341CE1AA669.data/Data0013", "size": 170_459_136},
+            {"name": "Content/0000000000000000/494707EE/00007000/6A242E391341CE1AA669.data/Data0014", "size": 170_459_136},
+        ]
+        res = ap.classify_zip_entries("Riddick - Assault on Dark Athena ( XBOX 360 RGH _ XPLOIT )", entries)
+        self.assertEqual(res["status"], "BROKEN_INCOMPLETE_GOD")
+        self.assertTrue(res["is_broken"])
+        self.assertIn("missing header file", res["reason"])
+
+    def test_god_missing_data0000_broken(self):
+        entries = [
+            {"name": "Content/0000000000000000/494707EE/00007000/6A242E391341CE1AA669", "size": 45_000},
+            {"name": "Content/0000000000000000/494707EE/00007000/6A242E391341CE1AA669.data/Data0001", "size": 170_459_136},
+        ]
+        res = ap.classify_zip_entries("Riddick Truncated", entries)
+        self.assertEqual(res["status"], "BROKEN_INCOMPLETE_GOD")
+        self.assertTrue(res["is_broken"])
+        self.assertIn("missing Data0000", res["reason"])
+
     def test_nested_decoy_rar_broken(self):
         entries = [
             {"name": "sdfasdasdfas.rar", "size": 5_347_000_000},

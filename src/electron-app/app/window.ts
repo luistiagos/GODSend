@@ -373,6 +373,53 @@ export function attachCloseToTray(win: BrowserWindow, deps: Partial<CloseToTrayD
   });
 }
 
+export const INITIAL_SHOW_FALLBACK_MS = 4_000;
+export const MAIN_WINDOW_BACKGROUND_COLOR = "#1f1f23";
+export const MAIN_WINDOW_TITLE = "Xbox 360 Companion";
+
+export interface InitialRevealDeps {
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
+  fallbackMs?: number;
+}
+
+/**
+ * Reveals the main window on `ready-to-show` (so the portable launcher splash stays up
+ * until Chromium has painted the dark page, avoiding a white/blue flash), with a safety
+ * fallback timer so a slow or hung renderer still becomes visible and triggers the hang UI.
+ */
+export function attachInitialWindowReveal(
+  win: Pick<BrowserWindow, "once" | "maximize" | "show" | "isDestroyed">,
+  deps: InitialRevealDeps = {},
+): () => void {
+  const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  const clearTimer = deps.clearTimer ?? ((handle: unknown) => clearTimeout(handle as NodeJS.Timeout));
+  const fallbackMs = deps.fallbackMs ?? INITIAL_SHOW_FALLBACK_MS;
+  let revealed = false;
+  let fallbackTimer: unknown = null;
+
+  const cancel = () => {
+    if (fallbackTimer !== null) {
+      clearTimer(fallbackTimer);
+      fallbackTimer = null;
+    }
+  };
+
+  const revealOnce = () => {
+    if (revealed) return;
+    revealed = true;
+    cancel();
+    if (win.isDestroyed()) return;
+    win.maximize();
+    win.show();
+  };
+
+  win.once("ready-to-show", revealOnce);
+  win.once("closed", cancel);
+  fallbackTimer = setTimer(revealOnce, fallbackMs);
+  return cancel;
+}
+
 /** Create the main BrowserWindow and hook up close-to-tray behaviour. */
 export function createMainWindow(): void {
   const windowIconPath = getFirstValidIconPath();
@@ -380,6 +427,8 @@ export function createMainWindow(): void {
     width:           900,
     height:          600,
     show:            false,
+    title:           MAIN_WINDOW_TITLE,
+    backgroundColor: MAIN_WINDOW_BACKGROUND_COLOR,
     autoHideMenuBar: true,
     icon:            windowIconPath || undefined,
     webPreferences: {
@@ -395,9 +444,7 @@ export function createMainWindow(): void {
     },
   });
   mainRendererHealth = watchRendererHealth(mainWindow);
-
-  mainWindow.maximize();
-  mainWindow.show();
+  attachInitialWindowReveal(mainWindow);
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (isAllowedExternalLink(url)) void shell.openExternal(url);

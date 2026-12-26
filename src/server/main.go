@@ -27,7 +27,7 @@ import (
 // appVersion is the single source of the backend version: both banners and the
 // telemetry user_agent use it ([[pipeline-report-de-telemetria-do-backend-nao-carrega-versao-do-app_2026-10-10T23-30]]).
 // main_test.go keeps it equal to package.json.
-const appVersion = "2.12.166"
+const appVersion = "2.12.167"
 
 func handleOneShotCLICommand(args []string) (handled bool, exitCode int) {
 	if len(args) < 2 {
@@ -72,6 +72,37 @@ func handleOneShotCLICommand(args []string) (handled bool, exitCode int) {
 			return true, 1
 		}
 		return true, 0
+	case "--verify-windows-usb":
+		specPath := ""
+		for _, arg := range args[2:] {
+			if strings.HasPrefix(arg, "--spec=") {
+				specPath = strings.TrimSpace(strings.TrimPrefix(arg, "--spec="))
+			}
+		}
+		if specPath == "" {
+			enc := json.NewEncoder(os.Stdout)
+			_ = enc.Encode(usb.VerifyResult{OK: false, Error: "missing --spec=<path>"})
+			return true, 1
+		}
+		raw, err := os.ReadFile(specPath)
+		if err != nil {
+			enc := json.NewEncoder(os.Stdout)
+			_ = enc.Encode(usb.VerifyResult{OK: false, Error: fmt.Sprintf("read spec failed: %v", err)})
+			return true, 1
+		}
+		var req usb.VerifyRequest
+		if err := json.Unmarshal(raw, &req); err != nil {
+			enc := json.NewEncoder(os.Stdout)
+			_ = enc.Encode(usb.VerifyResult{OK: false, Error: fmt.Sprintf("decode spec failed: %v", err)})
+			return true, 1
+		}
+		res := usb.VerifyWindowsUSBFiles(req)
+		enc := json.NewEncoder(os.Stdout)
+		if err := enc.Encode(res); err != nil {
+			fmt.Fprintf(os.Stderr, "encode error: %v\n", err)
+			return true, 1
+		}
+		return true, 0
 	default:
 		return false, 0
 	}
@@ -93,6 +124,7 @@ func main() {
 	}
 
 	telemetry.Initialize(a.TelemetryEnabled, a.TelemetryEndpoint, appVersion)
+	telemetry.SetInstallID(a.InstallID)
 
 	a.CopyBuffer = make([]byte, app.CopyBufferSize)
 	a.LoadIAAuthFromEnv()

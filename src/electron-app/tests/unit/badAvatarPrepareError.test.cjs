@@ -91,6 +91,34 @@ test("traduz trace do PowerShell em uso (GetLastError=32) e acesso negado (GetLa
   const msgDenied = formatBadAvatarPrepareErrorForUser(new Error(deniedTrace), "D:\\");
   assert.match(msgDenied, /Windows ou o antivírus bloqueou/i);
   assert.ok(!/GetLastError|godsend_fat32_/i.test(msgDenied));
+
+  const diskpartDiagSamples = [
+    "Falha ao recriar particao no disco 4 via diskpart (select disk 4 falhou; discoAindaExiste=nao; discos_usb=0).",
+    "Falha ao recriar particao no disco 4 via diskpart (select disk 4 falhou; discoAindaExiste=sim; revalidado=sim; repeticao_apos_rescan_falhou=sim; select_ainda_falha=sim).",
+    "Falha ao recriar particao no disco 4 via diskpart (select disk 4 falhou; discoAindaExiste=sim; revalidacao_apos_rescan_falhou=numero de serie divergente).",
+    [
+      "Acesso controlado a pastas ativo (modo 1); ele barra a escrita bruta do fat32format.",
+      "fat32format.exe liberado temporariamente; sera retirado da lista ao final desta formatacao.",
+      "O disco especificado não é válido.",
+      "Não há um disco selecionado.",
+      "Falha ao recriar particao no disco 4 via diskpart (select disk 4 falhou; discoAindaExiste=nao; discos_usb=0).",
+    ].join("\n"),
+  ];
+  for (const raw of diskpartDiagSamples) {
+    const msg = formatBadAvatarPrepareErrorForUser(new Error(raw), "D:\\");
+    assert.match(msg, /pendrive ou HD \(D:\)/);
+    assert.match(msg, /desconectou ou parou de responder/i);
+    assert.ok(!/diskpart|select disk|discoAindaExiste|rescan|revalidacao/i.test(msg), msg);
+    assert.equal(hasTechnicalErrorLeak(msg), false, msg);
+  }
+
+  const cfaBlockedLog = [
+    "Acesso controlado a pastas ATIVO (modo 1) e o fat32format continua barrado.",
+    "No C:\\Users\\x\\Temp\\godsend_fat32_1.ps1:100 caractere:1",
+  ].join("\n");
+  const msgCfaBlocked = formatBadAvatarPrepareErrorForUser(new Error(cfaBlockedLog), "D:\\");
+  assert.match(msgCfaBlocked, /Windows ou o antivírus bloqueou/i);
+  assert.equal(hasTechnicalErrorLeak(msgCfaBlocked), false);
 });
 
 test("traduz erros de layout, FAT32/exFAT, espaco, elevacao e container legado sem termos tecnicos", () => {

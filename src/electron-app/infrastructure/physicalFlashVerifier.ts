@@ -19,14 +19,18 @@
  * do preparo (nunca em polling) e não exige elevação de administrador.
  */
 
-import { spawn } from "child_process";
+import { execFile, spawn } from "child_process";
 import fs from "fs";
+import http from "http";
 import os from "os";
 import path from "path";
+import { isBackendListening, isBackendStarting, waitForBackendListening } from "./backendReadiness";
 import { isExploitProfilePath } from "./exploitProfile";
+import { getGodsendExePath } from "./fileSystem";
 import { hashFileSha256 } from "./secureComponentStaging";
 import { appendAppEvent } from "./serverLog";
 import { powerShellExe } from "./windowsSystemExecutables";
+import { getConfiguredServerPort } from "../services/settingsService";
 
 export interface CriticalFileExpectation {
   relativePath: string;
@@ -41,8 +45,11 @@ export interface PhysicalReadbackFileFailure {
   actualSize?: number;
   expectedSha256?: string;
   actualSha256?: string;
+  allZeros?: boolean;
   win32Error?: number;
 }
+
+export type PhysicalReadbackMethod = "win32-http" | "win32-cli" | "powershell" | "buffered-fallback";
 
 export interface PhysicalReadbackResult {
   ok: boolean;
@@ -50,15 +57,45 @@ export interface PhysicalReadbackResult {
   checkedCount: number;
   clearedAttributeCount: number;
   volumeFlushed?: boolean;
+  volumeTotalBytes?: number;
+  volumeFreeBytes?: number;
+  method?: PhysicalReadbackMethod;
   failures: PhysicalReadbackFileFailure[];
   diagnosticError?: string;
 }
 
+export interface PhysicalReadbackOptions {
+  /** Skip DOS attribute normalization (used by capacity probe on its own temp files). */
+  clearAttributes?: boolean;
+  /** Skip FlushFileBuffers before readback (when caller already flushed). */
+  skipFlush?: boolean;
+  /** Override HTTP/CLI/PS timeout in ms (useful for large probe blocks). */
+  timeoutMs?: number;
+}
+
 const VERIFIER_TIMEOUT_MS = 45_000;
+const BACKEND_STARTUP_WAIT_MS = 2_500;
+
+let nativeVerifyCliEnabledOverride: boolean | null = null;
 
 /**
- * Seleciona os arquivos críticos para o console reconhecer o perfil ABadAvatar e disparar o
- * exploit/Aurora: o perfil do exploit, todo o `BadUpdatePayload/`, `launch.ini` e `Aurora/default.xex`.
+ * Controls whether the one-shot `godsend-backend.exe --verify-windows-usb` CLI
+ * is attempted when the Go HTTP backend is not listening. Enabled by default
+ * inside Electron; disabled in plain Node unit tests so PowerShell fallback tests
+ * remain deterministic and isolated.
+ */
+export function setNativeVerifyCliEnabledForTests(enabled: boolean | null): void {
+  nativeVerifyCliEnabledOverride = enabled;
+}
+
+function isNativeVerifyCliEnabled(): boolean {
+  return nativeVerifyCliEnabledOverride ?? Boolean(process.versions?.electron);
+}
+
+/**
+ * Seleciona os arquivos críticos para o console reconhecer o perfil ABadAvatar, disparar o
+ * exploit/Aurora e executar o hook de bibliotecas: o perfil do exploit, todo o `BadUpdatePayload/`,
+ * `launch.ini`, `Aurora/default.xex`, `UsbdSecPatch.xex`, `lhelper.xex`, o hook Lua e os marcadores.
  */
 export function selectCriticalBootFiles<T extends CriticalFileExpectation>(
   entries: readonly T[],
@@ -69,7 +106,11 @@ export function selectCriticalBootFiles<T extends CriticalFileExpectation>(
       isExploitProfilePath(entry.relativePath) ||
       key.startsWith("badupdatepayload/") ||
       key === "launch.ini" ||
-      key === "aurora/default.xex"
+      key === "aurora/default.xex" ||
+      key === "usbdsecpatch.xex" ||
+      key === "lhelper.xex" ||
+      key === "aurora/user/scripts/content/filters/xboxcompanionready.lua" ||
+      /^(?:aurora\/user|\.xbox-downloader)\/ready-to-play-v\d+\.marker$/i.test(key)
     );
   });
 }
@@ -174,35 +215,37 @@ foreach ($attrPath in @($spec.clearAttrPaths)) {
 # Descarrega os buffers de cada arquivo critico promovido por rename() e de seus diretorios
 # ancestrais + raiz (FILE_FLAG_BACKUP_SEMANTICS, que funciona sem admin e chama FatFlushDirectory +
 # FatFlushFat no driver fastfat), alem de tentar FlushFileBuffers no volume inteiro quando elevado.
-foreach ($item in @($spec.files)) {
-  $fp = [string]$item.fullPath
-  if (-not $fp -or -not (Test-Path -LiteralPath $fp -PathType Leaf)) { continue }
-  $hw = $k32::CreateFileW($fp, $GENERIC_WRITE, $FILE_SHARE_RW, [IntPtr]::Zero, $OPEN_EXISTING, [uint32]0, [IntPtr]::Zero)
-  if ($hw -ne $INVALID_HANDLE) {
-    try { [void]$k32::FlushFileBuffers($hw) } finally { [void]$k32::CloseHandle($hw) }
-  }
-}
-
 $volumeFlushed = $false
-if ($spec.volumeDevicePath) {
-  $hVol = $k32::CreateFileW([string]$spec.volumeDevicePath, $GENERIC_RW, $FILE_SHARE_RW, [IntPtr]::Zero, $OPEN_EXISTING, [uint32]0, [IntPtr]::Zero)
-  if ($hVol -ne $INVALID_HANDLE) {
-    try {
-      $volumeFlushed = [bool]$k32::FlushFileBuffers($hVol)
-    } finally {
-      [void]$k32::CloseHandle($hVol)
+if (-not $spec.skipFlush) {
+  foreach ($item in @($spec.files)) {
+    $fp = [string]$item.fullPath
+    if (-not $fp -or -not (Test-Path -LiteralPath $fp -PathType Leaf)) { continue }
+    $hw = $k32::CreateFileW($fp, $GENERIC_WRITE, $FILE_SHARE_RW, [IntPtr]::Zero, $OPEN_EXISTING, [uint32]0, [IntPtr]::Zero)
+    if ($hw -ne $INVALID_HANDLE) {
+      try { [void]$k32::FlushFileBuffers($hw) } finally { [void]$k32::CloseHandle($hw) }
     }
   }
-}
-if (-not $volumeFlushed) {
-  foreach ($dirPath in @($spec.flushDirPaths)) {
-    if (-not $dirPath -or -not (Test-Path -LiteralPath $dirPath -PathType Container)) { continue }
-    $hDir = $k32::CreateFileW([string]$dirPath, $GENERIC_WRITE, $FILE_SHARE_RWD, [IntPtr]::Zero, $OPEN_EXISTING, $FILE_FLAG_BACKUP_SEMANTICS, [IntPtr]::Zero)
-    if ($hDir -ne $INVALID_HANDLE) {
+
+  if ($spec.volumeDevicePath) {
+    $hVol = $k32::CreateFileW([string]$spec.volumeDevicePath, $GENERIC_RW, $FILE_SHARE_RW, [IntPtr]::Zero, $OPEN_EXISTING, [uint32]0, [IntPtr]::Zero)
+    if ($hVol -ne $INVALID_HANDLE) {
       try {
-        if ($k32::FlushFileBuffers($hDir)) { $volumeFlushed = $true }
+        $volumeFlushed = [bool]$k32::FlushFileBuffers($hVol)
       } finally {
-        [void]$k32::CloseHandle($hDir)
+        [void]$k32::CloseHandle($hVol)
+      }
+    }
+  }
+  if (-not $volumeFlushed) {
+    foreach ($dirPath in @($spec.flushDirPaths)) {
+      if (-not $dirPath -or -not (Test-Path -LiteralPath $dirPath -PathType Container)) { continue }
+      $hDir = $k32::CreateFileW([string]$dirPath, $GENERIC_WRITE, $FILE_SHARE_RWD, [IntPtr]::Zero, $OPEN_EXISTING, $FILE_FLAG_BACKUP_SEMANTICS, [IntPtr]::Zero)
+      if ($hDir -ne $INVALID_HANDLE) {
+        try {
+          if ($k32::FlushFileBuffers($hDir)) { $volumeFlushed = $true }
+        } finally {
+          [void]$k32::CloseHandle($hDir)
+        }
       }
     }
   }
@@ -259,6 +302,7 @@ try {
       $sha = [System.Security.Cryptography.SHA256]::Create()
       try {
         $readTotal = [int64]0
+        $allZeros = $true
         $ioErr = $false
         $lastErr = 0
         while ($true) {
@@ -271,8 +315,14 @@ try {
           }
           if ($br -eq 0) { break }
           [System.Runtime.InteropServices.Marshal]::Copy($mem, $managed, 0, [int]$br)
+          if ($allZeros) {
+            for ($zi = 0; $zi -lt [int]$br; $zi++) {
+              if ($managed[$zi] -ne 0) { $allZeros = $false; break }
+            }
+          }
           [void]$sha.TransformBlock($managed, 0, [int]$br, $null, 0)
           $readTotal += [int64]$br
+          if ([int]$br -lt [int]$bufSize) { break }
         }
         if ($ioErr) {
           $failures += [pscustomobject]@{
@@ -296,6 +346,7 @@ try {
               reason = 'hash-mismatch'
               expectedSha256 = $expectedHash
               actualSha256 = $actualHash
+              allZeros = ($allZeros -and ($readTotal -gt 0))
             }
           } else {
             $checked++
@@ -325,6 +376,7 @@ try {
 function runVerifierPowerShell(
   ps1Path: string,
   specPath: string,
+  timeoutMs = VERIFIER_TIMEOUT_MS,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(
@@ -349,8 +401,8 @@ function runVerifierPowerShell(
       if (settled) return;
       settled = true;
       child.kill();
-      reject(new Error(`Verificação física excedeu o prazo de ${VERIFIER_TIMEOUT_MS} ms.`));
-    }, VERIFIER_TIMEOUT_MS);
+      reject(new Error(`Verificação física excedeu o prazo de ${timeoutMs} ms.`));
+    }, timeoutMs);
     child.stdout?.on("data", (d) => { stdout += d.toString(); });
     child.stderr?.on("data", (d) => { stderr += d.toString(); });
     child.on("error", (err) => {
@@ -365,6 +417,176 @@ function runVerifierPowerShell(
       clearTimeout(timer);
       resolve({ code: code ?? 1, stdout, stderr });
     });
+  });
+}
+
+interface NativeGoVerifySpec {
+  rootPath: string;
+  volumeDevicePath: string;
+  clearAttrPaths: string[];
+  flushDirPaths: string[];
+  skipFlush?: boolean;
+  files: Array<{
+    relativePath: string;
+    fullPath: string;
+    sizeBytes: number;
+    sha256: string;
+  }>;
+}
+
+interface NativeGoVerifyResponse {
+  ok?: boolean;
+  bypassedCache?: boolean;
+  checkedCount?: number;
+  clearedAttributeCount?: number;
+  volumeFlushed?: boolean;
+  volumeTotalBytes?: number;
+  volumeFreeBytes?: number;
+  failures?: PhysicalReadbackFileFailure[];
+  error?: string;
+}
+
+function parseNativeVerifyResponse(
+  parsed: NativeGoVerifyResponse,
+  method: "win32-http" | "win32-cli",
+): PhysicalReadbackResult | null {
+  if (typeof parsed?.ok !== "boolean" || parsed.bypassedCache !== true) {
+    return null;
+  }
+  const failures: PhysicalReadbackFileFailure[] = Array.isArray(parsed.failures)
+    ? parsed.failures
+    : parsed.failures
+      ? [parsed.failures]
+      : [];
+  return {
+    ok: parsed.ok === true && failures.length === 0,
+    bypassedCache: true,
+    checkedCount: Number(parsed.checkedCount) || 0,
+    clearedAttributeCount: Number(parsed.clearedAttributeCount) || 0,
+    volumeFlushed: parsed.volumeFlushed === true,
+    volumeTotalBytes: Number(parsed.volumeTotalBytes) || undefined,
+    volumeFreeBytes: Number(parsed.volumeFreeBytes) || undefined,
+    method,
+    failures,
+  };
+}
+
+function runNativeVerifyViaHttp(
+  spec: NativeGoVerifySpec,
+  timeoutMs: number,
+): Promise<PhysicalReadbackResult | null> {
+  if (!isBackendListening()) return Promise.resolve(null);
+  const port = getConfiguredServerPort();
+  const payload = Buffer.from(JSON.stringify(spec), "utf8");
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val: PhysicalReadbackResult | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(val);
+    };
+    const req = http.request(
+      {
+        hostname: "127.0.0.1",
+        port,
+        path: "/tools/windows-usb-verify",
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": String(payload.length),
+        },
+      },
+      (res) => {
+        let body = "";
+        res.on("data", (chunk: Buffer) => { body += chunk.toString("utf8"); });
+        res.on("end", () => {
+          if (res.statusCode !== 200) {
+            appendAppEvent("BADAVATAR", `verificacao fisica Win32 via HTTP indisponivel (status ${res.statusCode ?? 0})`);
+            finish(null);
+            return;
+          }
+          try {
+            const parsed = JSON.parse(body) as NativeGoVerifyResponse;
+            finish(parseNativeVerifyResponse(parsed, "win32-http"));
+          } catch (err: any) {
+            appendAppEvent("BADAVATAR", `verificacao fisica Win32 via HTTP retornou JSON invalido: ${err?.message || String(err)}`);
+            finish(null);
+          }
+        });
+        res.on("error", (err) => {
+          appendAppEvent("BADAVATAR", `verificacao fisica Win32 via HTTP falhou: ${err.message}`);
+          finish(null);
+        });
+      },
+    );
+    const timer = setTimeout(() => {
+      appendAppEvent("BADAVATAR", `verificacao fisica Win32 via HTTP excedeu ${timeoutMs} ms`);
+      req.destroy();
+      finish(null);
+    }, timeoutMs);
+    req.on("error", (err) => {
+      appendAppEvent("BADAVATAR", `verificacao fisica Win32 via HTTP indisponivel: ${err.message}`);
+      finish(null);
+    });
+    req.write(payload);
+    req.end();
+  });
+}
+
+async function runNativeVerifyViaGoCli(
+  specPath: string,
+  timeoutMs: number,
+): Promise<PhysicalReadbackResult | null> {
+  if (!isNativeVerifyCliEnabled()) return null;
+  let exePath = "";
+  try {
+    exePath = getGodsendExePath();
+  } catch {
+    return null;
+  }
+  if (!exePath || !fs.existsSync(exePath)) return null;
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let stdoutPreview = "";
+    const finish = (val: PhysicalReadbackResult | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(val);
+    };
+    const child = execFile(
+      exePath,
+      ["--verify-windows-usb", `--spec=${specPath}`],
+      { windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+      (_error, stdout) => {
+        const trimmed = String(stdout || "").trim();
+        if (!trimmed) {
+          finish(null);
+          return;
+        }
+        try {
+          const parsed = JSON.parse(trimmed) as NativeGoVerifyResponse;
+          finish(parseNativeVerifyResponse(parsed, "win32-cli"));
+        } catch {
+          finish(null);
+        }
+      },
+    );
+    child.stdout?.on("data", (chunk: Buffer | string) => {
+      if (stdoutPreview.length < 512) stdoutPreview += String(chunk);
+      if (stdoutPreview.includes("Backend Server v")) {
+        try { child.kill(); } catch {}
+        appendAppEvent("BADAVATAR", "verificacao fisica Win32 via CLI ignorada: binario sem suporte a --verify-windows-usb");
+        finish(null);
+      }
+    });
+    const timer = setTimeout(() => {
+      try { child.kill(); } catch {}
+      appendAppEvent("BADAVATAR", `verificacao fisica Win32 via CLI excedeu ${timeoutMs} ms`);
+      finish(null);
+    }, timeoutMs);
   });
 }
 
@@ -394,11 +616,26 @@ async function verifyBufferedFallback(
       }
       const actualHash = await hashFileSha256(fullPath);
       if (actualHash !== file.sha256.toLowerCase()) {
+        let allZeros = false;
+        if (stat.size > 0) {
+          try {
+            const sampleLen = Math.min(4096, stat.size);
+            const fh = await fs.promises.open(fullPath, "r");
+            try {
+              const sample = Buffer.alloc(sampleLen);
+              const { bytesRead } = await fh.read(sample, 0, sampleLen, 0);
+              allZeros = bytesRead > 0 && sample.subarray(0, bytesRead).every((b) => b === 0);
+            } finally {
+              await fh.close();
+            }
+          } catch {}
+        }
         failures.push({
           path: file.relativePath,
           reason: "hash-mismatch",
           expectedSha256: file.sha256.toLowerCase(),
           actualSha256: actualHash,
+          ...(allZeros ? { allZeros: true } : {}),
         });
         continue;
       }
@@ -415,6 +652,8 @@ async function verifyBufferedFallback(
     bypassedCache: false,
     checkedCount,
     clearedAttributeCount: 0,
+    volumeFlushed: false,
+    method: "buffered-fallback",
     failures,
     ...(diagnosticError ? { diagnosticError } : {}),
   };
@@ -424,13 +663,14 @@ async function verifyBufferedFallback(
  * Executa a normalização de atributos DOS e a releitura física sem cache (`FILE_FLAG_NO_BUFFERING`)
  * de todos os arquivos críticos de boot/exploit no dispositivo de destino.
  *
- * Se a execução do script PowerShell nativo falhar por restrição do ambiente (fora do Windows,
- * política local), cai para conferência normal e registra o diagnóstico no log — mas qualquer
- * divergência de bytes/tamanho ou ausência de arquivo SEMPRE retorna `ok: false`.
+ * No Windows, tenta primeiro o backend Go Win32 nativo (HTTP → CLI one-shot), evitando
+ * `powershell.exe` e `Reflection.Emit`/AMSI, caindo para o script PowerShell apenas quando
+ * o binário Go não está disponível, e para conferência padrão como último recurso.
  */
 export async function verifyCriticalFilesPhysicalReadback(
   driveRoot: string,
   criticalFiles: readonly CriticalFileExpectation[],
+  options: PhysicalReadbackOptions = {},
 ): Promise<PhysicalReadbackResult> {
   if (criticalFiles.length === 0) {
     return { ok: true, bypassedCache: false, checkedCount: 0, clearedAttributeCount: 0, failures: [] };
@@ -439,39 +679,58 @@ export async function verifyCriticalFilesPhysicalReadback(
     return verifyBufferedFallback(driveRoot, criticalFiles);
   }
 
+  const timeoutMs = options.timeoutMs ?? VERIFIER_TIMEOUT_MS;
+  const clearAttributes = options.clearAttributes !== false;
+  const skipFlush = options.skipFlush === true;
+
+  const root = path.resolve(driveRoot);
+  const systemLetter = String(process.env.SystemDrive || "C:").trim().slice(0, 1).toUpperCase();
+  const driveMatch = String(driveRoot || "").trim().match(/^([A-Za-z]):[\\/]?$/);
+  const targetLetter = driveMatch ? driveMatch[1].toUpperCase() : "";
+  const volumeDevicePath =
+    !skipFlush && targetLetter && targetLetter !== systemLetter ? `\\\\.\\${targetLetter}:` : "";
+  const clearAttrPaths = clearAttributes ? collectCriticalAttributePaths(root, criticalFiles) : [];
+  const fileFullSet = new Set(
+    criticalFiles.map((file) => path.join(root, ...file.relativePath.split("/")).toLowerCase()),
+  );
+  const allAncestorPaths = collectCriticalAttributePaths(root, criticalFiles);
+  const flushDirPaths = skipFlush
+    ? []
+    : [root, ...allAncestorPaths.filter((p) => !fileFullSet.has(p.toLowerCase()))];
+  const spec: NativeGoVerifySpec = {
+    rootPath: root,
+    volumeDevicePath,
+    clearAttrPaths,
+    flushDirPaths,
+    skipFlush,
+    files: criticalFiles.map((file) => ({
+      relativePath: file.relativePath,
+      fullPath: path.join(root, ...file.relativePath.split("/")),
+      sizeBytes: file.sizeBytes,
+      sha256: file.sha256.toLowerCase(),
+    })),
+  };
+
+  // 1. Primary path: Native Go Win32 via HTTP (zero spawn, ~50 ms, works on amd64 & 386).
+  if (isBackendStarting()) {
+    await waitForBackendListening(BACKEND_STARTUP_WAIT_MS);
+  }
+  const httpResult = await runNativeVerifyViaHttp(spec, timeoutMs);
+  if (httpResult) return httpResult;
+
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "godsend-flash-verify-"));
   const ps1Path = path.join(tmpDir, "verify.ps1");
   const specPath = path.join(tmpDir, "spec.json");
   try {
-    const root = path.resolve(driveRoot);
-    const systemLetter = String(process.env.SystemDrive || "C:").trim().slice(0, 1).toUpperCase();
-    const driveMatch = String(driveRoot || "").trim().match(/^([A-Za-z]):[\\/]?$/);
-    const targetLetter = driveMatch ? driveMatch[1].toUpperCase() : "";
-    const volumeDevicePath =
-      targetLetter && targetLetter !== systemLetter ? `\\\\.\\${targetLetter}:` : "";
-    const clearAttrPaths = collectCriticalAttributePaths(root, criticalFiles);
-    const fileFullSet = new Set(
-      criticalFiles.map((file) => path.join(root, ...file.relativePath.split("/")).toLowerCase()),
-    );
-    const flushDirPaths = [
-      root,
-      ...clearAttrPaths.filter((p) => !fileFullSet.has(p.toLowerCase())),
-    ];
-    const spec = {
-      volumeDevicePath,
-      flushDirPaths,
-      clearAttrPaths,
-      files: criticalFiles.map((file) => ({
-        relativePath: file.relativePath,
-        fullPath: path.join(root, ...file.relativePath.split("/")),
-        sizeBytes: file.sizeBytes,
-        sha256: file.sha256.toLowerCase(),
-      })),
-    };
-    fs.writeFileSync(ps1Path, "\uFEFF" + buildPhysicalFlashVerifyScript(), "utf8");
     fs.writeFileSync(specPath, JSON.stringify(spec), "utf8");
 
-    const { code, stdout, stderr } = await runVerifierPowerShell(ps1Path, specPath);
+    // 2. Secondary path: Native Go Win32 via one-shot CLI (--verify-windows-usb).
+    const cliResult = await runNativeVerifyViaGoCli(specPath, timeoutMs);
+    if (cliResult) return cliResult;
+
+    // 3. Tertiary fallback: PowerShell FILE_FLAG_NO_BUFFERING script.
+    fs.writeFileSync(ps1Path, "\uFEFF" + buildPhysicalFlashVerifyScript(), "utf8");
+    const { code, stdout, stderr } = await runVerifierPowerShell(ps1Path, specPath, timeoutMs);
     if (code !== 0 || !stdout.trim()) {
       const reason = (stderr || stdout || `exit ${code}`).trim();
       appendAppEvent("BADAVATAR", `verificacao fisica sem cache indisponivel (${reason}); usando conferencia padrao`);
@@ -490,6 +749,7 @@ export async function verifyCriticalFilesPhysicalReadback(
       checkedCount: Number(parsed.checkedCount) || 0,
       clearedAttributeCount: Number(parsed.clearedAttributeCount) || 0,
       volumeFlushed: parsed.volumeFlushed === true,
+      method: "powershell",
       failures,
     };
   } catch (err: any) {

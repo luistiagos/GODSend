@@ -1,5 +1,6 @@
 ---
 fecha_por: dono
+movido_por: agente - 2026-12-23 - "Correcao T1-T4 da v2.12.163 revisada e endurecida na v2.12.167 (credenciais/scriptsPath salvos preservados sem restart, telemetria sem vazar DIR/FILE ou usuario customizado, list_failed x not_xbox, QUIT+FIN polido, banner multi-linha >256 bytes, normalizacao IP:21); Go, 695 unit e 2 suites Electron E2E verdes"
 ---
 # Bug: "Conexão Automática de Rede" diz que o FTP "recusou as credenciais padrão" para qualquer falha do teste, sem o motivo real, e conecta no primeiro IP com a porta 21 aberta sem conferir se é o Xbox
 
@@ -80,5 +81,25 @@ fecha_por: dono
 - `npm --prefix src/electron-app run renderer:build` (`tsc --noEmit -p renderer/tsconfig.json` + `vite build`): **PASS**.
 - `node src/electron-app/tests/electron/user-friendly-errors-e2e.cjs` (Electron real + preload + IPC + backend Go compilado): **PASS**.
 - `node src/electron-app/tests/electron/ftp-auto-discovery-e2e.cjs` (Electron 42 + `BrowsePage.tsx` + `HomePage.tsx` + `preload.js` + `xboxFtpHandlers.js` + backend HTTP local + `/logErr` local + log em disco; 5 cenários, `telemetry=3`, `pageErrors=0`): **PASS**.
+
+## Revisão e endurecimento (2026-12-23, v2.12.167)
+
+A auditoria crítica da correção de `v2.12.163` revelou e corrigiu 6 lacunas residuais:
+
+1. **Credenciais e `ftpScriptsPath` de Configurações eram ignorados e sobrescritos:** `BrowsePage.tsx` e `HomePage.tsx` enviavam `xboxftp`/`xboxftp` fixos e gravavam `/Hdd1/Aurora/User/Scripts/Utility/GODSend` (sem `skipRestart: true`, matando o backend Go no meio de sessões ativas), contradizendo a orientação *"verifique usuário e senha do FTP na Aurora (ou em Configurações)"*. Agora ambos leem `getXboxConnection()`, testam e preservam usuário/senha/caminho configurados (passando `skipRestart: true` ao atualizar só o IP) e diferenciam a frase entre credenciais padrão e configuradas (`usingDefaultCreds`).
+2. **Senha vazia explícita suportada ponta a ponta:** `xboxFtpHandlers.ts` (`typeof p.ftpPassword === "string"`) e `handlers_ftp_manager.go::handleFTPTest` (`Password *string`) / `Manager.Test` agora preservam `""` explícito (aceito pela Aurora) em vez de substituir por `"xboxftp"`.
+3. **Privacidade na telemetria de `xbox:ftp-test`:** `sanitizeFtpTestLogForTelemetry` filtra `extraLogs` apenas para linhas diagnósticas `[TEST]` (nunca enviando nomes de pastas/arquivos `DIR`/`FILE` de servidores FTP não-Xbox) e mascara usuários customizados para `<user>` além dos IPs (`<ip>`).
+4. **Erro em `LIST /` diferenciado de `not_xbox`:** `Manager.Test` (`TestResult.ListError`) e `xbox:ftp-test` (`listFailed`) distinguem falha ao listar pastas (ex.: firewall/PASV) de uma raiz confirmadamente não-Xbox, evitando chamar o próprio Xbox de *"não é o videogame"* quando `LIST /` falha em um único candidato genérico (mantendo o fallback para um 2º host confirmado).
+5. **Sonda `probeFtpHost` e banners Xbox:** classificação movida para antes do corte de 256 bytes em banners multi-linha RFC 959 `220-`; desconexão polida via `sock.end("QUIT\r\n")` com timer `.unref()` de 200 ms em vez de `sock.destroy()` síncrono antes do flush (evitando TCP RST no `FtpDll.xex`); regex ampliada para `FreestyleDash`, `FSD3`, `AuroraFTP` e `XeXLoader`.
+6. **Normalização de IP manual:** `normalizeXboxFtpHost` limpa `ftp://`, barra final e sufixo `:21` (`192.168.0.23:21` → `192.168.0.23`) e rejeita IPs/portas malformados com mensagem leiga (`invalid_ip`) antes de discar ou gerar ruído de telemetria.
+
+### Verificação (`v2.12.167`)
+
+- `go test -C src/server ./...` (incluindo 6/6 em `src/server/infrastructure/ftp/manager_test.go`): **PASS**.
+- `npm run build:server` (`godsend.exe`, `godsend-windows-x64.exe` e `godsend-windows-ia32.exe`): **PASS**.
+- `npm --prefix src/electron-app run test:safety` (`tsc` + `renderer:typecheck` + **695/695** testes unitários, incluindo **19/19** em `tests/unit/xboxFtpHandlers.test.cjs`): **PASS**.
+- `npm --prefix src/electron-app run renderer:build`: **PASS**.
+- `node src/electron-app/tests/electron/ftp-auto-discovery-e2e.cjs` (**6/6** cenários, `telemetry=3`, `pageErrors=0`): **PASS**.
+- `node src/electron-app/tests/electron/user-friendly-errors-e2e.cjs` (Electron + backend Go compilado): **PASS**.
 
 

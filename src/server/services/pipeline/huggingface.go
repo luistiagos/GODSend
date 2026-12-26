@@ -2,6 +2,7 @@
 package pipeline
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"godsend/app"
 	"godsend/infrastructure/ftp"
 	"godsend/infrastructure/helpers"
 	"godsend/models"
@@ -19,7 +21,7 @@ import (
 
 // ProcessHuggingFaceGame downloads and processes an XEX game folder from HuggingFace.
 func (s *Service) ProcessHuggingFaceGame(gameName string, downloadURL string) {
-	if err := s.ProcessHuggingFaceGameWithErr(gameName, downloadURL); err != nil {
+	if err := s.ProcessHuggingFaceGameWithErr(gameName, downloadURL); err != nil && !errors.Is(err, app.ErrJobCancelled) {
 		s.App.LogStatus(gameName, "Error", err.Error())
 	}
 }
@@ -34,6 +36,9 @@ func (s *Service) ProcessHuggingFaceGameWithErr(gameName string, downloadURL str
 	}
 	if cacheService.IsKnownIncompleteHuggingFaceURL(downloadURL) {
 		return fmt.Errorf("pacote HuggingFace corrompido ou incompativel com o console (lancamento nao instalavel)")
+	}
+	if err := s.waitForLocalDestinationReady(gameName); err != nil {
+		return err
 	}
 	var xboxConn *models.XboxConnection
 	if c, ok := s.App.XboxConnections.Load(gameName); ok {
@@ -274,8 +279,55 @@ func (s *Service) ProcessHuggingFaceGameWithErr(gameName string, downloadURL str
 	if nested := helpers.FindFileByExt(extDir, ".rar"); nested != "" {
 		return fmt.Errorf("pacote HuggingFace corrompido: contem arquivo compactado aninhado (%s) sem executavel extraido", filepath.Base(nested))
 	}
+	if orphanGOD := findOrphanGODDataDir(extDir); orphanGOD != "" {
+		return fmt.Errorf("pacote HuggingFace corrompido ou incompleto: pasta GOD (%s) sem arquivo de cabecalho", orphanGOD)
+	}
 
 	return fmt.Errorf("No default.xex, .iso, GOD, or Content package found in HuggingFace archive")
+}
+
+// findOrphanGODDataDir detects a GOD *.data directory containing Data00xx chunks
+// whose companion header file is missing, so incomplete GOD uploads fail with a
+// clear diagnostic instead of a generic "No default.xex" error.
+func findOrphanGODDataDir(dir string) string {
+	var found string
+	_ = filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
+		if err != nil || info == nil || !info.IsDir() {
+			return nil
+		}
+		if !strings.HasSuffix(strings.ToLower(info.Name()), ".data") {
+			return nil
+		}
+		headerPath := strings.TrimSuffix(p, filepath.Ext(p))
+		if st, statErr := os.Stat(headerPath); statErr == nil && !st.IsDir() {
+			return nil
+		}
+		entries, readErr := os.ReadDir(p)
+		if readErr != nil {
+			return nil
+		}
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			lower := strings.ToLower(e.Name())
+			if strings.HasPrefix(lower, "data") && len(lower) >= 8 {
+				allDigits := true
+				for i := 4; i < len(lower); i++ {
+					if lower[i] < '0' || lower[i] > '9' {
+						allDigits = false
+						break
+					}
+				}
+				if allDigits {
+					found = info.Name()
+					return filepath.SkipAll
+				}
+			}
+		}
+		return nil
+	})
+	return found
 }
 
 func findFileExceedingFAT32Limit(dir string) (string, int64) {

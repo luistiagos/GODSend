@@ -53,7 +53,7 @@ export function register(ipcMain: IpcMain): void {
       return { ok: false, error: "Já existe uma preparação para Xbox One / Series em andamento." };
     }
     xeniaPreparationInProgress = true;
-    setUsbPreparationActive(true);
+    setUsbPreparationActive(true, request?.driveRoot);
     const wc = getWebContentsForPush();
     let lastProgress: XboxOneSeriesPrepareProgress | null = null;
 
@@ -99,7 +99,7 @@ export function register(ipcMain: IpcMain): void {
         return { ok: false, error: "Já existe uma operação em andamento no dispositivo USB." };
       }
       xeniaPreparationInProgress = true;
-      setUsbPreparationActive(true);
+      setUsbPreparationActive(true, request?.driveRoot);
       const wc = getWebContentsForPush();
       try {
         const result = await prepareXboxOneSeriesDevice(

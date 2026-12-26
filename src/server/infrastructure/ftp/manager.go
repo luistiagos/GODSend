@@ -354,6 +354,7 @@ type TestResult struct {
 	FailureStage string   `json:"failureStage,omitempty"` // "dial" | "login" | "not_xbox"
 	Error        string   `json:"error,omitempty"`        // raw technical error for local log and telemetry
 	IsXbox       bool     `json:"isXbox"`                 // true when root listing contains Xbox 360 storage drives
+	ListError    string   `json:"listError,omitempty"`    // non-empty when login succeeded but LIST / failed
 	Drives       []string `json:"drives,omitempty"`       // Xbox 360 drives found in root listing (e.g. Hdd1, Usb0)
 }
 
@@ -388,8 +389,14 @@ func isXboxRootDrive(name string) bool {
 }
 
 // Test performs a verbose FTP connectivity test and returns a log of steps.
-func (m *Manager) Test(ip, user, password string) *TestResult {
-	return m.testWithPort(ip, app.FTPPort, user, password)
+// When password is nil, the configured default FTP password is used; an explicit
+// pointer to "" tests a blank password (supported by Aurora).
+func (m *Manager) Test(ip, user string, password *string) *TestResult {
+	pass := m.App.FTPPassword
+	if password != nil {
+		pass = *password
+	}
+	return m.testWithPort(ip, app.FTPPort, user, pass)
 }
 
 func (m *Manager) testWithPort(ip string, port int, user, password string) *TestResult {
@@ -398,9 +405,6 @@ func (m *Manager) testWithPort(ip string, port int, user, password string) *Test
 
 	if user == "" {
 		user = m.App.FTPUsername
-	}
-	if password == "" {
-		password = m.App.FTPPassword
 	}
 
 	logLine(fmt.Sprintf("[TEST] Connecting to %s:%d as %s...", ip, port, user))
@@ -433,6 +437,7 @@ func (m *Manager) testWithPort(ip string, port int, user, password string) *Test
 	logLine("[TEST] Listing root directory...")
 	entries, err := c.List("/")
 	if err != nil {
+		r.ListError = err.Error()
 		logLine(fmt.Sprintf("[TEST] LIST failed: %v", err))
 	} else {
 		var xboxDrives []string

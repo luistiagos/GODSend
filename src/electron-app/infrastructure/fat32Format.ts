@@ -11,6 +11,7 @@ import os from "os";
 import path from "path";
 import { spawn } from "child_process";
 import { getBundledRoot, getRepoRoot } from "./fileSystem";
+import { appendAppEvent } from "./serverLog";
 import {
   isResolvedSystemExe,
   powerShellExe,
@@ -39,6 +40,15 @@ export function readFormattedPartitionBytes(log: string): number | undefined {
   const matches = [...String(log || "").matchAll(/^\uFEFF?Particao final: (\d+) bytes\s*$/gm)];
   const bytes = matches.length > 0 ? Number(matches[matches.length - 1][1]) : NaN;
   return Number.isSafeInteger(bytes) && bytes > 0 ? bytes : undefined;
+}
+
+/**
+ * Extracts the recovery summary line when diskpart initially rejected `select disk N`
+ * and succeeded on the single guarded retry after `rescan`.
+ */
+export function readDiskpartRescanRecovery(log: string): string | undefined {
+  const matches = [...String(log || "").matchAll(/^\uFEFF?(Diskpart recuperado apos rescan no disco \d+\..*)$/gm)];
+  return matches.length > 0 ? matches[matches.length - 1][1].trim() : undefined;
 }
 
 export interface WindowsFormatGuard {
@@ -86,6 +96,12 @@ $script:cfaAllowlistAdded = $false
 $script:cfaManualAllowNeeded = $false
 $script:shellHwSuspended = $false
 $script:formatPromptPossible = $false
+$script:validatedDiskNo = 0
+$script:validatedDiskSerial = ''
+$script:validatedDiskUniqueId = ''
+$script:validatedDiskName = ''
+$script:validatedDiskSize = [int64]0
+$script:lastDiskpartDiagnostic = ''
 '=== fat32format ${letter}: ===' | Out-File -FilePath $log -Encoding utf8
 
 function Normalize-VolumeGuid([string]$value) {
@@ -108,18 +124,184 @@ function Close-ExplorerWindows([string]$drvLetter) {
   } catch {}
 }
 
-function Invoke-DiskpartScript([string[]]$commands) {
+function Test-DiskpartSelectDiskFailure([string]$dpOutput) {
+  if (-not $dpOutput) { return $false }
+  return [bool]($dpOutput -match 'disco especificado n.{1,3}o .{1,3} v.{1,3}lido|n.{1,3}o h.{1,3} um disco selecionado|disk you specified is not valid|there is no disk selected|disco especificado no es v.{1,3}lido|no hay ning.{1,3}n disco seleccionado')
+}
+
+function Get-DiskpartSelectDiskNumber([string[]]$commands) {
+  foreach ($cmd in @($commands)) {
+    if ([string]$cmd -match '^\s*select\s+disk\s+(\d+)\s*$') {
+      return [int]$Matches[1]
+    }
+  }
+  return -1
+}
+
+function Format-DiskpartListDiskSummary([string]$dpOutput) {
+  if (-not $dpOutput) { return '(sem saida)' }
+  $rows = @()
+  foreach ($line in ($dpOutput -split "\r?\n")) {
+    $trimmed = $line.Trim()
+    if ($trimmed -match '^(?:Disco|Disk)\s+\d+\b') {
+      $rows += ($trimmed -replace '\s+', ' ')
+    }
+  }
+  if ($rows.Count -eq 0) { return '(nenhum disco listado)' }
+  return ($rows -join ' | ')
+}
+
+function Get-ValidatedDiskIdentityProblem($diskObj, [int]$expectedDiskNo, [string]$expectedSerial, [string]$expectedUniqueId, [int64]$expectedSize, [string]$expectedName = '') {
+  if ($null -eq $diskObj) { return 'disco inexistente' }
+  if ($expectedDiskNo -le 0 -or [int]$diskObj.Number -ne $expectedDiskNo) {
+    return "numero de disco diferente ($($diskObj.Number) != $expectedDiskNo)"
+  }
+  if ([string]$diskObj.BusType -ne 'USB') {
+    return "barramento nao e USB ($($diskObj.BusType))"
+  }
+  if ($diskObj.IsBoot -or $diskObj.IsSystem) {
+    return 'disco marcado como boot/sistema'
+  }
+  if ($diskObj.IsOffline -or $diskObj.IsReadOnly) {
+    return "disco indisponivel (Offline=$($diskObj.IsOffline), ReadOnly=$($diskObj.IsReadOnly))"
+  }
+  if ($expectedSize -gt 0 -and [int64]$diskObj.Size -ne $expectedSize) {
+    return "tamanho do disco mudou ($($diskObj.Size) != $expectedSize)"
+  }
+  $expName = ([string]$expectedName).Trim()
+  $actName = ([string]$diskObj.FriendlyName).Trim()
+  if ($expName -and ($actName.ToLowerInvariant() -ne $expName.ToLowerInvariant())) {
+    return 'modelo do disco mudou'
+  }
+  $expSer = ([string]$expectedSerial).Trim()
+  $expUid = ([string]$expectedUniqueId).Trim()
+  $actSer = ([string]$diskObj.SerialNumber).Trim()
+  $actUid = ([string]$diskObj.UniqueId).Trim()
+  if ((-not $expSer) -and (-not $expUid)) {
+    return 'identidade do disco indisponivel (sem numero de serie nem UniqueId)'
+  }
+  if ($expSer -and ($actSer.ToLowerInvariant() -ne $expSer.ToLowerInvariant())) {
+    return 'numero de serie divergente'
+  }
+  if ($expUid -and ($actUid.ToLowerInvariant() -ne $expUid.ToLowerInvariant())) {
+    return 'UniqueId divergente'
+  }
+  return ''
+}
+
+function Invoke-DiskpartRaw([string[]]$commands, [switch]$Quiet) {
   $dpScript = [System.IO.Path]::GetTempFileName()
   try {
     $commands | Out-File -FilePath $dpScript -Encoding ascii
     $dpExe = Join-Path $env:SystemRoot 'System32\diskpart.exe'
-    $dpOut = & $dpExe /s $dpScript 2>&1
+    $global:LASTEXITCODE = 1
+    $dpOut = & $dpExe /s $dpScript 2>&1 | ForEach-Object { [string]$_ }
     $dpCode = $LASTEXITCODE
-    ($dpOut | Out-String).Trim() | Out-File -FilePath $log -Append -Encoding utf8
-    return ($dpCode -eq 0)
+    $dpText = ($dpOut -join [Environment]::NewLine).Trim()
+    if (-not $Quiet -and $dpText) {
+      $dpText | Out-File -FilePath $log -Append -Encoding utf8
+    }
+    return [pscustomobject]@{
+      Ok = ($dpCode -eq 0)
+      ExitCode = $dpCode
+      Output = $dpText
+    }
   } finally {
     Remove-Item -Path $dpScript -Force -ErrorAction SilentlyContinue
   }
+}
+
+# Quando o diskpart rejeita 'select disk N' logo apos o PowerShell validar o disco N,
+# separa queda fisica do barramento USB (hipotese 1) de lista desatualizada do VDS/diskpart
+# (hipotese 2). Executa 'rescan' ANTES da revalidacao estrita do numero de serie / UniqueId
+# (nunca depois, para nao criar janela TOCTOU antes do 'clean'), e so autoriza repetir uma
+# vez no MESMO numero de disco; nunca repete em outro numero.
+function Diagnose-And-PrepareDiskpartRetry([int]$targetDiskNo) {
+  $currentDisk = Get-Disk -Number $targetDiskNo -ErrorAction SilentlyContinue
+  if ($null -eq $currentDisk) {
+    $usbNow = @(Get-Disk -ErrorAction SilentlyContinue | Where-Object { $_.BusType -eq 'USB' })
+    $reenumerated = $false
+    foreach ($candidate in $usbNow) {
+      $candSer = ([string]$candidate.SerialNumber).Trim()
+      $candUid = ([string]$candidate.UniqueId).Trim()
+      $serMatch = ($script:validatedDiskSerial -and ($candSer.ToLowerInvariant() -eq $script:validatedDiskSerial.ToLowerInvariant()))
+      $uidMatch = ($script:validatedDiskUniqueId -and ($candUid.ToLowerInvariant() -eq $script:validatedDiskUniqueId.ToLowerInvariant()))
+      if ($serMatch -or $uidMatch) {
+        $reenumerated = $true
+        break
+      }
+    }
+    if ($reenumerated) {
+      $script:lastDiskpartDiagnostic = "select disk $targetDiskNo falhou; discoAindaExiste=nao; reenumerado_em_outro_numero=sim; repeticao_bloqueada=sim"
+      "Diagnostico select disk $($targetDiskNo): discoAindaExiste=nao (mesmo dispositivo USB reapareceu em outro numero de disco; repeticao bloqueada por seguranca — nunca repetir com outro numero). Discos USB atuais: $($usbNow.Count)." | Out-File -FilePath $log -Append -Encoding utf8
+    } else {
+      $script:lastDiskpartDiagnostic = "select disk $targetDiskNo falhou; discoAindaExiste=nao; discos_usb=$($usbNow.Count)"
+      "Diagnostico select disk $($targetDiskNo): discoAindaExiste=nao (o disco nao existe mais para o Windows; provavel queda na porta, adaptador ou cabo USB). Discos USB atuais: $($usbNow.Count)." | Out-File -FilePath $log -Append -Encoding utf8
+    }
+    return $false
+  }
+
+  $serState = if ($script:validatedDiskSerial) { 'presente' } else { 'ausente' }
+  $uidState = if ($script:validatedDiskUniqueId) { 'presente' } else { 'ausente' }
+  $opStatus = (@($currentDisk.OperationalStatus) -join ',')
+  "Diagnostico select disk $($targetDiskNo): discoAindaExiste=sim (BusType=$($currentDisk.BusType), Status=$opStatus, Offline=$($currentDisk.IsOffline), ReadOnly=$($currentDisk.IsReadOnly), Style=$($currentDisk.PartitionStyle), Size=$($currentDisk.Size), Modelo=$($currentDisk.FriendlyName), serial=$serState, uniqueId=$uidState)." | Out-File -FilePath $log -Append -Encoding utf8
+
+  $preProblem = Get-ValidatedDiskIdentityProblem $currentDisk $targetDiskNo $script:validatedDiskSerial $script:validatedDiskUniqueId $script:validatedDiskSize $script:validatedDiskName
+  if ($preProblem) {
+    $script:lastDiskpartDiagnostic = "select disk $targetDiskNo falhou; discoAindaExiste=sim; revalidacao_falhou=$preProblem"
+    "Revalidacao do disco $targetDiskNo falhou ($preProblem); repeticao bloqueada por seguranca." | Out-File -FilePath $log -Append -Encoding utf8
+    return $false
+  }
+
+  "Disco $targetDiskNo ainda existe no Windows; executando diskpart rescan e revalidando antes de repetir uma vez..." | Out-File -FilePath $log -Append -Encoding utf8
+  $scanRes = Invoke-DiskpartRaw @('rescan', 'list disk') -Quiet
+  "Diskpart list disk apos rescan: $(Format-DiskpartListDiskSummary $scanRes.Output)" | Out-File -FilePath $log -Append -Encoding utf8
+  Start-Sleep -Milliseconds 500
+  Update-Disk -Number $targetDiskNo -ErrorAction SilentlyContinue
+
+  $postDisk = Get-Disk -Number $targetDiskNo -ErrorAction SilentlyContinue
+  if ($null -eq $postDisk) {
+    $script:lastDiskpartDiagnostic = "select disk $targetDiskNo falhou; discoAindaExiste=sim_antes_rescan_nao_apos_rescan"
+    "Apos rescan, o disco $targetDiskNo nao existe mais para o Windows; repeticao cancelada." | Out-File -FilePath $log -Append -Encoding utf8
+    return $false
+  }
+
+  $postProblem = Get-ValidatedDiskIdentityProblem $postDisk $targetDiskNo $script:validatedDiskSerial $script:validatedDiskUniqueId $script:validatedDiskSize $script:validatedDiskName
+  if ($postProblem) {
+    $script:lastDiskpartDiagnostic = "select disk $targetDiskNo falhou; discoAindaExiste=sim; revalidacao_apos_rescan_falhou=$postProblem"
+    "Apos rescan, a revalidacao do disco $targetDiskNo falhou ($postProblem); repeticao bloqueada por seguranca." | Out-File -FilePath $log -Append -Encoding utf8
+    return $false
+  }
+
+  "Disco $targetDiskNo revalidado apos rescan (mesmo numero, barramento USB e identidade); repetindo diskpart uma vez..." | Out-File -FilePath $log -Append -Encoding utf8
+  return $true
+}
+
+function Invoke-DiskpartScript([string[]]$commands) {
+  $script:lastDiskpartDiagnostic = ''
+  $res = Invoke-DiskpartRaw $commands
+  if ($res.Ok) { return $true }
+
+  if (Test-DiskpartSelectDiskFailure $res.Output) {
+    $cmdDiskNo = Get-DiskpartSelectDiskNumber $commands
+    if ($cmdDiskNo -gt 0 -and $cmdDiskNo -eq $script:validatedDiskNo) {
+      if (Diagnose-And-PrepareDiskpartRetry $cmdDiskNo) {
+        # O 'rescan' ja atualizou o VDS antes da revalidacao do serial; repetir direto
+        # com $commands evita reenumeracao apos a checagem de identidade.
+        $retryRes = Invoke-DiskpartRaw $commands
+        if ($retryRes.Ok) {
+          $script:lastDiskpartDiagnostic = ''
+          "Diskpart recuperado apos rescan no disco $cmdDiskNo." | Out-File -FilePath $log -Append -Encoding utf8
+          return $true
+        }
+        $stillSelectFail = Test-DiskpartSelectDiskFailure $retryRes.Output
+        $selectFlag = if ($stillSelectFail) { 'sim' } else { 'nao' }
+        $script:lastDiskpartDiagnostic = "select disk $cmdDiskNo falhou; discoAindaExiste=sim; revalidado=sim; repeticao_apos_rescan_falhou=sim; select_ainda_falha=$selectFlag"
+        "Repeticao do diskpart apos rescan no disco $cmdDiskNo tambem falhou (codigo $($retryRes.ExitCode), selectAindaFalha=$selectFlag)." | Out-File -FilePath $log -Append -Encoding utf8
+      }
+    }
+  }
+  return $false
 }
 
 # O Xbox 360 so le FAT32 em disco MBR com particao unica: em GPT, ou com uma segunda particao
@@ -413,6 +595,11 @@ try {
   if ([Math]::Abs([double]$partition.Size - [double]$expectedVolumeBytes) -gt $tolerance) {
     throw "A capacidade da partição mudou antes da formatação."
   }
+  $script:validatedDiskNo = $diskNo
+  $script:validatedDiskSerial = ([string]$disk.SerialNumber).Trim()
+  $script:validatedDiskUniqueId = ([string]$disk.UniqueId).Trim()
+  $script:validatedDiskName = ([string]$disk.FriendlyName).Trim()
+  $script:validatedDiskSize = [int64]$disk.Size
   "Volume GUID validado: $currentVolumeGuid" | Out-File -FilePath $log -Append -Encoding utf8
   "Disco USB validado: $diskNo ($($disk.FriendlyName))" | Out-File -FilePath $log -Append -Encoding utf8
   "Layout de chegada: $($disk.PartitionStyle), $($arrivalPartitions.Count) particao(oes), tipo $($partition.MbrType), offset $($partition.Offset), setor $($disk.LogicalSectorSize)" | Out-File -FilePath $log -Append -Encoding utf8
@@ -485,6 +672,9 @@ try {
         "assign letter=${letter}"
       )
       $dpOk = Invoke-DiskpartScript $dpCmds
+      if (-not $dpOk -and $script:lastDiskpartDiagnostic) {
+        throw "Falha ao recriar particao no disco $diskNo via diskpart ($($script:lastDiskpartDiagnostic))."
+      }
       if ($dpOk) {
         Start-Sleep -Milliseconds 500
         $chkVol = Get-Volume -DriveLetter '${letter}' -ErrorAction SilentlyContinue
@@ -508,6 +698,9 @@ try {
           "assign letter=${letter}"
         )
         $dpNtfsOk = Invoke-DiskpartScript $dpCmdsNtfs
+        if (-not $dpNtfsOk -and $script:lastDiskpartDiagnostic) {
+          throw "Falha ao recriar particao no disco $diskNo via diskpart ($($script:lastDiskpartDiagnostic))."
+        }
         if ($dpNtfsOk) {
           Start-Sleep -Milliseconds 500
           if ($exePath -and (Test-Path $exePath)) {
@@ -564,7 +757,8 @@ try {
       & $mountvol '${letter}:\' '/D' 2>$null
       $dpOk = Invoke-DiskpartScript $rawPartitionCmds
       if (-not $dpOk) {
-        throw "Falha ao recriar particao no disco $diskNo via diskpart."
+        $dpSuffix = if ($script:lastDiskpartDiagnostic) { " ($($script:lastDiskpartDiagnostic))" } else { '' }
+        throw "Falha ao recriar particao no disco $diskNo via diskpart$dpSuffix."
       }
       $recreated = $true
       Start-Sleep -Milliseconds 1500
@@ -580,6 +774,8 @@ try {
         $recreated = $true
         Start-Sleep -Milliseconds 1500
         $success = Invoke-Fat32FormatTool '${letter}' $exePath
+      } elseif ($script:lastDiskpartDiagnostic) {
+        throw "Falha ao recriar particao no disco $diskNo via diskpart ($($script:lastDiskpartDiagnostic))."
       }
     }
 
@@ -805,7 +1001,7 @@ async function formatWindowsFat32(
     writePowerShellScript(ps1Path, innerScript);
 
     const { code, cancelled } = await runPs1Elevated(ps1Path);
-    const detail = readLogTail(logPath);
+    const detail = readLogTail(logPath, 2500);
 
     if (cancelled) {
       throw new Error("Formatação cancelada (a elevação de Administrador foi negada).");
@@ -820,7 +1016,12 @@ async function formatWindowsFat32(
         detail || "A formatação falhou. Feche outros programas usando o dispositivo e tente novamente.",
       );
     }
-    partitionBytes = readFormattedPartitionBytes(readLogTail(logPath, Number.POSITIVE_INFINITY));
+    const fullLog = readLogTail(logPath, Number.POSITIVE_INFINITY);
+    partitionBytes = readFormattedPartitionBytes(fullLog);
+    const diskpartRecovery = readDiskpartRescanRecovery(fullLog);
+    if (diskpartRecovery) {
+      appendAppEvent("BADAVATAR", `formatacao ${letter}: ${diskpartRecovery}`);
+    }
   } finally {
     for (const p of [ps1Path, logPath]) {
       try { fs.unlinkSync(p); } catch { /* best-effort cleanup */ }

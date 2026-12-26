@@ -74,6 +74,7 @@ contextBridge.exposeInMainWorld("godsendApi", {
   getQueue:                 () => ipcRenderer.invoke("xbox:get-queue"),
   removeFromQueue:          (game: string) => ipcRenderer.invoke("xbox:remove-queue-item", game),
   retryQueueItem:           (game: string) => ipcRenderer.invoke("xbox:retry-queue-item", game),
+  adoptQueueLocalDevice:    (localRoot: string) => ipcRenderer.invoke("xbox:adopt-queue-device", localRoot),
   getDataStatus:            () => ipcRenderer.invoke("data:status"),
   clearLocalData:           () => ipcRenderer.invoke("data:clear"),
   getAria2ListenPort:       () => ipcRenderer.invoke("config:get-aria2-listen-port"),
@@ -140,6 +141,8 @@ contextBridge.exposeInMainWorld("godsendApi", {
   toolsBadAvatarPreview:    (payload: any) => ipcRenderer.invoke("tools:badavatar-preview", payload),
   toolsBadAvatarPreviewCancel: () => ipcRenderer.invoke("tools:badavatar-preview-cancel"),
   toolsBadAvatarPrepare:    (payload: any) => ipcRenderer.invoke("tools:badavatar-prepare", payload),
+  toolsSendSupportDiagnostics: (payload?: { area?: string; driveRoot?: string; summary?: string }) =>
+    ipcRenderer.invoke("tools:send-support-diagnostics", payload),
   toolsXeniaListDrives:     (options?: { fresh?: boolean }) => ipcRenderer.invoke("tools:xenia-list-drives", options),
   toolsXeniaPrepare:        (payload: any) => ipcRenderer.invoke("tools:xenia-prepare", payload),
   toolsXeniaRepairPermissions: (payload: any) => ipcRenderer.invoke("tools:xenia-repair-permissions", payload),

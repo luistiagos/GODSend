@@ -414,4 +414,36 @@ export function register(ipcMain: IpcMain): void {
       });
     });
   });
+
+  ipcMain.handle("xbox:adopt-queue-device", async (_event, localRoot: string) => {
+    const root = String(localRoot || "").trim();
+    if (!root) {
+      return {
+        ok: false,
+        error: "Não foi possível identificar o dispositivo de destino. Reconecte o pendrive ou HD e tente novamente.",
+      };
+    }
+    try {
+      const res = await backendGetWithStatus(`/queue/adopt-device?local_root=${encodeURIComponent(root)}`);
+      const failure = backendFailureReason(res);
+      if (failure) {
+        appendAppEvent("QUEUE", `xbox:adopt-queue-device (${root}) falhou (HTTP ${res.status}): ${failure}`);
+        return {
+          ok: false,
+          error: formatErrorForUser(failure, { area: "queue", driveRoot: root, isLocal: true }),
+        };
+      }
+      try {
+        return { ok: true, ...JSON.parse(res.body) };
+      } catch {
+        return { ok: true, data: res.body };
+      }
+    } catch (err: unknown) {
+      appendAppEvent("QUEUE", `xbox:adopt-queue-device (${root}) error: ${errorMessage(err)}`);
+      return {
+        ok: false,
+        error: formatErrorForUser(err, { area: "queue", driveRoot: root, isLocal: true }),
+      };
+    }
+  });
 }

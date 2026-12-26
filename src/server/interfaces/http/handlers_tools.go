@@ -335,3 +335,26 @@ func (d *Deps) handleToolsWindowsUSBFlush(w stdhttp.ResponseWriter, r *stdhttp.R
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(res)
 }
+
+// POST /tools/windows-usb-verify  (body JSON usb.VerifyRequest)
+// Normalizes DOS attributes (+H/+S/+R), flushes file/volume/directory buffers,
+// and reads back every expected file with FILE_FLAG_NO_BUFFERING (4 KiB
+// sector-aligned buffer) to verify physical storage without PowerShell.
+func (d *Deps) handleToolsWindowsUSBVerify(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	if r.Method != stdhttp.MethodPost {
+		jsonError(w, 405, "POST required")
+		return
+	}
+	var req usb.VerifyRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		jsonError(w, 400, "invalid verify request payload")
+		return
+	}
+	if strings.TrimSpace(req.RootPath) == "" {
+		jsonError(w, 400, "missing rootPath")
+		return
+	}
+	res := usb.VerifyWindowsUSBFiles(req)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(res)
+}

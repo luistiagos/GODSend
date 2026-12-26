@@ -143,6 +143,24 @@ func (a *App) SetQueueJobDownload(game, urlStr, path string) {
 	a.saveQueueJobLocked(job)
 }
 
+// UpdateQueueJobConnection updates the persisted destination connection for an
+// existing durable queue record (e.g. when the user adopts a newly formatted
+// or replacement local drive for the entire queue).
+func (a *App) UpdateQueueJobConnection(game string, conn models.XboxConnection) {
+	if a.QueueDir == "" || game == "" {
+		return
+	}
+	queueStoreMu.Lock()
+	defer queueStoreMu.Unlock()
+	job, ok := a.loadQueueJobLocked(game)
+	if !ok {
+		return
+	}
+	copyConn := conn
+	job.Connection = &copyConn
+	a.saveQueueJobLocked(job)
+}
+
 // DeleteQueueJob drops the record: the job finished, or the user removed it.
 func (a *App) DeleteQueueJob(game string) {
 	if a.QueueDir == "" || game == "" {

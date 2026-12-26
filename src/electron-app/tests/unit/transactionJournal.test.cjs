@@ -10,6 +10,7 @@ const {
   createTransactionJournal,
   journalEntriesMatchPlan,
   loadTransactionJournal,
+  transitionJournalEntries,
   transitionJournalEntry,
   transitionTransactionState,
   verifyTransactionJournal,
@@ -143,4 +144,78 @@ test("adota diário com planHash diferente quando entradas conferem", async (t) 
   const adopted = adoptJournalForPlan(journal, plan);
   assert.equal(adopted.planHash, plan.planHash);
   assert.doesNotThrow(() => verifyTransactionJournalAgainstPlan(adopted, plan));
+});
+
+test("writeTransactionJournal retenta rename em erro transitorio ENOENT/EPERM do FAT32 sem atrasar primeira escrita", async (t) => {
+  const plan = await makePlan(t);
+  const journalRoot = temp(t, "xbox360-journal-retry-");
+  const journal = createTransactionJournal(plan);
+  let currentToPrevAttempts = 0;
+  let nextRenameAttempts = 0;
+  await writeTransactionJournal(journalRoot, journal, {
+    retryDelayMs: 5,
+    rename: async (from, to) => {
+      if (to.endsWith(".previous.json")) {
+        currentToPrevAttempts++;
+      }
+      if (from.endsWith(".next.json")) {
+        nextRenameAttempts++;
+        if (nextRenameAttempts === 1) {
+          const err = new Error("ENOENT transient lock");
+          err.code = "ENOENT";
+          throw err;
+        }
+      }
+      return fs.promises.rename(from, to);
+    },
+  });
+  // First write: current does not exist yet -> ENOENT on current->previous must not retry!
+  assert.equal(currentToPrevAttempts, 1);
+  assert.equal(nextRenameAttempts, 2);
+  const loaded = await loadTransactionJournal(journalRoot, TRANSACTION_ID);
+  assert.equal(loaded.journalHash, journal.journalHash);
+});
+
+test("transitionJournalEntries aplica lote em uma unica assinatura preservando monotonicidade e imutabilidade", async (t) => {
+  const sourceRoot = temp(t, "xbox360-journal-batch-source-");
+  const files = ["Aurora/a.xex", "Aurora/b.xex", "launch.ini"].map((rel, i) => {
+    const p = path.join(sourceRoot, `f${i}.bin`);
+    const buf = Buffer.from(`payload-${i}`);
+    fs.writeFileSync(p, buf);
+    return {
+      sourcePath: p,
+      relativePath: rel,
+      sizeBytes: buf.length,
+      sha256: crypto.createHash("sha256").update(buf).digest("hex"),
+    };
+  });
+  const plan = await buildTransactionalWritePlan(
+    {
+      sourceRoot,
+      deviceFingerprint: DEVICE_FINGERPRINT,
+      manifestId: "test.production",
+      manifestRelease: "0.1.0",
+      entries: files,
+    },
+    new Date("2026-06-22T12:00:00.000Z"),
+    TRANSACTION_ID,
+  );
+
+  let journal = transitionTransactionState(createTransactionJournal(plan), "staging");
+  const stagedUpdates = new Map(plan.entries.map((e) => [e.entryId, "staged"]));
+  journal = transitionJournalEntries(journal, stagedUpdates);
+  assert.equal(Object.isFrozen(journal), true);
+  assert.doesNotThrow(() => verifyTransactionJournal(journal));
+  assert.equal(journal.entries.every((e) => e.status === "staged"), true);
+
+  // Regressao continua recusada mesmo em lote.
+  assert.throws(
+    () => transitionJournalEntries(journal, new Map([[plan.entries[0].entryId, "pending"]])),
+    /transição de arquivo inválida/i,
+  );
+  // Entrada inexistente tambem e recusada.
+  assert.throws(
+    () => transitionJournalEntries(journal, new Map([["f".repeat(64), "committed"]])),
+    /não pertence ao diário/i,
+  );
 });

@@ -1,17 +1,18 @@
 import fs from "fs";
 import { promises as fsPromises } from "fs";
 import path from "path";
-import { pipeline } from "stream/promises";
 import { hashFileSha256 } from "./secureComponentStaging";
 import {
   adoptJournalForPlan,
+  canTransitionJournalEntryStatus,
   createTransactionJournal,
   journalEntriesMatchPlan,
   loadTransactionJournal,
-  transitionJournalEntry,
+  transitionJournalEntries,
   transitionTransactionState,
   verifyTransactionJournalAgainstPlan,
   writeTransactionJournal,
+  type TransactionEntryStatus,
   type TransactionJournal,
 } from "./transactionJournal";
 import {
@@ -38,6 +39,10 @@ export class SimulatedInterruptionError extends Error {
   }
 }
 
+const JOURNAL_BATCH_ENTRIES = 25;
+const JOURNAL_BATCH_INTERVAL_MS = 15_000;
+const COPY_BUFFER_BYTES = 1024 * 1024; // 1 MiB reusable buffer (safe on 32-bit Electron)
+
 export interface SimulatedWriterOptions {
   revalidateTarget: () => Promise<void>;
   onProgress?: (progress: TransactionalWriterProgress) => void;
@@ -45,6 +50,8 @@ export interface SimulatedWriterOptions {
     point: SimulationFaultPoint,
     entry?: TransactionalWritePlanEntry,
   ) => void | Promise<void>;
+  /** Override journal batch size for tests (defaults to 25 entries). */
+  journalBatchEntries?: number;
 }
 
 export interface TransactionalWriterProgress {
@@ -60,6 +67,8 @@ export interface SimulatedWriterResult {
   resumed: boolean;
   reusedFiles: number;
   writtenFiles: number;
+  writtenBytes?: number;
+  journalWriteCount?: number;
 }
 
 function resolveInside(root: string, relativePath: string): string {
@@ -159,6 +168,16 @@ async function fileMatches(filePath: string, entry: TransactionalWritePlanEntry)
   }
 }
 
+async function fileQuickMatches(filePath: string, entry: TransactionalWritePlanEntry): Promise<boolean> {
+  try {
+    const stat = await fsPromises.lstat(filePath);
+    return stat.isFile() && !stat.isSymbolicLink() && stat.size === entry.sizeBytes;
+  } catch (error: any) {
+    if (error?.code === "ENOENT") return false;
+    throw error;
+  }
+}
+
 async function pathExists(filePath: string): Promise<boolean> {
   try {
     await fsPromises.lstat(filePath);
@@ -174,21 +193,43 @@ async function copyAndVerify(
   stagedPath: string,
   simulationRoot: string,
   revalidate: () => Promise<void>,
+  copyBuffer: Buffer,
 ): Promise<void> {
   await ensureSafeDirectory(simulationRoot, path.dirname(stagedPath), revalidate);
   const partialPath = `${stagedPath}.partial`;
   await revalidate();
   await fsPromises.rm(partialPath, { force: true });
   try {
-    await pipeline(
-      fs.createReadStream(entry.sourcePath),
-      fs.createWriteStream(partialPath, { flags: "wx", mode: 0o600 }),
-    );
-    const handle = await fsPromises.open(partialPath, "r+");
+    // Open destination once with "wx" and flush on the same handle before closing:
+    // preserves per-file sync durability while avoiding a second open/close + AV scan cycle.
+    const srcHandle = await fsPromises.open(entry.sourcePath, "r");
+    let dstHandle: fsPromises.FileHandle | null = null;
+    let copySucceeded = false;
     try {
-      await handle.sync();
+      dstHandle = await fsPromises.open(partialPath, "wx", 0o600);
+      while (true) {
+        const { bytesRead } = await srcHandle.read(copyBuffer, 0, copyBuffer.length, null);
+        if (bytesRead <= 0) break;
+        let offset = 0;
+        while (offset < bytesRead) {
+          const { bytesWritten } = await dstHandle.write(copyBuffer, offset, bytesRead - offset, null);
+          if (bytesWritten <= 0) {
+            throw new Error(`Escrita interrompida ao copiar ${entry.relativePath}.`);
+          }
+          offset += bytesWritten;
+        }
+      }
+      await dstHandle.sync();
+      copySucceeded = true;
     } finally {
-      await handle.close();
+      const [dstClose, srcClose] = await Promise.allSettled([
+        dstHandle ? dstHandle.close() : Promise.resolve(),
+        srcHandle.close(),
+      ]);
+      if (copySucceeded) {
+        if (dstClose.status === "rejected") throw dstClose.reason;
+        if (srcClose.status === "rejected") throw srcClose.reason;
+      }
     }
     if (!(await fileMatches(partialPath, entry))) {
       throw new Error(`Falha de verificação ao copiar ${entry.relativePath}.`);
@@ -252,9 +293,10 @@ async function loadOrCreateJournal(
     if (journal.state === "completed") {
       if (await completedPlanStillMatchesTarget(root, plan)) {
         let completed = transitionTransactionState(createTransactionJournal(plan), "staging");
-        for (const entry of plan.entries) {
-          completed = transitionJournalEntry(completed, entry.entryId, "committed");
-        }
+        completed = transitionJournalEntries(
+          completed,
+          new Map(plan.entries.map((entry) => [entry.entryId, "committed" as const])),
+        );
         completed = transitionTransactionState(completed, "committing");
         completed = transitionTransactionState(completed, "completed");
         await persistJournal(paths, completed, revalidate);
@@ -361,6 +403,66 @@ async function executeTransactionalWrite(
   let { journal, resumed } = await loadOrCreateJournal(root, plan, paths, options.revalidateTarget);
   let reusedFiles = 0;
   let writtenFiles = 0;
+  let writtenBytes = 0;
+  const batchLimit = Math.max(1, options.journalBatchEntries ?? JOURNAL_BATCH_ENTRIES);
+  let dirtyEntries = 0;
+  let lastPersistAt = Date.now();
+  let journalWriteCount = resumed ? 0 : 1;
+  const copyBuffer = Buffer.allocUnsafe(COPY_BUFFER_BYTES);
+  const stagedInThisRun = new Set<string>();
+  const entryStatusById = new Map<string, TransactionEntryStatus>();
+  const pendingEntryUpdates = new Map<string, TransactionEntryStatus>();
+
+  const syncInMemoryJournalState = (currentJournal: TransactionJournal): void => {
+    entryStatusById.clear();
+    pendingEntryUpdates.clear();
+    for (const item of currentJournal.entries) {
+      entryStatusById.set(item.entryId, item.status);
+    }
+  };
+  syncInMemoryJournalState(journal);
+
+  const getEntryStatus = (entryId: string): TransactionEntryStatus => {
+    const status = entryStatusById.get(entryId);
+    if (!status) throw new Error("A entrada não pertence ao diário transacional.");
+    return status;
+  };
+
+  const recordEntryTransition = (entryId: string, nextStatus: TransactionEntryStatus): void => {
+    const current = getEntryStatus(entryId);
+    if (!canTransitionJournalEntryStatus(current, nextStatus)) {
+      throw new Error(`Transição de arquivo inválida: ${current} -> ${nextStatus}.`);
+    }
+    // If this entry already has an un-flushed transition in pendingEntryUpdates (e.g. pending ->
+    // staged followed immediately by staged -> backup-created during resumed committing), flush
+    // the intermediate step first so transitionJournalEntries sees every valid direct edge.
+    if (pendingEntryUpdates.has(entryId)) {
+      flushPendingEntryUpdates();
+    }
+    entryStatusById.set(entryId, nextStatus);
+    pendingEntryUpdates.set(entryId, nextStatus);
+  };
+
+  const flushPendingEntryUpdates = (): void => {
+    if (pendingEntryUpdates.size === 0) return;
+    journal = transitionJournalEntries(journal, pendingEntryUpdates);
+    pendingEntryUpdates.clear();
+  };
+
+  const persistNow = async (): Promise<void> => {
+    flushPendingEntryUpdates();
+    await persistJournal(paths, journal, options.revalidateTarget);
+    journalWriteCount++;
+    dirtyEntries = 0;
+    lastPersistAt = Date.now();
+  };
+
+  const maybePersist = async (): Promise<void> => {
+    dirtyEntries++;
+    if (dirtyEntries >= batchLimit || Date.now() - lastPersistAt >= JOURNAL_BATCH_INTERVAL_MS) {
+      await persistNow();
+    }
+  };
 
   try {
     if (!resumed) await options.faultInjector?.("after-journal-created");
@@ -369,17 +471,22 @@ async function executeTransactionalWrite(
         await options.revalidateTarget();
         await fsPromises.rm(paths.stagingRoot, { recursive: true, force: true });
         await fsPromises.rm(paths.backupRoot, { recursive: true, force: true });
-        return { journal, resumed: true, reusedFiles: plan.entries.length, writtenFiles: 0 };
+        return { journal, resumed: true, reusedFiles: plan.entries.length, writtenFiles: 0, writtenBytes: 0, journalWriteCount };
       }
       await resetCompletedJournalForRepair(root, paths, plan, options.revalidateTarget);
       ({ journal, resumed } = await loadOrCreateJournal(root, plan, paths, options.revalidateTarget));
+      syncInMemoryJournalState(journal);
+      journalWriteCount++;
+      dirtyEntries = 0;
+      lastPersistAt = Date.now();
     }
     if (journal.state === "failed") {
       throw new Error("Uma transação marcada como falha não pode ser retomada; crie um novo plano.");
     }
     if (journal.state === "planned") {
+      flushPendingEntryUpdates();
       journal = transitionTransactionState(journal, "staging");
-      await persistJournal(paths, journal, options.revalidateTarget);
+      await persistNow();
     }
 
     if (journal.state === "staging") {
@@ -392,10 +499,10 @@ async function executeTransactionalWrite(
           totalFiles: plan.entries.length,
           relativePath: entry.relativePath,
         });
-        let journalEntry = journal.entries.find((item) => item.entryId === entry.entryId)!;
+        const entryStatus = getEntryStatus(entry.entryId);
         const targetPath = resolveInside(root, entry.relativePath);
         const stagedPath = resolveInside(paths.stagingRoot, entry.relativePath);
-        if (journalEntry.status === "committed") {
+        if (entryStatus === "committed") {
           if (!(await fileMatches(targetPath, entry))) {
             throw new Error(`Arquivo confirmado não confere: ${entry.relativePath}.`);
           }
@@ -403,24 +510,26 @@ async function executeTransactionalWrite(
           continue;
         }
         if (await fileMatches(targetPath, entry)) {
-          if (journalEntry.status === "pending" || journalEntry.status === "staged") {
-            journal = transitionJournalEntry(journal, entry.entryId, "committed");
-            await persistJournal(paths, journal, options.revalidateTarget);
+          if (entryStatus === "pending" || entryStatus === "staged") {
+            recordEntryTransition(entry.entryId, "committed");
+            await maybePersist();
           }
           reusedFiles++;
           continue;
         }
         if (!(await fileMatches(stagedPath, entry))) {
-          await copyAndVerify(entry, stagedPath, root, options.revalidateTarget);
+          await copyAndVerify(entry, stagedPath, root, options.revalidateTarget, copyBuffer);
+          stagedInThisRun.add(entry.entryId);
         }
-        if (journalEntry.status === "pending") {
-          journal = transitionJournalEntry(journal, entry.entryId, "staged");
-          await persistJournal(paths, journal, options.revalidateTarget);
+        if (entryStatus === "pending") {
+          recordEntryTransition(entry.entryId, "staged");
+          await maybePersist();
         }
         await options.faultInjector?.("after-entry-staged", entry);
       }
+      flushPendingEntryUpdates();
       journal = transitionTransactionState(journal, "committing");
-      await persistJournal(paths, journal, options.revalidateTarget);
+      await persistNow();
     }
 
     if (journal.state !== "committing") throw new Error(`Estado inesperado para commit: ${journal.state}.`);
@@ -433,57 +542,77 @@ async function executeTransactionalWrite(
         totalFiles: plan.entries.length,
         relativePath: entry.relativePath,
       });
-      let journalEntry = journal.entries.find((item) => item.entryId === entry.entryId)!;
+      let entryStatus = getEntryStatus(entry.entryId);
       const targetPath = resolveInside(root, entry.relativePath);
       const stagedPath = resolveInside(paths.stagingRoot, entry.relativePath);
       const backupPath = resolveInside(paths.backupRoot, entry.relativePath);
-      if (journalEntry.status === "committed") {
+      if (entryStatus === "committed") {
         if (!(await fileMatches(targetPath, entry))) {
           throw new Error(`Arquivo confirmado não confere: ${entry.relativePath}.`);
         }
         continue;
       }
       if (await fileMatches(targetPath, entry)) {
-        journal = transitionJournalEntry(journal, entry.entryId, "committed");
-        await persistJournal(paths, journal, options.revalidateTarget);
+        recordEntryTransition(entry.entryId, "committed");
+        await maybePersist();
         await options.faultInjector?.("after-entry-committed", entry);
         continue;
       }
-      if (journalEntry.status === "pending") {
+      if (entryStatus === "pending") {
         if (!(await fileMatches(stagedPath, entry))) {
-          await copyAndVerify(entry, stagedPath, root, options.revalidateTarget);
+          await copyAndVerify(entry, stagedPath, root, options.revalidateTarget, copyBuffer);
+          stagedInThisRun.add(entry.entryId);
         }
-        journal = transitionJournalEntry(journal, entry.entryId, "staged");
-        await persistJournal(paths, journal, options.revalidateTarget);
-        journalEntry = journal.entries.find((item) => item.entryId === entry.entryId)!;
+        recordEntryTransition(entry.entryId, "staged");
+        await maybePersist();
+        entryStatus = "staged";
       }
-      if (journalEntry.status === "staged") {
+      if (entryStatus === "staged") {
+        if (stagedInThisRun.has(entry.entryId) && !(await fileQuickMatches(stagedPath, entry))) {
+          stagedInThisRun.delete(entry.entryId);
+        }
         if (await pathExists(targetPath)) {
           const targetStat = await fsPromises.lstat(targetPath);
           if (!targetStat.isFile() || targetStat.isSymbolicLink()) {
             throw new Error(`Destino existente não é arquivo regular: ${entry.relativePath}.`);
+          }
+          // Before moving an existing user/system file to backup, ensure stagedPath is intact
+          // (if AV removed or truncated it since staging, re-copy first before displacing targetPath).
+          if (!stagedInThisRun.has(entry.entryId) && !(await fileMatches(stagedPath, entry))) {
+            await copyAndVerify(entry, stagedPath, root, options.revalidateTarget, copyBuffer);
+            stagedInThisRun.add(entry.entryId);
           }
           await ensureSafeDirectory(root, path.dirname(backupPath), options.revalidateTarget);
           if (!(await pathExists(backupPath))) {
             await options.revalidateTarget();
             await fsPromises.rename(targetPath, backupPath);
           }
-          journal = transitionJournalEntry(journal, entry.entryId, "backup-created");
-          await persistJournal(paths, journal, options.revalidateTarget);
+          recordEntryTransition(entry.entryId, "backup-created");
+          // Persist immediately whenever an existing user/system file is moved to backup.
+          await persistNow();
           await options.faultInjector?.("after-backup-created", entry);
-          journalEntry = journal.entries.find((item) => item.entryId === entry.entryId)!;
+          entryStatus = "backup-created";
         }
       }
-      if (journalEntry.status !== "staged" && journalEntry.status !== "backup-created") {
-        throw new Error(`Estado inesperado para ${entry.relativePath}: ${journalEntry.status}.`);
+      if (entryStatus !== "staged" && entryStatus !== "backup-created") {
+        throw new Error(`Estado inesperado para ${entry.relativePath}: ${entryStatus}.`);
       }
-      if (!(await fileMatches(stagedPath, entry))) {
+      // For entries copied and hash-verified during this same run, skip the redundant pre-rename
+      // SHA-256 read on stagedPath (a fast lstat verifies existence + size); post-rename
+      // fileMatches(targetPath) still validates every promoted file and rolls back backup on mismatch.
+      // Resumed runs always have an empty stagedInThisRun and run the full pre-rename SHA-256 check.
+      const stagedReady = stagedInThisRun.has(entry.entryId)
+        ? await fileQuickMatches(stagedPath, entry)
+        : await fileMatches(stagedPath, entry);
+      if (!stagedReady) {
+        stagedInThisRun.delete(entry.entryId);
         if (await fileMatches(targetPath, entry)) {
-          journal = transitionJournalEntry(journal, entry.entryId, "committed");
-          await persistJournal(paths, journal, options.revalidateTarget);
+          recordEntryTransition(entry.entryId, "committed");
+          await maybePersist();
           continue;
         }
-        await copyAndVerify(entry, stagedPath, root, options.revalidateTarget);
+        await copyAndVerify(entry, stagedPath, root, options.revalidateTarget, copyBuffer);
+        stagedInThisRun.add(entry.entryId);
       }
       await ensureSafeDirectory(root, path.dirname(targetPath), options.revalidateTarget);
       await options.revalidateTarget();
@@ -495,14 +624,16 @@ async function executeTransactionalWrite(
         if (await pathExists(backupPath)) await fsPromises.rename(backupPath, targetPath);
         throw new Error(`Falha de verificação após promover ${entry.relativePath}.`);
       }
-      journal = transitionJournalEntry(journal, entry.entryId, "committed");
-      await persistJournal(paths, journal, options.revalidateTarget);
+      recordEntryTransition(entry.entryId, "committed");
+      await maybePersist();
       writtenFiles++;
+      writtenBytes += entry.sizeBytes;
       await options.faultInjector?.("after-entry-committed", entry);
     }
 
+    flushPendingEntryUpdates();
     journal = transitionTransactionState(journal, "completed");
-    await persistJournal(paths, journal, options.revalidateTarget);
+    await persistNow();
     await options.faultInjector?.("after-completed");
     await options.revalidateTarget();
     await fsPromises.rm(paths.stagingRoot, { recursive: true, force: true });
@@ -513,9 +644,13 @@ async function executeTransactionalWrite(
       completedFiles: plan.entries.length,
       totalFiles: plan.entries.length,
     });
-    return { journal, resumed, reusedFiles, writtenFiles };
+    return { journal, resumed, reusedFiles, writtenFiles, writtenBytes, journalWriteCount };
   } catch (error: any) {
     if (error instanceof SimulatedInterruptionError) throw error;
+    // Best-effort flush of batched progress when aborting on a real error (if drive still answers).
+    if (dirtyEntries > 0 || pendingEntryUpdates.size > 0) {
+      await persistNow().catch(() => {});
+    }
     // Keep the last monotonic journal resumable. A transient unplug, permission
     // error or failed revalidation must never convert a recoverable transaction
     // into a terminal state while a backup may be holding the original file.

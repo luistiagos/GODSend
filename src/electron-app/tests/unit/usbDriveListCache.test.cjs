@@ -4,7 +4,10 @@ const fs = require("node:fs");
 
 const usbDevices = require("../../infrastructure/windowsUsbDeviceService.js");
 const {
+  getActiveUsbPreparationDriveRoot,
   invalidateUsbDriveListCache,
+  isDriveUnderActiveUsbPreparation,
+  isUsbPreparationActive,
   listFat32UsbDrives,
   setUsbPreparationActive,
 } = require("../../services/badAvatarUsbService.js");
@@ -127,3 +130,28 @@ test(
     assert.equal(enumerations, 14);
   },
 );
+
+test("setUsbPreparationActive: restringe supressao de varredura a unidade em preparo ativo", () => {
+  try {
+    setUsbPreparationActive(false);
+    assert.equal(isUsbPreparationActive(), false);
+    assert.equal(getActiveUsbPreparationDriveRoot(), null);
+    assert.equal(isDriveUnderActiveUsbPreparation("E:\\"), false);
+
+    setUsbPreparationActive(true, "e:");
+    assert.equal(isUsbPreparationActive(), true);
+    assert.equal(getActiveUsbPreparationDriveRoot(), "E:\\");
+    assert.equal(isDriveUnderActiveUsbPreparation("E:\\"), true);
+    assert.equal(isDriveUnderActiveUsbPreparation("e:/"), true);
+    assert.equal(isDriveUnderActiveUsbPreparation("F:\\"), false);
+
+    // Sem driveRoot explicito (ex.: disco bruto sem letra no fluxo Xenia): pausa todas as unidades.
+    setUsbPreparationActive(true);
+    assert.equal(isUsbPreparationActive(), true);
+    assert.equal(getActiveUsbPreparationDriveRoot(), null);
+    assert.equal(isDriveUnderActiveUsbPreparation("E:\\"), true);
+    assert.equal(isDriveUnderActiveUsbPreparation("F:\\"), true);
+  } finally {
+    setUsbPreparationActive(false);
+  }
+});

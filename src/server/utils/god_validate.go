@@ -185,6 +185,63 @@ func ValidateGODContentDir(contentDir, expectedTitleID string) (*GODPackageInfo,
 	}, nil
 }
 
+// ValidateGODPartInContentDir re-validates a single DataNNNN partition file
+// without re-reading the entire multi-gigabyte GOD set, producing the same
+// error format as ValidateGODContentDir for targeted readback diagnostics.
+func ValidateGODPartInContentDir(contentDir, expectedTitleID string, partIndex uint64) error {
+	expectedTitleID = strings.ToUpper(strings.TrimSpace(expectedTitleID))
+	if len(expectedTitleID) != 8 || !isHexName(expectedTitleID) {
+		return fmt.Errorf("GOD invalido: Title ID esperado %q", expectedTitleID)
+	}
+	var contentTypeName string
+	for _, candidate := range []string{"00007000", "00005000"} {
+		if st, err := os.Stat(filepath.Join(contentDir, candidate)); err == nil && st.IsDir() {
+			contentTypeName = candidate
+			break
+		}
+	}
+	if contentTypeName == "" {
+		return fmt.Errorf("GOD invalido: pasta 00007000/00005000 ausente em %s", contentDir)
+	}
+	typeDir := filepath.Join(contentDir, contentTypeName)
+	entries, err := os.ReadDir(typeDir)
+	if err != nil {
+		return fmt.Errorf("GOD invalido: ler %s: %w", typeDir, err)
+	}
+	var mediaID string
+	for _, entry := range entries {
+		if entry.IsDir() || strings.HasSuffix(strings.ToLower(entry.Name()), ".data") {
+			continue
+		}
+		name := strings.ToUpper(entry.Name())
+		if len(name) == 8 && isHexName(name) {
+			mediaID = name
+			break
+		}
+	}
+	if mediaID == "" {
+		return fmt.Errorf("GOD invalido: cabecalho LIVE ausente em %s", typeDir)
+	}
+	header, err := os.ReadFile(filepath.Join(typeDir, mediaID))
+	if err != nil || len(header) != conHeaderSz {
+		return fmt.Errorf("GOD invalido: cabecalho %s ilegivel", mediaID)
+	}
+	blockCount := uint64(header[0x0392])<<16 | uint64(header[0x0393])<<8 | uint64(header[0x0394])
+	partCount := uint64(binary.LittleEndian.Uint32(header[0x03a0:]))
+	if blockCount == 0 || partCount == 0 || partIndex >= partCount {
+		return fmt.Errorf("GOD invalido: parte Data%04d fora do intervalo (%d partes)", partIndex, partCount)
+	}
+	blocksInPart := uint64(godBlocksPerPart)
+	if partIndex == partCount-1 {
+		blocksInPart = blockCount - partIndex*godBlocksPerPart
+	}
+	partPath := filepath.Join(typeDir, mediaID+".data", fmt.Sprintf("Data%04d", partIndex))
+	if _, _, validateErr := validateGODPart(partPath, blocksInPart, partIndex == partCount-1); validateErr != nil {
+		return fmt.Errorf("GOD invalido: Data%04d: %w", partIndex, validateErr)
+	}
+	return nil
+}
+
 func validateGODPart(path string, blockCount uint64, isLastPart bool) (int64, [godHashListSz]byte, error) {
 	var mht [godHashListSz]byte
 	f, err := os.Open(path)

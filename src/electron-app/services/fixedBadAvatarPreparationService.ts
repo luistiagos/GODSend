@@ -112,7 +112,18 @@ export interface FixedPreparationResult {
   writtenFiles: number;
   reusedFiles: number;
   resumed: boolean;
+  durationMs?: number;
+  averageWriteBytesPerSec?: number;
+  verificationBypassedCache?: boolean;
+  volumeFlushed?: boolean;
+  verificationMethod?: string;
+  verificationWarning?: string;
+  slowDriveWarning?: string;
 }
+
+const SLOW_DRIVE_MIN_BYTES_PER_SEC = 1.5 * 1024 * 1024; // 1.5 MB/s
+const SLOW_DRIVE_DURATION_MS = 8 * 60 * 1000; // 8 minutos
+const MIN_POST_FLUSH_CHECK_BYTES = 50 * 1024 * 1024; // 50 MiB
 
 function assetsCandidates(): string[] {
   return [
@@ -747,24 +758,84 @@ export async function verifyWrittenBootFilesOnPhysicalFlash(
   entries: readonly CriticalFileExpectation[],
   deps: {
     verify?: (root: string, files: readonly CriticalFileExpectation[]) => Promise<PhysicalReadbackResult>;
+    report?: typeof reportError;
   } = {},
 ): Promise<PhysicalReadbackResult> {
   const critical = selectCriticalBootFiles(entries);
   const verify = deps.verify ?? verifyCriticalFilesPhysicalReadback;
+  const report = deps.report ?? reportError;
   const verification = await verify(driveRoot, critical);
   if (!verification.ok) {
     const summary = formatPhysicalReadbackFailureSummary(verification.failures);
     appendAppEvent(
       "BADAVATAR",
-      `verificacao fisica pos-gravacao FALHOU em ${driveRoot} (sem-cache=${verification.bypassedCache}): ${summary}`,
+      `verificacao fisica pos-gravacao FALHOU em ${driveRoot} (metodo=${verification.method || "?"}, sem-cache=${verification.bypassedCache}): ${summary}`,
     );
     throw new Error(`Falha na verificação física pós-gravação: ${summary}`);
   }
   appendAppEvent(
     "BADAVATAR",
-    `verificacao fisica pos-gravacao concluida em ${driveRoot}: ${verification.checkedCount}/${critical.length} arquivo(s) critico(s) validados (sem-cache=${verification.bypassedCache}, volume-flush=${verification.volumeFlushed === true}, atributos-limpos=${verification.clearedAttributeCount})`,
+    `verificacao fisica pos-gravacao concluida em ${driveRoot}: ${verification.checkedCount}/${critical.length} arquivo(s) critico(s) validados (metodo=${verification.method || "?"}, sem-cache=${verification.bypassedCache}, volume-flush=${verification.volumeFlushed === true}, atributos-limpos=${verification.clearedAttributeCount})`,
   );
+  if (!verification.bypassedCache || verification.volumeFlushed === false) {
+    const detail =
+      `Verificacao fisica degradada (metodo=${verification.method || "?"}, ` +
+      `sem-cache=${verification.bypassedCache}, volume-flush=${verification.volumeFlushed === true}, ` +
+      `arch=${process.arch}${verification.diagnosticError ? `, erro=${verification.diagnosticError}` : ""})`;
+    appendAppEvent("BADAVATAR", detail);
+    report(
+      "badavatar-verify-fallback",
+      "services/fixedBadAvatarPreparationService.ts",
+      "verifyWrittenBootFilesOnPhysicalFlash",
+      detail,
+      "",
+      [],
+      false,
+    );
+  }
   return verification;
+}
+
+/**
+ * Confere após o flush final que um volume recém-formatado não voltou praticamente vazio
+ * (ex.: controlador de pendrive defeituoso que perdeu os dados após o flush).
+ */
+export async function assertPostFlushVolumeNotEmpty(
+  driveRoot: string,
+  expectedTotalBytes: number,
+  formatted: boolean,
+  writtenFiles: number,
+  deps: {
+    readStatfs?: (root: string) => Promise<{ blocks: number; bfree: number; bsize: number }>;
+  } = {},
+): Promise<void> {
+  if (!formatted || writtenFiles <= 0 || expectedTotalBytes < MIN_POST_FLUSH_CHECK_BYTES) {
+    return;
+  }
+  const readStatfs = deps.readStatfs ?? (async (root: string) => fsPromises.statfs(root));
+  let stat: { blocks: number; bfree: number; bsize: number };
+  try {
+    stat = await readStatfs(driveRoot);
+  } catch (err: any) {
+    appendAppEvent("BADAVATAR", `conferencia pos-flush de espaco ocupado indisponivel em ${driveRoot}: ${err?.message || String(err)}`);
+    return;
+  }
+  const totalBytes = Number(stat.blocks) * Number(stat.bsize);
+  const freeBytes = Number(stat.bfree) * Number(stat.bsize);
+  if (!Number.isFinite(totalBytes) || totalBytes <= 0 || !Number.isFinite(freeBytes) || freeBytes < 0) {
+    return;
+  }
+  const usedBytes = Math.max(0, totalBytes - freeBytes);
+  const minimumExpectedUsed = Math.floor(expectedTotalBytes * 0.5);
+  appendAppEvent(
+    "BADAVATAR",
+    `conferencia pos-flush de espaco em ${driveRoot}: usado=${usedBytes} bytes (esperado>=${minimumExpectedUsed}, total=${totalBytes}, livre=${freeBytes})`,
+  );
+  if (usedBytes < minimumExpectedUsed) {
+    throw new Error(
+      `Falha na verificação física pós-gravação: volume aparenta vazio após flush (usado=${usedBytes} bytes, esperado>=${minimumExpectedUsed} bytes).`,
+    );
+  }
 }
 
 /**
@@ -1063,6 +1134,10 @@ async function runFixedPreparation(
       entries,
     }, new Date(manifest.createdAt), transactionId);
 
+    // Remove sobras de um teste de capacidade interrompido anteriormente antes de medir espaço livre.
+    const staleProbeDir = path.join(request.driveRoot, ".xbox-downloader", "capacity-probe");
+    await fsPromises.rm(staleProbeDir, { recursive: true, force: true }).catch(() => {});
+
     onProgress({ status: "Verificando espaço disponível…", percent: 20 });
     device = await requireSafeWindowsUsbTarget(request.driveRoot, effectiveDeviceFingerprint);
     const capacity = await assessWriteCapacity(plan, request.driveRoot, {
@@ -1104,6 +1179,7 @@ async function runFixedPreparation(
       revalidateTarget,
     );
 
+    const writeStartedAt = Date.now();
     const result = await executeTransactionalWriteToDevice(plan, request.driveRoot, {
       revalidateTarget,
       onProgress: (progress) => onProgress({
@@ -1112,6 +1188,11 @@ async function runFixedPreparation(
         detail: `${Math.min(progress.completedFiles + 1, progress.totalFiles)}/${progress.totalFiles}`,
       }),
     });
+    const writeDurationMs = Math.max(1, Date.now() - writeStartedAt);
+    const writtenBytes = result.writtenBytes ?? (result.writtenFiles > 0 ? plan.totalBytes : 0);
+    const averageWriteBytesPerSec = writtenBytes > 0
+      ? Math.round((writtenBytes / writeDurationMs) * 1000)
+      : 0;
 
     if (userContentBackupSnapshotDir) {
       onProgress({ status: "Restaurando perfis e saves pessoais preservados…", percent: 97 });
@@ -1140,7 +1221,7 @@ async function runFixedPreparation(
     }
 
     onProgress({ status: "Confirmando gravação física na memória do dispositivo…", percent: 99 });
-    await verifyWrittenBootFilesOnPhysicalFlash(request.driveRoot, plan.entries);
+    const verification = await verifyWrittenBootFilesOnPhysicalFlash(request.driveRoot, plan.entries);
 
     // Fora da transação, e depois dela: o recibo carrega data e versão, e qualquer byte volátil
     // dentro do plano faria toda retomada interrompida falhar (ver preparationReceipt.ts).
@@ -1179,11 +1260,41 @@ async function runFixedPreparation(
 
     // Best-effort final volume flush after writing preparo.json so FAT32 directory
     // entries and FSInfo are committed even if the user unplugs without clicking Eject.
+    let finalFlushed = verification.volumeFlushed === true;
     try {
-      await flushWindowsUsbVolume(request.driveRoot);
+      const flushedNow = await flushWindowsUsbVolume(request.driveRoot);
+      if (flushedNow) finalFlushed = true;
     } catch {
       /* best-effort */
     }
+
+    // Confere que o volume recém-formatado realmente retém os arquivos após o flush final.
+    await assertPostFlushVolumeNotEmpty(
+      request.driveRoot,
+      plan.totalBytes,
+      request.formatDrive === true,
+      result.writtenFiles,
+    );
+
+    const verificationWarning = !verification.bypassedCache
+      ? "O Windows não permitiu confirmar todos os arquivos fora da memória temporária. Clique em “Ejetar pendrive com segurança” e, se quiser garantir, reconecte no computador para conferir se as pastas Aurora, Content e BadUpdatePayload continuam lá."
+      : !finalFlushed
+        ? "O preparo terminou, mas o Windows não confirmou o esvaziamento automático do cache de gravação. Clique obrigatoriamente em “Ejetar pendrive com segurança” antes de desconectar."
+        : undefined;
+
+    const slowDriveWarning =
+      writtenBytes >= 100 * 1024 * 1024 &&
+      ((averageWriteBytesPerSec > 0 && averageWriteBytesPerSec < SLOW_DRIVE_MIN_BYTES_PER_SEC) ||
+        writeDurationMs > SLOW_DRIVE_DURATION_MS)
+        ? "Este pendrive gravou bem devagar. Depois de clicar em “Ejetar pendrive com segurança”, recomendamos reconectar no computador para conferir se as pastas continuam gravadas antes de levar ao Xbox (ou rodar “Testar Capacidade” em Jogos Instalados)."
+        : undefined;
+
+    appendAppEvent(
+      "BADAVATAR",
+      `preparo concluido em ${request.driveRoot}: tempo=${Math.round(writeDurationMs / 1000)}s, ` +
+        `vel=${(averageWriteBytesPerSec / (1024 * 1024)).toFixed(2)} MB/s, ` +
+        `sem-cache=${verification.bypassedCache}, flush=${finalFlushed}, metodo=${verification.method || "?"}`,
+    );
 
     return {
       release: manifest.release,
@@ -1192,6 +1303,13 @@ async function runFixedPreparation(
       writtenFiles: result.writtenFiles,
       reusedFiles: result.reusedFiles,
       resumed: result.resumed,
+      durationMs: writeDurationMs,
+      averageWriteBytesPerSec,
+      verificationBypassedCache: verification.bypassedCache,
+      volumeFlushed: finalFlushed,
+      verificationMethod: verification.method,
+      ...(verificationWarning ? { verificationWarning } : {}),
+      ...(slowDriveWarning ? { slowDriveWarning } : {}),
     };
   } finally {
     if (tempStagingDir) {

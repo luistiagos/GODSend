@@ -388,19 +388,48 @@ let usbListLastGood: UsbDriveInfo[] | null = null;
 let usbListGeneration = 0;
 let usbListInFlight: { generation: number; drives: Promise<UsbDriveInfo[]> } | null = null;
 let usbPreparationActive = false;
+let activePreparationDriveKey: string | null = null;
 /**
  * Cache do resultado da verificação rápida de ACL NTFS por assinatura de volume (`root|mountedVolumes`),
  * garantindo que o polling de 5 s da Home NUNCA abra PowerShell repetidamente quando o dispositivo não mudou.
  */
 const xeniaAclCache = new Map<string, boolean>();
 
+function normalizePreparationDriveKey(driveRoot?: string): string | null {
+  const trimmed = String(driveRoot || "").trim();
+  if (!trimmed) return null;
+  const winRootMatch = trimmed.match(/^([A-Za-z]):[/\\]*$/);
+  if (winRootMatch) return `${winRootMatch[1].toUpperCase()}:`;
+  return trimmed.replace(/[/\\]+$/, "").toLowerCase() || null;
+}
+
 /**
  * While a preparation runs, the Home list and the game counter keep polling, and on a slow
  * machine each extra powershell.exe makes the preparation's own revalidation slower — report
  * 9529 has two enumerations interleaved. Until it ends, the list answers with the last good one.
+ * Passing `driveRoot` scopes background scan suppression to the drive actively being written.
  */
-export function setUsbPreparationActive(active: boolean): void {
+export function setUsbPreparationActive(active: boolean, driveRoot?: string): void {
   usbPreparationActive = active;
+  activePreparationDriveKey = active ? normalizePreparationDriveKey(driveRoot) : null;
+}
+
+export function isUsbPreparationActive(): boolean {
+  return usbPreparationActive;
+}
+
+export function getActiveUsbPreparationDriveRoot(): string | null {
+  if (!usbPreparationActive || !activePreparationDriveKey) return null;
+  return /^[A-Z]:$/.test(activePreparationDriveKey)
+    ? `${activePreparationDriveKey}\\`
+    : activePreparationDriveKey;
+}
+
+export function isDriveUnderActiveUsbPreparation(driveRoot?: string): boolean {
+  if (!usbPreparationActive) return false;
+  if (!activePreparationDriveKey) return true;
+  const key = normalizePreparationDriveKey(driveRoot);
+  return key !== null && key === activePreparationDriveKey;
 }
 
 /**
@@ -522,6 +551,12 @@ export async function listFat32UsbDrives(fresh = false): Promise<UsbDriveInfo[]>
 
   const exploitProfile = readExploitProfileFiles();
   await Promise.all(drives.map(async (drive) => {
+    // While a preparation is actively writing to this drive, preserve its cached prepared/Xenia
+    // state instead of probing Content/Aurora/Xbox360 on every 5 s UI poll (freeBytes was already
+    // refreshed above so usbDriveListCache invariants remain intact).
+    if (isDriveUnderActiveUsbPreparation(drive.rootPath) && drive.preparedState !== undefined) {
+      return;
+    }
     drive.preparedState = await detectPreparedDeviceState(drive.rootPath, exploitProfile, {
       requirePayloadDir: true,
       fileSystem: drive.fileSystem,

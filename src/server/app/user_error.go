@@ -91,7 +91,13 @@ func FormatErrorForUser(raw string) string {
 		strings.Contains(lower, "enospc") {
 		return "Não há espaço livre suficiente no destino para gravar o jogo. Apague alguns arquivos antigos ou use um pendrive/HD maior e tente novamente."
 	}
-	if strings.Contains(lower, "desconectado") ||
+	if strings.Contains(lower, "nao possui o identificador esperado") ||
+		strings.Contains(lower, "não possui o identificador esperado") ||
+		strings.Contains(lower, "outro dispositivo esta montado") {
+		return "O pendrive ou HD conectado não é o mesmo escolhido no início (pode ter sido trocado ou formatado). Reconecte o dispositivo original ou clique em tentar novamente para usar o dispositivo atual."
+	}
+	if strings.Contains(lower, "tempo esgotado aguardando reconexao") ||
+		strings.Contains(lower, "desconectado") ||
 		strings.Contains(lower, "nao esta pronto") ||
 		strings.Contains(lower, "não está pronto") ||
 		strings.Contains(lower, "dispositivo caiu") ||
@@ -123,6 +129,10 @@ func FormatErrorForUser(raw string) string {
 	}
 
 	// 5. Network / Download / IA auth
+	if strings.Contains(lower, "download corrompido") ||
+		strings.Contains(lower, "hash sha-256 divergente") {
+		return "O arquivo baixado veio incompleto ou danificado e não pôde ser aberto. Clique em tentar novamente para baixar uma cópia nova."
+	}
 	if strings.Contains(lower, "minerva sem fontes ativas") {
 		return "Este jogo não tem fontes disponíveis no servidor Minerva no momento (sem seeders ativos). Tente escolher outra versão do jogo na lista ou tente novamente mais tarde."
 	}

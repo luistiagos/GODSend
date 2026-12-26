@@ -187,6 +187,8 @@ def classify_zip_entries(title: str, entries: list[dict[str, Any]], total_archiv
     trainer_xex: list[str] = []
     other_xex: list[str] = []
     god_title_ids: set[str] = set()
+    god_headers: set[tuple[str, str]] = set()
+    god_data_chunks: dict[tuple[str, str], set[str]] = {}
     xbla_title_ids: set[str] = set()
     dlc_or_tu_hits: list[str] = []
     cpk_hits: list[str] = []
@@ -218,7 +220,13 @@ def classify_zip_entries(title: str, entries: list[dict[str, Any]], total_archiv
         if m_ct:
             tid, sub = m_ct.group(1).upper(), m_ct.group(2).lower()
             if sub == "00007000":
-                god_title_ids.add(tid)
+                rest = low[m_ct.end():].strip("/")
+                parts = [p for p in rest.split("/") if p]
+                if len(parts) == 1 and not parts[0].endswith(".data"):
+                    god_headers.add((tid, parts[0]))
+                elif len(parts) >= 2 and parts[0].endswith(".data"):
+                    media_id = parts[0][:-5]
+                    god_data_chunks.setdefault((tid, media_id), set()).add(parts[-1])
             elif sub == "0000d000":
                 xbla_title_ids.add(tid)
             elif sub in ("00000002", "000b0000"):
@@ -236,6 +244,29 @@ def classify_zip_entries(title: str, entries: list[dict[str, Any]], total_archiv
 
         if PROFILE_CON_RE.search(low) or base.startswith("edit0000"):
             save_hits.append(raw_name)
+
+    incomplete_god_reasons: list[str] = []
+    for key in sorted(god_headers | set(god_data_chunks.keys())):
+        tid, media_id = key
+        has_header = key in god_headers
+        chunks = god_data_chunks.get(key, set())
+        has_data0 = "data0000" in chunks
+        if has_header and has_data0:
+            god_title_ids.add(tid)
+        elif not has_header and chunks:
+            first_chunk = sorted(chunks)[0]
+            incomplete_god_reasons.append(
+                f"GOD {tid}/{media_id.upper()} missing header file (starts at {first_chunk})"
+            )
+        elif has_header and not chunks:
+            incomplete_god_reasons.append(
+                f"GOD {tid}/{media_id.upper()} missing .data directory/chunks"
+            )
+        elif has_header and not has_data0:
+            first_chunk = sorted(chunks)[0]
+            incomplete_god_reasons.append(
+                f"GOD {tid}/{media_id.upper()} missing Data0000 (starts at {first_chunk})"
+            )
 
     sample = [e["name"] for e in files[:8]]
     base_info = {
@@ -266,6 +297,16 @@ def classify_zip_entries(title: str, entries: list[dict[str, Any]], total_archiv
             "status": "BROKEN_HOMEBREW_ELF",
             "is_broken": True,
             "reason": f"XeLL/ELF binary only ({', '.join(elf_hits[:3])}), no Xbox 360 executable",
+            "warnings": [],
+        }
+
+    # 2b. Incomplete/truncated GOD package (missing header file or Data0000) without any playable fallback
+    if incomplete_god_reasons and not (game_default_xex or other_xex or god_title_ids or xbla_title_ids):
+        return {
+            **base_info,
+            "status": "BROKEN_INCOMPLETE_GOD",
+            "is_broken": True,
+            "reason": "; ".join(incomplete_god_reasons[:3]),
             "warnings": [],
         }
 

@@ -1,7 +1,10 @@
 ---
-movido_por: Luis Tiago - 2026-12-11 - "Migrar + init"
+movido_por: triagem - 2026-12-23 - "Bug corrigido que volta: conferir a versao do cliente e reabrir"
 ---
 # Bug: a atualização in-app nunca chega à versão nova — o script desiste de sobrescrever o `.exe` e reabre a versão antiga, sem log nem aviso
+
+> **REABERTO em 2026-12-23** (triagem de telemetria): clientes na 2.12.150, 2.12.152 e 2.12.156, que já têm a espera de 180 s, voltaram a
+> abrir a versão antiga com `copy-failed`. Ver "Reaberto 2026-12-23" no fim.
 
 - **Detectado em:** 2026-09-24 15:18 (chamado #72 do painel, sessão `192582088962070@lid`)
 - **Origem:** conversa de suporte + telemetria (cauda do log anexa a 22 reports que trazem eventos `APP_UPDATE`) + leitura de `services/autoUpdateService.ts::applyUpdateAndRestart`, `ipc/updateHandlers.ts` (`update:apply`), `renderer/components/AppUpdateModal.tsx::handleApplyAndRestart` e do template da biblioteca `app-builder-lib/templates/nsis/portable.nsi`
@@ -241,3 +244,64 @@ A análise detalhada dos logs anexos revelou que:
 5. No Windows, o processo do launcher portable NSIS ou o Job Object do processo do Windows encerra os processos filhos gerados quando a árvore do processo principal é finalizada antes que o PowerShell desanexado conclua o ciclo de espera e cópia. Além disso, invocações via `-Command` sem `-ExecutionPolicy Bypass` ou sem isolamento explícito de Job Object ficam sujeitas a interrupção prematura pelo ambiente do sistema operacional.
 
 **Ação de follow-up necessária:** Modificar o executor de atualização para usar um runner desacoplado de Job Object (ou `-ExecutionPolicy Bypass` com script desacoplado via processo auxiliar do Windows `cmd /c start` / executável dedicado), garantindo a conclusão independente da árvore do launcher original.
+
+## Reaberto 2026-12-23 (telemetria)
+
+**Errors (serviço):** 15008, 15920, 15921, 16338, 16389, 16882, 16963, 17267, 17805, 17806 (10 abertos).
+
+**Por que reabre:** a correção T2 (2.12.101) prometia esperar o launcher terminar antes de copiar. Em clientes com essa
+correção, a cópia ainda encontra o arquivo em uso e o app reabre a versão antiga:
+
+| Erro | De -> para | Resultado gravado pelo script | Do fechamento à reabertura |
+|---|---|---|---|
+| 17805, 17806 | 2.12.156 -> 2.12.166 | `copy-failed`: arquivo em uso por outro processo | sem log anexo baixado |
+| 17267 | 2.12.152 -> 2.12.155 | `copy-failed`: arquivo em uso por outro processo | 4 min 37 s |
+| 16882 | 2.12.150 -> 2.12.151 | `copy-failed`: arquivo em uso por outro processo | 51 s |
+| 16963 | 2.12.145 -> 2.12.151 | `started` (não terminou) | 1 min 23 s |
+| 15008 | 2.12.130 -> 2.12.134 | `started` (não terminou) | 16 s |
+| 15920, 15921, 16338, 16389 | 2.12.130 -> 2.12.143 / 2.12.149 | `copy-failed`: acesso negado em `D:\` | não medido |
+
+Os três casos de "em uso" são de três máquinas diferentes.
+
+**O que o código faz hoje** (`autoUpdateService.ts::buildReplaceScript`): espera até 180 s enquanto existir o pid do
+Electron ou um processo cujo `Path` seja o alvo; depois tenta copiar 20 vezes, a cada 500 ms.
+
+- **16882:** reabriu 51 s depois, então a espera acabou antes dos 180 s e as ~10 s de tentativas não bastaram. Quem
+  segurava o arquivo não aparecia na checagem por `Path`. Candidatos, não provados: antivírus lendo o `.exe`, ou processo
+  cujo `Path` o PowerShell não consegue ler.
+- **17267:** o intervalo é compatível com a espera de 180 s esgotada, ou seja, o launcher ainda apagando a pasta extraída
+  (`portable.nsi`, `RMDir /r $INSTDIR`). Não provado.
+- **16963 e 15008:** o motivo `started` também cobre o app reaberto à mão antes da troca. O log não separa os dois casos.
+- **Acesso negado em `D:\`:** problema diferente (permissão ou proteção de gravação). Repetir a cópia não resolve.
+
+**Próximos passos:**
+
+1. Gravar no resultado quem segura o arquivo e se a espera terminou por tempo ou por liberação.
+2. Aumentar a janela de tentativas da cópia (hoje ~10 s) e avaliar renomear o `.exe` antigo e copiar o novo no lugar: o
+   Windows costuma permitir renomear um executável em uso. Testar com o portátil real.
+3. Com acesso negado, dizer isso ao usuário e mostrar o caminho manual, sem fechar o app.
+
+## Resolução da reabertura (2026-12-23, v2.12.167)
+
+- **1. Checagem prévia de permissão sem fechar o app (`src/electron-app/services/autoUpdateService.ts::verifyReplaceTargetWritable`):**
+  - Antes de gravar `update-pending.json`, disparar o script ou chamar `app.quit()`, `applyUpdateAndRestart()` testa escrita real criando, gravando e removendo um arquivo probe temporário na pasta do executável alvo (contornando a limitação do `fs.accessSync(W_OK)` no Windows para ACLs NTFS e Acesso Controlado a Pastas).
+  - Em `EACCES`/`EPERM`/`EROFS` (como os erros `15920`, `15921`, `16338`, `16389` em `D:\`), `ENOENT` (disco removível desconectado) ou `ENOSPC`, o erro volta imediatamente para `AppUpdateModal` sem fechar o aplicativo, mantendo o botão **Mostrar arquivo baixado** e os passos manuais na tela.
+- **2. Troca atômica por rename-aside + janela ampliada de 60 s (`buildReplaceScript`, `buildCmdFallbackScript`, `cleanupOldUpdateArtifacts`):**
+  - Após a saída do Electron (`waitPid`), o script copia o novo binário para `<alvo>.new` na mesma pasta (conferindo o tamanho) e executa a troca por renomeação na mesma pasta (`[System.IO.File]::Move($target, $backup)` → `[System.IO.File]::Move($stage, $target)`, com rollback imediato caso o segundo `Move` falhe). Como o Windows mantém `FILE_SHARE_DELETE` em imagens PE em execução (`SEC_IMAGE`), a troca funciona **mesmo enquanto o launcher portátil (`build/portable.nsi`) ainda executa `RMDir /r $INSTDIR`** (eliminando falhas em HDs lentos como `17267` e reduzindo a janela em que uma reabertura manual precoce como `15008`/`16963` ainda encontrava o `.exe` antigo).
+  - Janela de retentativas ampliada de **10 s** (20 × 500 ms) para **60 s** (`copyWaitSeconds`, com fallback para `Copy-Item` direto se o disco não comportar staging ou a política da pasta bloquear renomeação, e saída rápida quando a pasta de destino não existe ou `UnauthorizedAccessException` persiste sem lockers).
+  - Após a troca, o script aguarda o launcher antigo encerrar para apagar `<alvo>.old` (`cleanupWaitSeconds = 25 s`, estendendo até `180 s` apenas quando `%TEMP%` tem `< 3 GB` livres para o `checkFreeSpace` do novo launcher) e evita duplicar o `Start-Process` caso o usuário já tenha aberto a nova versão. No boot (`checkPendingUpdateResult()`), `cleanupOldUpdateArtifacts()` limpa qualquer sobra `<exe>.old` / `<exe>.old.*` / `<exe>.new` (com retentativa não bloqueante em 15 s e 60 s caso o launcher antigo ainda esteja finalizando).
+  - O fallback puro `.cmd` (`buildCmdFallbackScript`) também passa a usar staging + `move /y` rename-aside (sem pipes/`tasklist` que falham sob `DETACHED_PROCESS`, nem blocos `if (...)` que quebram com `)` em nomes como `xboxcompanion (2).exe`).
+- **3. Diagnóstico completo na falha e separação de `started` (`buildReplaceScript`, `consumePendingUpdate`):**
+  - Em falha de troca (`copy-failed`), o script grava em `update-result.txt` o estado da espera (`wait=exited(<Ns>/<max>s)` ou `wait=timeout(<Ns>/<max>s)`), `target_wait`, modos tentados (`swap=rename+copy`), `attempts=<N>(<Ns>)` e `lockers=<lista>` obtidos via Windows Restart Manager (`rstrtmgr.dll::RmGetList`) + `Win32_Process` + `Get-Process` (carregado somente no ramo de falha, nunca no caminho feliz, e registrando apenas nome do processo e PID, sem caminhos do usuário).
+  - O script mantém `<userData>/update-replace.state` (`pid=<PID> stage=<etapa>`); se o app voltar na versão antiga com `update-result.txt = started`, `consumePendingUpdate()` verifica se o PID do script ainda está vivo para separar na telemetria **reabertura manual precoce** (`script ainda em execução`) de **interrupção prematura** (`processo do script encerrado prematuramente`).
+- **4. Mensagens leigas distintas e idempotentes (`src/electron-app/infrastructure/userFriendlyError.ts`):**
+  - Corrigido também o bug em que `AppUpdateModal` passava `res.error` já traduzido por `formatErrorForUser(..., { area: "update" })` pela segunda vez e o bloco `area === "update"` sobrescrevia o motivo real com *"Confira sua conexão com a internet"*.
+  - `area === "update"` agora distingue acesso negado (inclusive a redação PT-BR *"O acesso ao caminho ... foi negado"*), espaço insuficiente, pasta/unidade ausente, bloqueio de antivírus no disparo e arquivo em uso, mantendo tradução estritamente idempotente e sem vazamento técnico.
+
+### Verificação (`v2.12.167`)
+
+- `npm --prefix src/electron-app run test:safety` (`tsc` + `renderer:typecheck` + **720/720** testes unitários PASS):
+  - `src/electron-app/tests/unit/autoUpdate.test.cjs` (**28/28** PASS): `verifyReplaceTargetWritable` com pasta gravável, inexistente e ACL `Deny`; `cleanupOldUpdateArtifacts`; separação de `started` com script vivo vs. morto; rename-aside com launcher durando além de `cleanupWaitSeconds` (cenário `17267`); bloqueio `FileShare.Read` de 12 s superado pela janela ampliada (cenário `16882`/`17805`); diagnóstico `copy-failed` confirmando `wait=exited`/`wait=timeout` e `lockers=...pid=<N>` via Restart Manager; fallback `.cmd` por rename-aside com `.exe` em execução; e troca ponta a ponta no launcher portátil real compilado a partir de `build/portable.nsi` (v1 encerra com código `0`, `%TEMP%` 100% vazio, `.exe` vira v2, `.old` removido).
+  - `src/electron-app/tests/unit/userFriendlyError.test.cjs` (**11/11** PASS): todos os cenários de atualização validados sem vazamento técnico e estritamente idempotentes.
+- `node src/electron-app/tests/electron/backend-lifecycle-and-update-e2e.cjs` (**4/4** PASS em Electron 42 real): inclui cenário dedicado validando recusa por acesso negado sem fechar o app, sem gravar `update-pending.json` e exibindo mensagem leiga de permissão.
+- **Prova ao vivo no portátil real de 590 MB (`dist/xbox-360-companion-Portable-2.12.165.exe` → `2.12.166.exe`):** `v2.12.165` aberto em pasta e `%TEMP%` isolados (`launcherPid` + `electronPid`), troca disparada pelo `startReplaceScript` (WMI) e `buildReplaceScript` de produção → `update-result.txt = "ok"` em 17,6 s após saída do Electron, launcher v1 finalizou `RMDir /r` deixando `%TEMP%` 100% vazio e removendo `.old`, `v2.12.166` reabriu automaticamente com banner `v2.12.166`, sem erro de versão no boot e SHA-256 final idêntico ao `2.12.166`.

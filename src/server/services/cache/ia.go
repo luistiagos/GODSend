@@ -179,6 +179,15 @@ func (s *IAService) replaceMemoryCache(platform string, games []string, entries 
 			}
 		}
 	} else {
+		if s.App.IAPlatformEntries == nil {
+			s.App.IAPlatformEntries = make(map[string]map[string]models.IAGameEntry)
+		}
+		platEntries := make(map[string]models.IAGameEntry, len(entries))
+		for key, entry := range entries {
+			platEntries[key] = entry
+		}
+		s.App.IAPlatformEntries[platform] = platEntries
+
 		// Ownership covers the configured list, the list in use before this
 		// call and the platform's Redump pattern: when a collection is renamed
 		// the entries of the retired id must go too.
@@ -464,7 +473,11 @@ func (s *IAService) build(platform string, colls []string) {
 			keep[c] = struct{}{}
 		}
 		s.App.GameEntryMapMu.RLock()
-		for key, e := range s.App.GameEntryMap {
+		prevEntries := s.App.IAPlatformEntries[platform]
+		if len(prevEntries) == 0 {
+			prevEntries = s.App.GameEntryMap
+		}
+		for key, e := range prevEntries {
 			if _, ok := keep[e.CollectionID]; !ok {
 				continue
 			}
@@ -534,37 +547,316 @@ func (s *IAService) reportGoneCollection(platform, collectionID, reason string) 
 // CACHE — LOOKUP
 // ==========================================
 
-// FindEntry returns the IAGameEntry for a game, searching cached data.
-// Falls back to a live per-letter search if cache is empty.
-func (s *IAService) FindEntry(gameName, platform string) (models.IAGameEntry, error) {
-	lower := strings.ToLower(gameName)
+var iaPlatformCheckOrder = []string{"xbox360", "xbox", "digital", "xbla", "dlc", "xblig", "games"}
 
-	s.App.GameEntryMapMu.RLock()
-	entry, ok := s.App.GameEntryMap[lower]
-	s.App.GameEntryMapMu.RUnlock()
-	if ok {
-		return entry, nil
+// PlatformForCollection derives the IA platform key that owns collectionID
+// ("xbox360", "xbox", "digital", "xbla", "dlc", "xblig", "games"), or "" when
+// collectionID does not belong to any known collection (e.g. synthetic test ids).
+func PlatformForCollection(collectionID string) string {
+	return (*IAService)(nil).PlatformForCollection(collectionID)
+}
+
+// PlatformForCollection derives the IA platform key that owns collectionID,
+// consulting both discovered effective collections and app.IACollections.
+func (s *IAService) PlatformForCollection(collectionID string) string {
+	collectionID = strings.TrimSpace(collectionID)
+	if collectionID == "" {
+		return ""
+	}
+	if _, ok := iaCollectionLetter(iaDiscoveryPrefixes["xbox360"], collectionID); ok {
+		return "xbox360"
+	}
+	if _, ok := iaCollectionLetter(iaDiscoveryPrefixes["xbox"], collectionID); ok {
+		return "xbox"
+	}
+	if strings.HasPrefix(collectionID, "microsoft_xbox360_digital_") {
+		return "digital"
+	}
+	if s != nil && s.App != nil {
+		s.App.IAEffectiveCollectionsMu.RLock()
+		for _, plat := range iaPlatformCheckOrder {
+			for _, c := range s.App.IAEffectiveCollections[plat] {
+				if c == collectionID {
+					s.App.IAEffectiveCollectionsMu.RUnlock()
+					return plat
+				}
+			}
+		}
+		for plat, colls := range s.App.IAEffectiveCollections {
+			for _, c := range colls {
+				if c == collectionID {
+					s.App.IAEffectiveCollectionsMu.RUnlock()
+					return plat
+				}
+			}
+		}
+		s.App.IAEffectiveCollectionsMu.RUnlock()
+	}
+	seen := make(map[string]struct{}, len(iaPlatformCheckOrder))
+	for _, plat := range iaPlatformCheckOrder {
+		seen[plat] = struct{}{}
+		for _, c := range app.IACollections[plat] {
+			if c == collectionID {
+				return plat
+			}
+		}
+	}
+	var extra []string
+	for plat := range app.IACollections {
+		if _, ok := seen[plat]; !ok {
+			extra = append(extra, plat)
+		}
+	}
+	sort.Strings(extra)
+	for _, plat := range extra {
+		for _, c := range app.IACollections[plat] {
+			if c == collectionID {
+				return plat
+			}
+		}
+	}
+	return ""
+}
+
+// PlatformForEntry returns the platform key that owns entry, derived from its
+// CollectionID.
+func (s *IAService) PlatformForEntry(entry models.IAGameEntry) string {
+	return s.PlatformForCollection(entry.CollectionID)
+}
+
+func extractFilenameTagGroups(fileName string) []string {
+	var groups []string
+	runes := []rune(fileName)
+	for i := 0; i < len(runes); i++ {
+		open := runes[i]
+		if open != '(' && open != '[' {
+			continue
+		}
+		closeCh := ')'
+		if open == '[' {
+			closeCh = ']'
+		}
+		for j := i + 1; j < len(runes); j++ {
+			if runes[j] == closeCh {
+				g := strings.ToLower(strings.TrimSpace(string(runes[i+1 : j])))
+				if g != "" {
+					groups = append(groups, g)
+				}
+				i = j
+				break
+			}
+		}
+	}
+	return groups
+}
+
+// isDigitalAddonOrTUFile reports whether a filename inside the mixed No-Intro
+// "digital" collection is an add-on, DLC, or Title Update rather than a game.
+func isDigitalAddonOrTUFile(fileName string) bool {
+	for _, g := range extractFilenameTagGroups(fileName) {
+		switch g {
+		case "addon", "addon for xbla", "dlc", "title update":
+			return true
+		}
+		if strings.HasPrefix(g, "title update") {
+			return true
+		}
+	}
+	return false
+}
+
+// isDigitalNonGameFile reports whether a filename inside the mixed No-Intro
+// "digital" collection is not a standalone playable game (DLC, addon, title
+// update, video trailer, theme, avatar item, app, demo/beta).
+func isDigitalNonGameFile(fileName string) bool {
+	if isDigitalAddonOrTUFile(fileName) {
+		return true
+	}
+	for _, g := range extractFilenameTagGroups(fileName) {
+		switch g {
+		case "video", "video trailer", "theme", "gamer picture", "avatar", "app", "demo", "trial", "beta", "pre-beta", "multiplayer pre-beta", "dev kit dump":
+			return true
+		}
+	}
+	return false
+}
+
+type iaSearchTier struct {
+	platforms     []string
+	allowUntyped  bool
+	filterDigital string // "": any, "playable": !isDigitalNonGameFile, "addon": isDigitalAddonOrTUFile
+}
+
+// iaSearchTiers defines the ordered platform lookup tiers for an IA request.
+// The requested platform always comes first. Playable Xbox 360 game requests
+// may fall back to "games" and playable digital titles (XBLA/GOD/XBLIG), but
+// NEVER to "dlc" or Original Xbox ("xbox"), which cannot satisfy a 360 game.
+func iaSearchTiers(platform string) []iaSearchTier {
+	switch platform {
+	case "xbox360":
+		return []iaSearchTier{
+			{platforms: []string{"xbox360"}, allowUntyped: true},
+			{platforms: []string{"games"}},
+			{platforms: []string{"digital", "xbla", "xblig"}, filterDigital: "playable"},
+		}
+	case "xbox":
+		return []iaSearchTier{
+			{platforms: []string{"xbox"}, allowUntyped: true},
+		}
+	case "games":
+		return []iaSearchTier{
+			{platforms: []string{"games"}, allowUntyped: true},
+			{platforms: []string{"xbox360"}},
+			{platforms: []string{"digital", "xbla", "xblig"}, filterDigital: "playable"},
+		}
+	case "xbla":
+		return []iaSearchTier{
+			{platforms: []string{"xbla"}, allowUntyped: true},
+			{platforms: []string{"digital"}, filterDigital: "playable"},
+		}
+	case "xblig":
+		return []iaSearchTier{
+			{platforms: []string{"xblig"}, allowUntyped: true},
+			{platforms: []string{"digital"}, filterDigital: "playable"},
+		}
+	case "digital":
+		return []iaSearchTier{
+			{platforms: []string{"digital"}, allowUntyped: true},
+			{platforms: []string{"xbla", "xblig", "dlc"}},
+		}
+	case "dlc":
+		return []iaSearchTier{
+			{platforms: []string{"dlc"}, allowUntyped: true},
+			{platforms: []string{"digital"}, filterDigital: "addon"},
+		}
+	default:
+		if platform == "" {
+			return []iaSearchTier{{allowUntyped: true}}
+		}
+		return []iaSearchTier{{platforms: []string{platform}, allowUntyped: true}}
+	}
+}
+
+func (s *IAService) searchTierInMemory(gameName, lower string, tier iaSearchTier) (models.IAGameEntry, bool) {
+	tierRank := make(map[string]int, len(tier.platforms))
+	for idx, p := range tier.platforms {
+		tierRank[p] = idx
+	}
+	accept := func(entryPlatform string, e models.IAGameEntry) (int, bool) {
+		if entryPlatform == "" {
+			if !tier.allowUntyped {
+				return 0, false
+			}
+			return len(tier.platforms), true
+		}
+		rank, ok := tierRank[entryPlatform]
+		if !ok {
+			return 0, false
+		}
+		if entryPlatform == "digital" {
+			switch tier.filterDigital {
+			case "playable":
+				if isDigitalNonGameFile(e.FileName) {
+					return 0, false
+				}
+			case "addon":
+				if !isDigitalAddonOrTUFile(e.FileName) {
+					return 0, false
+				}
+			}
+		}
+		return rank, true
 	}
 
-	// Fuzzy matching handles source-specific region and language suffixes.
 	s.App.GameEntryMapMu.RLock()
+	defer s.App.GameEntryMapMu.RUnlock()
+
+	collPlat := make(map[string]string, 64)
+	platformOf := func(collectionID string) string {
+		if p, ok := collPlat[collectionID]; ok {
+			return p
+		}
+		p := s.PlatformForCollection(collectionID)
+		collPlat[collectionID] = p
+		return p
+	}
+
+	// 1. Exact key match inside the tier's per-platform caches first (no cross-platform collision).
+	for _, p := range tier.platforms {
+		if platMap, ok := s.App.IAPlatformEntries[p]; ok {
+			if e, hit := platMap[lower]; hit {
+				if _, ok := accept(p, e); ok {
+					return e, true
+				}
+			}
+		}
+	}
+	// 2. Exact key match in flat GameEntryMap (covers callers/tests seeding GameEntryMap directly).
+	if e, hit := s.App.GameEntryMap[lower]; hit {
+		if _, ok := accept(platformOf(e.CollectionID), e); ok {
+			return e, true
+		}
+	}
+
+	// 3. Fuzzy matching inside the tier.
 	var bestEntry models.IAGameEntry
 	bestKey := ""
 	bestScore := -1
+	bestRank := 1 << 30
+	consider := func(k string, e models.IAGameEntry, entryPlatform string) {
+		rank, ok := accept(entryPlatform, e)
+		if !ok {
+			return
+		}
+		score := titleMatchScore(k, gameName)
+		if score < 0 {
+			return
+		}
+		if score > bestScore ||
+			(score == bestScore && (rank < bestRank || (rank == bestRank && k < bestKey))) {
+			bestEntry = e
+			bestKey = k
+			bestScore = score
+			bestRank = rank
+		}
+	}
+
+	for _, p := range tier.platforms {
+		if platMap, ok := s.App.IAPlatformEntries[p]; ok {
+			for k, e := range platMap {
+				consider(k, e, p)
+			}
+		}
+	}
 	for k, e := range s.App.GameEntryMap {
 		if strings.Contains(k, "\x00") {
 			continue
 		}
-		score := titleMatchScore(k, gameName)
-		if score > bestScore || (score == bestScore && score >= 0 && k < bestKey) {
-			bestEntry = e
-			bestKey = k
-			bestScore = score
+		ep := platformOf(e.CollectionID)
+		if ep != "" {
+			if platMap, ok := s.App.IAPlatformEntries[ep]; ok {
+				if existing, hit := platMap[k]; hit && existing == e {
+					continue
+				}
+			}
 		}
+		consider(k, e, ep)
 	}
-	s.App.GameEntryMapMu.RUnlock()
-	if bestScore >= 0 {
-		return bestEntry, nil
+
+	return bestEntry, bestScore >= 0
+}
+
+// FindEntry returns the IAGameEntry for a game, searching cached data with
+// platform preference (requested platform first, then compatible fallback
+// platforms without crossing into incompatible consoles or DLC-only sets).
+// Falls back to a live per-letter search if no cached match is found.
+func (s *IAService) FindEntry(gameName, platform string) (models.IAGameEntry, error) {
+	lower := strings.ToLower(gameName)
+
+	for _, tier := range iaSearchTiers(platform) {
+		if entry, ok := s.searchTierInMemory(gameName, lower, tier); ok {
+			return entry, nil
+		}
 	}
 
 	// Live fetch from the relevant collection page(s)

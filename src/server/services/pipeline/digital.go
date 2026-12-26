@@ -137,17 +137,44 @@ func (s *Service) processContentInstallFromISO(gameName, safeName, isoPath strin
 // ==========================================
 
 func (s *Service) ProcessGenericGame(gameName string) {
-	if err := s.ProcessGenericGameWithErr(gameName); err != nil {
+	if err := s.ProcessGenericGameWithErr(gameName); err != nil && !errors.Is(err, app.ErrJobCancelled) {
 		s.App.LogStatus(gameName, "Error", err.Error())
 	}
 }
 
 // ProcessGenericGameWithErr runs the generic game pipeline and returns any error.
 func (s *Service) ProcessGenericGameWithErr(gameName string) error {
+	safeName := helpers.SanitizeFilename(gameName)
+	if safeName == "" {
+		return fmt.Errorf("Invalid game name")
+	}
+	if err := s.waitForLocalDestinationReady(gameName); err != nil {
+		return err
+	}
+	s.App.LogStatus(gameName, "Processing", "Searching Internet Archive (Games)...")
+	if s.IA == nil {
+		return fmt.Errorf("IA service not initialized")
+	}
+	entry, err := s.IA.FindEntry(gameName, "games")
+	if err != nil {
+		s.App.Logf("ERROR [%s]: IA search failed: %v", gameName, err)
+		return fmt.Errorf("IA search failed: %w", err)
+	}
+	if entryPlatform := s.IA.PlatformForEntry(entry); isDigitalPlatform(entryPlatform) {
+		s.App.Logf("IA [%s]: entrada encontrada na coleção digital (%s → %s); seguindo pelo pipeline digital", gameName, entry.CollectionID, entry.FileName)
+		return s.processDigitalEntryWithErr(gameName, entryPlatform, entry)
+	}
+	return s.processGenericEntryWithErr(gameName, entry)
+}
+
+func (s *Service) processGenericEntryWithErr(gameName string, entry models.IAGameEntry) error {
 	s.App.Logf("=== Generic Game: %s ===", gameName)
 	safeName := helpers.SanitizeFilename(gameName)
 	if safeName == "" {
 		return fmt.Errorf("Invalid game name")
+	}
+	if err := s.waitForLocalDestinationReady(gameName); err != nil {
+		return err
 	}
 	var xboxConn *models.XboxConnection
 	if c, ok := s.App.XboxConnections.Load(gameName); ok {
@@ -157,13 +184,7 @@ func (s *Service) ProcessGenericGameWithErr(gameName string) error {
 	gameDir := filepath.Join(s.App.GetReadyDir(), safeName)
 	os.MkdirAll(gameDir, 0755)
 
-	s.App.LogStatus(gameName, "Processing", "Searching Internet Archive (Games)...")
-	entry, err := s.IA.FindEntry(gameName, "games")
-	if err != nil {
-		s.App.Logf("ERROR [%s]: IA search failed: %v", gameName, err)
-		return fmt.Errorf("IA search failed: %w", err)
-	}
-	downloadURL := app.IADownloadBase + entry.CollectionID + "/" + url.PathEscape(entry.FileName)
+	downloadURL := iaDownloadBase + entry.CollectionID + "/" + url.PathEscape(entry.FileName)
 	s.App.Logf("IA Download: %s → %s", gameName, entry.FileName)
 
 	archivePath := filepath.Join(s.App.TempDir, safeName+filepath.Ext(entry.FileName))
@@ -171,7 +192,7 @@ func (s *Service) ProcessGenericGameWithErr(gameName string) error {
 		archivePath = s.resolveLocalSourceArchive(gameDir, safeName, ".source"+filepath.Ext(entry.FileName))
 	}
 	s.App.LogStatus(gameName, "Processing", "Downloading from Internet Archive...")
-	if err := s.Download.DownloadWithProgress(downloadURL, archivePath, gameName, app.IADownloadBase); err != nil {
+	if err := s.Download.DownloadWithProgress(downloadURL, archivePath, gameName, iaDownloadBase); err != nil {
 		s.App.Logf("ERROR [%s]: IA download failed: %v", gameName, err)
 		return fmt.Errorf("Download failed: %w", classifyLocalStorageFailure(xboxConn, "download-http", err))
 	}
@@ -212,6 +233,8 @@ func (s *Service) ProcessGenericGameWithErr(gameName string) error {
 			defer s.cleanupStageAfterRun(gameName, isoXexDir, xboxConn)
 			xexFolder = isoXexDir
 			folderName = safeName
+		} else if handled, err := s.deliverExtractedNonISOArchive(gameName, safeName, gameDir, extDir, xboxConn, "Generic"); handled {
+			return err
 		} else {
 			return fmt.Errorf("XEX install needs a loose game folder in the archive. Try GOD (ISO) or DLC (Disc 2 content ISO).")
 		}
@@ -279,8 +302,8 @@ func (s *Service) ProcessGenericGameWithErr(gameName string) error {
 		return s.convertAndFinalizeGODResilient(gameName, safeName, gameDir, isoPath, godDir, xboxConn)
 	}
 
-	if xexFolder != "" {
-		return fmt.Errorf("No ISO in archive. Choose Install method: XEX for this folder layout, or use a Redump-style ISO release.")
+	if handled, err := s.deliverExtractedNonISOArchive(gameName, safeName, gameDir, extDir, xboxConn, "Generic"); handled {
+		return err
 	}
 	s.App.Logf("=== Complete (Generic): %s ===", gameName)
 	return fmt.Errorf("No ISO or XEX content found in archive")
@@ -291,17 +314,39 @@ func (s *Service) ProcessGenericGameWithErr(gameName string) error {
 // ==========================================
 
 func (s *Service) ProcessDigital(gameName, platform string) {
-	if err := s.ProcessDigitalWithErr(gameName, platform); err != nil {
+	if err := s.ProcessDigitalWithErr(gameName, platform); err != nil && !errors.Is(err, app.ErrJobCancelled) {
 		s.App.LogStatus(gameName, "Error", err.Error())
 	}
 }
 
 // ProcessDigitalWithErr processes XBLA/DLC content and returns any error.
 func (s *Service) ProcessDigitalWithErr(gameName, platform string) error {
+	safeName := helpers.SanitizeFilename(gameName)
+	if safeName == "" {
+		return fmt.Errorf("Invalid game name")
+	}
+	if err := s.waitForLocalDestinationReady(gameName); err != nil {
+		return err
+	}
+	s.App.LogStatus(gameName, "Processing", "Searching Internet Archive...")
+	if s.IA == nil {
+		return fmt.Errorf("IA service not initialized")
+	}
+	entry, err := s.IA.FindEntry(gameName, platform)
+	if err != nil {
+		return fmt.Errorf("IA search failed: %w", err)
+	}
+	return s.processDigitalEntryWithErr(gameName, platform, entry)
+}
+
+func (s *Service) processDigitalEntryWithErr(gameName, platform string, entry models.IAGameEntry) error {
 	s.App.Logf("=== Digital: %s (%s) ===", gameName, platform)
 	safeName := helpers.SanitizeFilename(gameName)
 	if safeName == "" {
 		return fmt.Errorf("Invalid game name")
+	}
+	if err := s.waitForLocalDestinationReady(gameName); err != nil {
+		return err
 	}
 	var xboxConn *models.XboxConnection
 	if c, ok := s.App.XboxConnections.Load(gameName); ok {
@@ -311,18 +356,15 @@ func (s *Service) ProcessDigitalWithErr(gameName, platform string) error {
 	gameDir := filepath.Join(s.App.GetReadyDir(), safeName)
 	os.MkdirAll(gameDir, 0755)
 
-	s.App.LogStatus(gameName, "Processing", "Searching Internet Archive...")
-	entry, err := s.IA.FindEntry(gameName, platform)
-	if err != nil {
-		return fmt.Errorf("IA search failed: %w", err)
-	}
-	downloadURL := app.IADownloadBase + entry.CollectionID + "/" + url.PathEscape(entry.FileName)
+	downloadURL := iaDownloadBase + entry.CollectionID + "/" + url.PathEscape(entry.FileName)
+	s.App.Logf("IA Download: %s → %s", gameName, entry.FileName)
 
 	archivePath := filepath.Join(s.App.TempDir, safeName+"_digi"+filepath.Ext(entry.FileName))
 	if xboxConn != nil && xboxConn.Mode == "local" {
 		archivePath = s.resolveLocalSourceArchive(gameDir, safeName, ".source_digi"+filepath.Ext(entry.FileName))
 	}
-	if err := s.Download.DownloadWithProgress(downloadURL, archivePath, gameName, app.IADownloadBase); err != nil {
+	s.App.LogStatus(gameName, "Processing", "Downloading from Internet Archive...")
+	if err := s.Download.DownloadWithProgress(downloadURL, archivePath, gameName, iaDownloadBase); err != nil {
 		return fmt.Errorf("Download failed: %w", classifyLocalStorageFailure(xboxConn, "download-http", err))
 	}
 	if xboxConn == nil || xboxConn.Mode != "local" {

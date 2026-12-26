@@ -58,7 +58,7 @@ A arquitetura foi desenhada com base no padrão estabelecido no projeto de refer
 | `src/electron-app/renderer/components/SettingsPage.tsx` | Seção nas Configurações com exibição da versão instalada (lida de `getAppVersion()`, nunca fixa no código), status e checagem manual. |
 | `src/electron-app/renderer/App.tsx` | Gatilho automático de inicialização e montagem global do modal de atualização. |
 | `src/electron-app/services/settingsService.ts` | Persistência de preferências (`autoCheckUpdates`, `lastUpdateCheck`, `skippedUpdateVersion`). |
-| `src/electron-app/tests/unit/autoUpdate.test.cjs` | Testes de semver, hash e throttle; escolha do alvo; marcador de atualização pendente; e o script de troca rodando de verdade no PowerShell (espera o processo que roda do alvo; grava `copy-failed`; grava `started` antes de esperar); o disparo por `cmd.exe` + `start` concluindo a troca com o processo que o lançou já encerrado. |
+| `src/electron-app/tests/unit/autoUpdate.test.cjs` | Testes de semver, hash e throttle; escolha do alvo e checagem prévia de permissão (`verifyReplaceTargetWritable`); limpeza de `.old`/`.new`; marcador de atualização pendente (incluindo separação de `started` com script vivo vs. encerrado); script de troca rodando de verdade no PowerShell (rename-aside com launcher lento, bloqueio transitório > 10 s tipo antivírus, diagnóstico Restart Manager `lockers=` e `wait=exited|timeout`); fallback `.cmd` com rename-aside; disparo WMI sob Job Object `KILL_ON_JOB_CLOSE`; e troca ponta a ponta no launcher portátil real (`build/portable.nsi`). |
 | `build-and-upload.ps1` | Pipeline automatizado de compilação, geração do `version.json`, publicação no R2 e purga de cache. |
 | `upload-r2.ps1` | Script utilitário para envio direto de versões com manifesto e sidecars. |
 
@@ -126,43 +126,44 @@ Configurações → "Verificar atualizações"
   └─ "Reiniciar e Atualizar"
         ├─ Alvo: PORTABLE_EXECUTABLE_FILE (o launcher portable) ou execPath
         │     └── execPath dentro de %TEMP% (cópia extraída) → recusa e mostra o caminho manual
+        ├─ Checagem prévia de escrita na pasta do alvo (verifyReplaceTargetWritable):
+        │     └── sem permissão / somente leitura / pasta inacessível → erro imediato no modal com passos manuais, SEM fechar o app
         ├─ Grava <userData>/update-pending.json (versão de origem e de destino)
         ├─ Grava o script em <userData>/update-replace.ps1 (UTF-8 com BOM)
         ├─ Dispara primeiro via WMI Win32_Process.Create (fora de qualquer Job Object),
         │  com fallback para cmd.exe destacado → start "" /min powershell -File e,
-        │  por último, batch cmd.exe puro sem PowerShell (update-replace.cmd);
+        │  por último, batch cmd.exe puro sem PowerShell (update-replace.cmd, também com rename-aside);
         │  aguarda `started` em update-result.txt antes de chamar app.quit()
         │     └── falha/sem `started` → limpa marcador, { ok: false } → modal em "error", sem fechar o app
         └─ O script:
-              ├─ grava "started" em <userData>/update-result.txt
-              ├─ espera o pid do Electron E todo processo cujo Path é o alvo (até 180 s)
-              ├─ copia o novo .exe (20 tentativas × 500 ms)
-              ├─ sobrescreve update-result.txt: "ok" ou "copy-failed: <erro>"
-              └─ reabre o alvo (a versão nova, ou a antiga que então avisa)
+              ├─ grava "started" em <userData>/update-result.txt e pid/etapa em update-replace.state
+              ├─ espera o pid do Electron sair (até 180 s)
+              ├─ prepara <alvo>.new e faz troca atômica por rename-aside (<alvo> → <alvo>.old, <alvo>.new → <alvo>,
+              │  com rollback imediato em falha e fallback para Copy-Item; até 60 s de tentativas para superar locks de antivírus)
+              ├─ aguarda saída do launcher antigo (até 25 s, ou até 180 s se %TEMP% tiver < 3 GB livres) para remover <alvo>.old
+              ├─ sobrescreve update-result.txt: "ok" ou "copy-failed: <erro> [wait=...; attempts=...; lockers=...]"
+              │  (diagnóstico de lockers via Windows Restart Manager rstrtmgr.dll + Win32_Process só em falha)
+              └─ reabre o alvo (se o usuário ainda não o tiver reaberto)
 ```
 
 **Por que WMI `Win32_Process.Create` + handshaking de `started` + fallbacks.** Até a 2.12.110 o PowerShell era criado com `spawn(..., { detached: true })` (`DETACHED_PROCESS`), que em algumas máquinas saía com código 0 sem iniciar o engine. Na 2.12.118 `cmd.exe` destacado + `start "" /min` ainda podia ser morto por um **Job Object com `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`** herdado de navegadores/descompactadores ao fechar o Electron, além de `app.quit()` sair antes de confirmar que o script começou a rodar. `Win32_Process.Create` cria o processo pelo serviço WMI (`WmiPrvSE.exe`), fora de qualquer Job Object da árvore do app e sem `DETACHED_PROCESS`; se WMI ou PowerShell falharem (ex.: AV/GPO bloqueando scripts `.ps1`), o disparo tenta `cmd.exe /d /s /c start` e depois um batch `.cmd` puro sem PowerShell, e só chama `app.quit()` após confirmar `update-result.txt` (`docs/bugs/no-ar/electron-main-updater-script-substituicao-interrompido-sem-resultado_2026-09-30T22-58/electron-main-updater-script-substituicao-interrompido-sem-resultado_2026-09-30T22-58.md`).
 
-**Por que esperar processos, e não um tempo fixo.** No build portable o arquivo que o usuário
-abre é o launcher NSIS (`src/electron-app/build/portable.nsi`, desde a 2.12.107; antes, o template
-`app-builder-lib/templates/nsis/portable.nsi`): ele define `PORTABLE_EXECUTABLE_FILE = $EXEPATH`,
-inicia o Electron, espera ele sair e **só depois** apaga a pasta extraída (~1,3 GB, 770 arquivos). O `.exe` a sobrescrever continua em uso até essa limpeza
-terminar. A versão anterior esperava 1,5 s + 20 × 500 ms e relançava o alvo mesmo sem ter
-copiado — em 11 de 11 aplicações observadas na telemetria o app voltou na versão antiga, sem aviso
-(`docs/bugs/concluido/electron-main-atualizacao-in-app-reabre-a-versao-antiga-sem-aviso_2026-09-24T15-18/electron-main-atualizacao-in-app-reabre-a-versao-antiga-sem-aviso_2026-09-24T15-18.md`).
+**Por que rename-aside + espera de processos + janela de 60 s.** No build portable o arquivo que o usuário abre é o launcher NSIS (`src/electron-app/build/portable.nsi`, desde a 2.12.107): ele define `PORTABLE_EXECUTABLE_FILE = $EXEPATH`, inicia o Electron, espera ele sair e **só depois** apaga a pasta extraída (~1,3 GB, 770 arquivos). Mesmo com espera de 180 s, clientes com HDs lentos (`RMDir /r` acima de 180 s), bloqueio transitório de antivírus (`FileShare.Read` acima de 10 s), processos invisíveis em `Get-Process.Path` ou reabertura manual precoce ainda falhavam com `copy-failed` ou `started`. Como o Windows permite renomear um executável em execução na mesma pasta (`FILE_SHARE_DELETE`), o script faz staging para `<alvo>.new` e troca via renomeação (`<alvo>` → `<alvo>.old` e `<alvo>.new` → `<alvo>`) assim que o Electron encerra, aguarda o launcher antigo liberar `<alvo>.old` (com limpeza garantida também no boot via `cleanupOldUpdateArtifacts`) e estende as retentativas para 60 s. Quando a pasta do alvo não tem permissão de gravação (ex.: `D:\` protegido), `verifyReplaceTargetWritable` barra antes de fechar o app.
 
 ### 4.4 Conferência no Boot Seguinte
 ```
 bootstrap (app ready) → checkPendingUpdateResult()
+  ├─ Limpa sobras .old/.new ao lado do executável (com retentativa atrasada se o launcher antigo ainda estiver saindo)
   ├─ Sem update-pending.json → nada
-  ├─ Lê e apaga update-pending.json, update-result.txt e update-replace.ps1
+  ├─ Lê e apaga update-pending.json, update-result.txt, update-replace.state e scripts auxiliares
   ├─ app.getVersion() >= versão de destino → sucesso (nada a fazer)
   └─ Versão não mudou →
-        ├─ Motivo: o resultado gravado; "started" → "começou mas não terminou";
-        │  sem arquivo → "não chegou a rodar"
-        ├─ Log APP_UPDATE + reportError("update aplicado mas a versão não mudou …")
-        └─ App.tsx (update:take-apply-failure) abre o modal em "error" com o motivo,
-           o botão "Mostrar arquivo baixado" e os passos da atualização manual
+        ├─ Motivo: o resultado gravado (incluindo [wait=...; attempts=...; lockers=...]);
+        │  "started" usa update-replace.state para separar "script ainda em execução" (reabertura manual)
+        │  de "encerrado prematuramente"; sem arquivo → "não chegou a rodar"
+        ├─ Log APP_UPDATE + reportError("update aplicado mas a versão não mudou …") com o erro técnico completo
+        └─ App.tsx (update:take-apply-failure) traduz o motivo para português leigo (separando acesso negado
+           de arquivo em uso) e abre o modal em "error" com "Mostrar arquivo baixado" e os passos manuais
 ```
 
 ---

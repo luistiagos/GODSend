@@ -239,3 +239,35 @@ func TestValidateGODContentDirRejectsCorruptHeader(t *testing.T) {
 		t.Fatalf("expected header corruption error, got %v", err)
 	}
 }
+
+func TestValidateGODPartInContentDirTargetsSinglePart(t *testing.T) {
+	root, titleID := buildValidTestGOD(t)
+	if err := ValidateGODPartInContentDir(root, titleID, 0); err != nil {
+		t.Fatalf("expected intact Data0000 to pass, got %v", err)
+	}
+
+	partPath := filepath.Join(root, "00007000", "1234ABCD.data", "Data0000")
+	f, err := os.OpenFile(partPath, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteAt([]byte{0xee}, godHashListSz+godHashListSz+33); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	fullErr := func() error {
+		_, err := ValidateGODContentDir(root, titleID)
+		return err
+	}()
+	partErr := ValidateGODPartInContentDir(root, titleID, 0)
+	if partErr == nil || !strings.Contains(partErr.Error(), "hash SHT") {
+		t.Fatalf("expected SHT corruption error from single-part check, got %v", partErr)
+	}
+	if fullErr == nil || partErr.Error() != fullErr.Error() {
+		t.Fatalf("single-part error %q should match full validation error %q", partErr, fullErr)
+	}
+}

@@ -19,6 +19,7 @@ const {
   verifyCriticalFilesPhysicalReadback,
 } = require("../../infrastructure/physicalFlashVerifier.js");
 const {
+  assertPostFlushVolumeNotEmpty,
   verifyWrittenBootFilesOnPhysicalFlash,
 } = require("../../services/fixedBadAvatarPreparationService.js");
 
@@ -46,13 +47,18 @@ function writeFile(root, relPath, buf) {
   };
 }
 
-test("selectCriticalBootFiles seleciona perfil do exploit, BadUpdatePayload, launch.ini e Aurora/default.xex", () => {
+test("selectCriticalBootFiles seleciona perfil do exploit, BadUpdatePayload, launch.ini, Aurora/default.xex, raiz, hook e marcadores", () => {
   const entries = [
     { relativePath: "Content/E0002FF78DFBDE7B/FFFE07D1/00010000/E0002FF78DFBDE7B", sizeBytes: 335872, sha256: "a".repeat(64) },
     { relativePath: "BadUpdatePayload/BadUpdateExploit-Avatar-2ndStage.bin", sizeBytes: 100, sha256: "b".repeat(64) },
     { relativePath: "BadUpdatePayload/default.xex", sizeBytes: 200, sha256: "c".repeat(64) },
     { relativePath: "launch.ini", sizeBytes: 50, sha256: "d".repeat(64) },
     { relativePath: "Aurora/default.xex", sizeBytes: 300, sha256: "e".repeat(64) },
+    { relativePath: "UsbdSecPatch.xex", sizeBytes: 600, sha256: "2".repeat(64) },
+    { relativePath: "lhelper.xex", sizeBytes: 700, sha256: "3".repeat(64) },
+    { relativePath: "Aurora/User/Scripts/Content/Filters/XboxCompanionReady.lua", sizeBytes: 800, sha256: "4".repeat(64) },
+    { relativePath: "Aurora/User/ready-to-play-v10.marker", sizeBytes: 40, sha256: "5".repeat(64) },
+    { relativePath: ".xbox-downloader/ready-to-play-v10.marker", sizeBytes: 40, sha256: "5".repeat(64) },
     { relativePath: "Aurora/Media/Locales/PT-BR.xzp", sizeBytes: 400, sha256: "f".repeat(64) },
     { relativePath: "Content/0000000000000000/C0DE9999/00080000/C0DE99990F586558", sizeBytes: 500, sha256: "1".repeat(64) },
   ];
@@ -63,6 +69,11 @@ test("selectCriticalBootFiles seleciona perfil do exploit, BadUpdatePayload, lau
     "BadUpdatePayload/default.xex",
     "launch.ini",
     "Aurora/default.xex",
+    "UsbdSecPatch.xex",
+    "lhelper.xex",
+    "Aurora/User/Scripts/Content/Filters/XboxCompanionReady.lua",
+    "Aurora/User/ready-to-play-v10.marker",
+    ".xbox-downloader/ready-to-play-v10.marker",
   ]);
 });
 
@@ -122,12 +133,21 @@ test("verifyCriticalFilesPhysicalReadback le sem cache (FILE_FLAG_NO_BUFFERING),
   const corrupted = Buffer.from(profileBytes);
   corrupted[131_072] ^= 0xff;
   fs.writeFileSync(profile.full, corrupted);
-  const hashFail = await verifyCriticalFilesPhysicalReadback(root, [profile.entry, launch.entry]);
+  const hashFail = await verifyCriticalFilesPhysicalReadback(root, [profile.entry, launch.entry], { skipFlush: true });
   assert.equal(hashFail.ok, false);
   assert.equal(hashFail.bypassedCache, true);
+  assert.equal(hashFail.volumeFlushed, false, "skipFlush: true nao deve executar flush de volume/diretorios");
   assert.equal(hashFail.failures.length, 1);
   assert.equal(hashFail.failures[0].reason, "hash-mismatch");
+  assert.equal(hashFail.failures[0].allZeros, false);
   assert.equal(hashFail.failures[0].path, profile.entry.relativePath);
+
+  // Arquivo preenchido inteiramente com zeros (controlador defeituoso) sinaliza allZeros=true.
+  fs.writeFileSync(profile.full, Buffer.alloc(profileBytes.length, 0));
+  const zeroFail = await verifyCriticalFilesPhysicalReadback(root, [profile.entry], { skipFlush: true });
+  assert.equal(zeroFail.ok, false);
+  assert.equal(zeroFail.failures[0].reason, "hash-mismatch");
+  assert.equal(zeroFail.failures[0].allZeros, true);
 
   // Truncamento de arquivo.
   fs.writeFileSync(profile.full, profileBytes);
@@ -172,4 +192,53 @@ test("verifyWrittenBootFilesOnPhysicalFlash falha o preparo com mensagem traduzi
     { path: "launch.ini", reason: "open-failed", win32Error: 5 },
   ]);
   assert.match(summary, /launch\.ini \(abertura física falhou, Win32=5\)/);
+});
+
+test("verifyWrittenBootFilesOnPhysicalFlash reporta telemetria quando cai em fallback sem cache ou sem flush", async () => {
+  const entries = [
+    { relativePath: "launch.ini", sizeBytes: 10, sha256: "a".repeat(64) },
+  ];
+  const reports = [];
+  const res = await verifyWrittenBootFilesOnPhysicalFlash("E:\\", entries, {
+    verify: async () => ({
+      ok: true,
+      bypassedCache: false,
+      checkedCount: 1,
+      clearedAttributeCount: 0,
+      volumeFlushed: false,
+      method: "buffered-fallback",
+      diagnosticError: "powershell blocked",
+      failures: [],
+    }),
+    report: (...args) => reports.push(args),
+  });
+  assert.equal(res.bypassedCache, false);
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0][0], "badavatar-verify-fallback");
+  assert.match(reports[0][3], /sem-cache=false/);
+});
+
+test("assertPostFlushVolumeNotEmpty falha quando volume recem-formatado permanece quase vazio", async () => {
+  const payloadBytes = 750 * 1024 * 1024;
+  // Volume de 14,3 GB com 14,3 GB livres (usado = 0) -> deve falhar!
+  await assert.rejects(
+    assertPostFlushVolumeNotEmpty("E:\\", payloadBytes, true, 615, {
+      readStatfs: async () => ({ blocks: 14_300, bfree: 14_300, bsize: 1024 * 1024 }),
+    }),
+    /Falha na verificação física pós-gravação: volume aparenta vazio após flush/,
+  );
+
+  // Volume com 750 MB usados -> passa!
+  await assert.doesNotReject(
+    assertPostFlushVolumeNotEmpty("E:\\", payloadBytes, true, 615, {
+      readStatfs: async () => ({ blocks: 14_300, bfree: 13_550, bsize: 1024 * 1024 }),
+    }),
+  );
+
+  // Sem formatacao (preparo incremental) nao dispara falso positivo
+  await assert.doesNotReject(
+    assertPostFlushVolumeNotEmpty("E:\\", payloadBytes, false, 1, {
+      readStatfs: async () => ({ blocks: 14_300, bfree: 14_300, bsize: 1024 * 1024 }),
+    }),
+  );
 });

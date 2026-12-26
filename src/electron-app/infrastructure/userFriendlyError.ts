@@ -199,8 +199,29 @@ export function formatErrorForUser(error: unknown, ctx: UserErrorContext = {}): 
     if (/cópia temporária/i.test(raw)) {
       return "Este aplicativo foi aberto de uma pasta temporária e não consegue se atualizar sozinho. Feche o programa e abra o arquivo original que você baixou, ou baixe a nova versão manualmente.";
     }
-    if (/copy-failed|script de substituição|Access is denied|EPERM|EBUSY/i.test(raw)) {
-      return "O Windows não deixou substituir o arquivo porque o aplicativo ainda estava em uso. Feche o programa pelo ícone perto do relógio e tente atualizar novamente, ou siga os passos manuais abaixo.";
+    if (
+      /acesso\b.{0,120}\bnegado|access\b.{0,120}\bdenied|UnauthorizedAccess|0x80070005|sem permissão|somente leitura|read-only|\b(?:EACCES|EROFS)\b/i.test(
+        raw,
+      ) ||
+      (/\bEPERM\b/i.test(raw) && !/\bspawn\b/i.test(raw))
+    ) {
+      return "O Windows não deu permissão para substituir o aplicativo nessa pasta ou disco (pasta protegida, antivírus ou disco bloqueado contra gravação). Mova o xboxcompanion.exe para a pasta Downloads ou Área de Trabalho, ou siga os passos manuais abaixo.";
+    }
+    if (/espaço insuficiente|not enough space|disk full|espaço suficiente|\bENOSPC\b/i.test(raw)) {
+      return "Não há espaço livre suficiente no disco onde o aplicativo está salvo para concluir a atualização. Libere espaço nesse disco e tente novamente, ou siga os passos manuais abaixo.";
+    }
+    if (
+      /pasta ou unidade do executável não está acessível|não foi possível localizar a pasta|cannot find the path|could not find a part of the path|\bENOENT\b/i.test(
+        raw,
+      )
+    ) {
+      return "A pasta ou o disco onde o aplicativo estava salvo não foi encontrado (por exemplo, um pendrive que foi desconectado). Conecte o disco novamente ou siga os passos manuais abaixo.";
+    }
+    if (/não foi possível iniciar o script de atualização|\bspawn\s+EPERM\b/i.test(raw)) {
+      return "O Windows ou o antivírus bloqueou o início da atualização automática. Pause o antivírus por alguns minutos e tente novamente, ou siga os passos manuais abaixo.";
+    }
+    if (/copy-failed|script de substituição|\bEBUSY\b|sendo usado por outro processo|being used by another process|começou mas não terminou|não chegou a rodar/i.test(raw)) {
+      return "O Windows não deixou substituir o arquivo porque o aplicativo ainda estava em uso ou foi reaberto antes da troca terminar. Feche o programa pelo ícone perto do relógio, aguarde alguns segundos e tente novamente, ou siga os passos manuais abaixo.";
     }
     if (/sha-?256|integridade/i.test(raw)) {
       return "O arquivo de atualização veio incompleto ou corrompido. Clique para baixar novamente ou faça o download manual pelo site.";
@@ -210,6 +231,9 @@ export function formatErrorForUser(error: unknown, ctx: UserErrorContext = {}): 
     }
     if (/não encontrado/i.test(raw) && !/ENOENT/i.test(raw)) {
       return "O arquivo da atualização baixada não foi encontrado. Clique em verificar atualizações para baixar novamente.";
+    }
+    if (!hasTechnicalErrorLeak(raw)) {
+      return raw;
     }
     return "Não foi possível verificar ou baixar a atualização agora. Confira sua conexão com a internet e tente novamente mais tarde.";
   }
@@ -279,6 +303,9 @@ export function formatErrorForUser(error: unknown, ctx: UserErrorContext = {}): 
   }
   if (/HTTP 401|HTTP 403|iaCookie|login required|authorization/i.test(raw)) {
     return "O servidor onde este jogo está hospedado recusou o download agora. Não precisa criar conta nem fazer login. Tente novamente em alguns minutos ou escolha outra versão do jogo na lista.";
+  }
+  if (/download corrompido|hash sha-256 divergente|lzma2:|writematch|distance out of range/i.test(raw)) {
+    return "O arquivo baixado veio incompleto ou danificado e não pôde ser aberto. Clique em tentar novamente para o programa baixar uma cópia nova.";
   }
   if (/Download failed|no such host|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNRESET|muito lento|estagnado|\bstall|HTTP 5\d\d|HTTP 4\d\d/i.test(raw)) {
     if (area === "browse") {

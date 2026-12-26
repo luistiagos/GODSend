@@ -99,6 +99,8 @@ const path = require("node:path");
 const { spawn, spawnSync } = require("node:child_process");
 const {
   resolveReplaceTarget,
+  verifyReplaceTargetWritable,
+  cleanupOldUpdateArtifacts,
   consumePendingUpdate,
   buildReplaceScript,
 } = require("../../services/autoUpdateService.js");
@@ -436,4 +438,380 @@ test("startReplaceScript rejeita quando o script nao confirma inicializacao no a
     startReplaceScript(scriptFile, "exit 0", { resultFile, startupWaitMs: 600 }),
     /Não foi possível iniciar o script de atualização/
   );
+});
+
+// ── Reabertura 2026-12-23: pre-flight, rename-aside, janela maior, diagnóstico e portátil real ──
+
+test("verifyReplaceTargetWritable: aprova pasta gravável sem deixar lixo e recusa pasta inexistente", () => {
+  const dir = tmp();
+  const target = path.join(dir, "xboxcompanion.exe");
+  assert.doesNotThrow(() => verifyReplaceTargetWritable(target));
+  assert.deepEqual(fs.readdirSync(dir), [], "probe temporário deve ser apagado");
+
+  const missing = path.join(dir, "pasta-inexistente", "xboxcompanion.exe");
+  assert.throws(() => verifyReplaceTargetWritable(missing), /não está acessível.*ENOENT/);
+});
+
+test("verifyReplaceTargetWritable: detecta pasta sem permissão de gravação ANTES de fechar o app", { skip: process.platform !== "win32" }, () => {
+  const dir = tmp();
+  const target = path.join(dir, "xboxcompanion.exe");
+  fs.writeFileSync(target, "antigo");
+  const denyAcl = (mode) => {
+    const r = spawnSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `$p = '${dir.replace(/'/g, "''")}'; $acl = Get-Acl -LiteralPath $p; $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name; $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($me, 'Write,CreateFiles', 'Deny'); if ('${mode}' -eq 'add') { $acl.AddAccessRule($rule) } else { [void]$acl.RemoveAccessRule($rule) }; Set-Acl -LiteralPath $p -AclObject $acl`,
+      ],
+      { encoding: "utf8", timeout: 15000 }
+    );
+    assert.equal(r.status, 0, r.stderr);
+  };
+  denyAcl("add");
+  try {
+    assert.throws(
+      () => verifyReplaceTargetWritable(target),
+      /Acesso negado ao gravar na pasta do executável/
+    );
+    assert.equal(fs.readFileSync(target, "utf8"), "antigo", "alvo não deve ser alterado");
+  } finally {
+    denyAcl("remove");
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("cleanupOldUpdateArtifacts: apaga apenas sobras .old/.old.N/.new do executável e preserva demais arquivos", () => {
+  const dir = tmp();
+  const target = path.join(dir, "xboxcompanion (2).exe");
+  const old1 = path.join(dir, "xboxcompanion (2).exe.old");
+  const old2 = path.join(dir, "xboxcompanion (2).exe.old.4210.1");
+  const staged = path.join(dir, "xboxcompanion (2).exe.new");
+  const unrelated = path.join(dir, "outro-arquivo.txt");
+  const similar = path.join(dir, "xboxcompanion (2).exe.bak");
+  for (const f of [target, old1, old2, staged, unrelated, similar]) {
+    fs.writeFileSync(f, "x");
+  }
+  try { fs.chmodSync(old1, 0o444); } catch {}
+
+  const res = cleanupOldUpdateArtifacts(target);
+  assert.equal(res.removed.length, 3);
+  assert.deepEqual(res.remaining, []);
+  assert.equal(fs.existsSync(old1), false);
+  assert.equal(fs.existsSync(old2), false);
+  assert.equal(fs.existsSync(staged), false);
+  assert.equal(fs.existsSync(target), true);
+  assert.equal(fs.existsSync(unrelated), true);
+  assert.equal(fs.existsSync(similar), true);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("consumePendingUpdate: separa 'started' com script ainda vivo (reabertura manual) de script morto (interrompido)", () => {
+  const dir = tmp();
+  const marker = JSON.stringify({ fromVersion: "2.12.150", targetVersion: "2.12.156" });
+
+  fs.writeFileSync(path.join(dir, "update-pending.json"), marker);
+  fs.writeFileSync(path.join(dir, "update-result.txt"), "\uFEFFstarted\r\n");
+  fs.writeFileSync(path.join(dir, "update-replace.state"), "pid=4321 stage=cleanup-old\r\n");
+  const aliveFailure = consumePendingUpdate(dir, "2.12.150", { isPidAliveFn: () => true });
+  assert.match(aliveFailure.reason, /começou mas não terminou/);
+  assert.match(aliveFailure.reason, /script ainda em execução, pid=4321, etapa=cleanup-old/);
+  assert.equal(fs.existsSync(path.join(dir, "update-replace.state")), false);
+
+  fs.writeFileSync(path.join(dir, "update-pending.json"), marker);
+  fs.writeFileSync(path.join(dir, "update-result.txt"), "\uFEFFstarted\r\n");
+  fs.writeFileSync(path.join(dir, "update-replace.state"), "pid=4321 stage=swap\r\n");
+  const deadFailure = consumePendingUpdate(dir, "2.12.150", { isPidAliveFn: () => false });
+  assert.match(deadFailure.reason, /começou mas não terminou/);
+  assert.match(deadFailure.reason, /encerrado prematuramente, pid=4321, etapa=swap/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("rename-aside troca o .exe mesmo quando o launcher antigo demora além do tempo de limpeza (erro 17267)", { skip: process.platform !== "win32" }, async () => {
+  const { dir, target, source, resultFile } = fakeUpdate();
+  const launcher = spawn(target, ["-n", "20", "127.0.0.1"], { stdio: "ignore" });
+  let launcherExited = false;
+  const exited = new Promise((r) => launcher.once("exit", (code) => { launcherExited = true; r(code); }));
+  // Aguarda o launcher subir antes de disparar o script.
+  await new Promise((r) => setTimeout(r, 300));
+
+  const scriptProc = spawn(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      buildReplaceScript({
+        target,
+        source,
+        resultFile,
+        waitPid: 0x7ffffff0,
+        launcherPid: launcher.pid,
+        waitSeconds: 30,
+        cleanupWaitSeconds: 2,
+      }),
+    ],
+    { stdio: ["ignore", "pipe", "pipe"] }
+  );
+  let stderr = "";
+  scriptProc.stderr.on("data", (d) => { stderr += d.toString("utf8"); });
+  const scriptStatus = await new Promise((r) => scriptProc.once("exit", r));
+
+  assert.equal(scriptStatus, 0, stderr);
+  assert.equal(stderr.trim(), "", `stderr inesperado do PowerShell: ${stderr}`);
+  assert.equal(readResult(resultFile), "ok");
+  assert.deepEqual(fs.readFileSync(target), fs.readFileSync(source), "executável novo já deve estar no lugar");
+  assert.equal(launcherExited, false, "a troca por rename deve concluir antes do launcher antigo terminar");
+
+  const launcherCode = await exited;
+  assert.equal(launcherCode, 0, "o launcher antigo renomeado para .old deve terminar com sucesso");
+  const cleaned = cleanupOldUpdateArtifacts(target);
+  assert.ok(cleaned.removed.some((f) => f.endsWith(".old")), "boot cleanup deve remover o .old após saída do launcher");
+  assert.equal(fs.existsSync(`${target}.old`), false);
+  fs.rmSync(path.dirname(dir), { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
+});
+
+test("janela ampliada de cópia supera bloqueio transitório de antivírus (FileShare.Read > 10 s, erro 16882)", { skip: process.platform !== "win32" }, async () => {
+  const { dir, target, source, resultFile } = fakeUpdate();
+  const lockFlag = path.join(dir, "locked.flag");
+  // Simula antivírus segurando FileShare.Read por ~12 s (mais que os 10 s antigos).
+  const avLocker = spawn(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `$f = [System.IO.File]::Open('${target.replace(/'/g, "''")}', 'Open', 'Read', 'Read'); Set-Content -LiteralPath '${lockFlag.replace(/'/g, "''")}' -Value '1'; Start-Sleep -Seconds 12; $f.Close()`,
+    ],
+    { stdio: "ignore" }
+  );
+  const lockerDone = new Promise((r) => avLocker.once("exit", r));
+  assert.equal(await waitFor(() => fs.existsSync(lockFlag), 10000), true, "locker não abriu o arquivo");
+
+  const t0 = Date.now();
+  const r = runScript({
+    target,
+    source,
+    resultFile,
+    waitPid: 0x7ffffff0,
+    waitSeconds: 30,
+    copyWaitSeconds: 30,
+  });
+  await lockerDone;
+
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr.trim(), "", `stderr inesperado do PowerShell: ${r.stderr}`);
+  assert.equal(readResult(resultFile), "ok");
+  assert.ok(Date.now() - t0 >= 10500, "deve insistir além dos 10 s antigos até o lock sair");
+  assert.deepEqual(fs.readFileSync(target), fs.readFileSync(source));
+  await new Promise((res) => setTimeout(res, 300));
+  fs.rmSync(path.dirname(dir), { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
+});
+
+test("diagnóstico em copy-failed grava quem segura o arquivo (Restart Manager) e se a espera saiu por liberação ou tempo", { skip: process.platform !== "win32" }, async () => {
+  const { dir, target, source, resultFile } = fakeUpdate();
+  const lockFlag = path.join(dir, "locked.flag");
+  const avLocker = spawn(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `$f = [System.IO.File]::Open('${target.replace(/'/g, "''")}', 'Open', 'Read', 'Read'); Set-Content -LiteralPath '${lockFlag.replace(/'/g, "''")}' -Value '1'; Start-Sleep -Seconds 20; $f.Close()`,
+    ],
+    { stdio: "ignore" }
+  );
+  try {
+    assert.equal(await waitFor(() => fs.existsSync(lockFlag), 10000), true, "locker não abriu o arquivo");
+    const r = runScript({
+      target,
+      source,
+      resultFile,
+      waitPid: 0x7ffffff0,
+      waitSeconds: 5,
+      copyWaitSeconds: 2,
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stderr.trim(), "", `stderr inesperado do PowerShell: ${r.stderr}`);
+    const outcome = readResult(resultFile);
+    assert.match(outcome, /^copy-failed: /);
+    assert.match(outcome, /wait=exited\(/, `esperava wait=exited em: ${outcome}`);
+    assert.match(outcome, /attempts=\d+\(/, `esperava attempts em: ${outcome}`);
+    assert.ok(outcome.includes(`pid=${avLocker.pid}`), `esperava PID do locker (${avLocker.pid}) em: ${outcome}`);
+  } finally {
+    try { avLocker.kill(); } catch {}
+    await new Promise((r) => setTimeout(r, 300));
+    fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+  }
+
+  // Segundo cenário: waitPid não sai dentro de waitSeconds -> wait=timeout(...)
+  const dir2 = tmp();
+  const holder = spawn(path.join(process.env.SystemRoot || String.raw`C:\Windows`, "System32", "PING.EXE"), ["-n", "12", "127.0.0.1"], { stdio: "ignore" });
+  try {
+    const src2 = path.join(dir2, "src.exe");
+    fs.writeFileSync(src2, "x");
+    const res2 = path.join(dir2, "update-result.txt");
+    runScript({
+      target: path.join(dir2, "nao-existe", "xboxcompanion.exe"),
+      source: src2,
+      resultFile: res2,
+      waitPid: holder.pid,
+      waitSeconds: 2,
+      copyWaitSeconds: 2,
+    });
+    const out2 = readResult(res2);
+    assert.match(out2, /^copy-failed: /);
+    assert.match(out2, /wait=timeout\(/, `esperava wait=timeout em: ${out2}`);
+  } finally {
+    try { holder.kill(); } catch {}
+    await new Promise((r) => setTimeout(r, 200));
+    fs.rmSync(dir2, { recursive: true, force: true });
+  }
+});
+
+test("fallback cmd.exe puro conclui troca por rename-aside mesmo com o executável alvo em execução", { skip: process.platform !== "win32" }, async () => {
+  const { dir, sys, target, source, resultFile } = fakeUpdate();
+  const launcher = spawn(target, ["-n", "8", "127.0.0.1"], { stdio: "ignore" });
+  const launcherDone = new Promise((r) => launcher.once("exit", r));
+  const cmdFile = path.join(dir, "update-replace.cmd");
+  fs.writeFileSync(
+    cmdFile,
+    buildCmdFallbackScript({ target, source, resultFile, waitPid: 0x7ffffff0, waitSeconds: 10 }),
+    "utf8"
+  );
+  const child = spawn(path.join(sys, "cmd.exe"), ["/d", "/c", cmdFile], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+    cwd: dir,
+    env: {
+      ...process.env,
+      GODSEND_UPD_TARGET: target,
+      GODSEND_UPD_SOURCE: source,
+      GODSEND_UPD_RESULT: resultFile,
+    },
+  });
+  child.unref();
+
+  assert.equal(await waitFor(() => tryResult(resultFile) === "ok", 20000), true, `resultado: "${tryResult(resultFile)}"`);
+  assert.deepEqual(fs.readFileSync(target), fs.readFileSync(source));
+  assert.equal(await launcherDone, 0);
+  cleanupOldUpdateArtifacts(target);
+  fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+});
+
+test("portátil real (build/portable.nsi): troca por rename-aside funciona enquanto o launcher NSIS está vivo e limpa o %TEMP%", { skip: process.platform !== "win32" }, async () => {
+  const appDir = path.join(__dirname, "..", "..");
+  const appExeName = `${require(path.join(appDir, "package.json")).build.executableName}.exe`;
+  const sys = path.join(process.env.SystemRoot || String.raw`C:\Windows`, "System32");
+  const cmdExe = path.join(sys, "cmd.exe");
+  const work = tmp();
+
+  function buildFakePortable(name, extraFiles) {
+    const app = path.join(work, `${name}-app`);
+    const out = path.join(work, `${name}-out`);
+    fs.mkdirSync(path.join(app, "resources"), { recursive: true });
+    fs.copyFileSync(cmdExe, path.join(app, appExeName));
+    fs.writeFileSync(path.join(app, "resources", "app.asar"), Buffer.alloc(1024 * 1024, name === "v1" ? 0x41 : 0x42));
+    for (let i = 0; i < extraFiles; i++) {
+      fs.writeFileSync(path.join(app, "resources", `f_${i}.dat`), "x");
+    }
+    const r = spawnSync(
+      process.execPath,
+      [path.join(appDir, "scripts", "build-portable.js"), "--x64", "--", "--prepackaged", app, `-c.directories.output=${out}`],
+      { cwd: appDir, encoding: "utf8", timeout: 300000 }
+    );
+    assert.equal(r.status, 0, `build do portátil ${name} falhou:\n${r.stdout}\n${r.stderr}`);
+    const exe = fs.readdirSync(out).find((f) => /-x64\.exe$/.test(f));
+    assert.ok(exe, `nenhum .exe em ${out}`);
+    return path.join(out, exe);
+  }
+
+  try {
+    // v1 com 200 arquivos extras para exercitar o RMDir /r real do launcher NSIS.
+    const v1Built = buildFakePortable("v1", 200);
+    const v2Built = buildFakePortable("v2", 5);
+    const v2Hash = crypto.createHash("sha256").update(fs.readFileSync(v2Built)).digest("hex");
+
+    const runDir = path.join(work, "cliente");
+    const tempV1 = path.join(work, "temp-v1");
+    fs.mkdirSync(runDir, { recursive: true });
+    fs.mkdirSync(tempV1, { recursive: true });
+
+    const target = path.join(runDir, "xboxcompanion.exe");
+    const source = path.join(work, "xboxcompanion-update.exe");
+    const resultFile = path.join(runDir, "update-result.txt");
+    const appStartedFile = path.join(work, "v1-app-started.txt");
+    const releaseAppFile = path.join(work, "v1-release.txt");
+    fs.copyFileSync(v1Built, target);
+    fs.copyFileSync(v2Built, source);
+
+    // App embutido no v1: sinaliza que abriu, aguarda releaseAppFile e sai (como Electron fechando no app.quit).
+    const v1AppScript = path.join(work, "v1-app.cmd");
+    fs.writeFileSync(
+      v1AppScript,
+      [
+        "@echo off",
+        `> "${appStartedFile}" echo started`,
+        ":wait_rel",
+        `if exist "${releaseAppFile}" exit /b 0`,
+        "ping -n 2 127.0.0.1 >nul",
+        "goto :wait_rel",
+        "",
+      ].join("\r\n"),
+      "utf8"
+    );
+
+    const v1Launcher = spawn(target, ["/S", "/c", v1AppScript], {
+      env: { ...process.env, TEMP: tempV1, TMP: tempV1 },
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    const v1Exited = new Promise((r) => v1Launcher.once("exit", r));
+    assert.equal(await waitFor(() => fs.existsSync(appStartedFile), 30000), true, "portátil v1 não abriu o app interno");
+
+    // Dispara a troca pelo mesmo startReplaceScript usado em produção, com v1 vivo.
+    const psScript = buildReplaceScript({
+      target,
+      source,
+      resultFile,
+      waitPid: 0x7ffffff0,
+      launcherPid: v1Launcher.pid,
+      waitSeconds: 60,
+      cleanupWaitSeconds: 20,
+    });
+    // Evita que o v2 relançado sem argumentos fique preso no prompt do cmd.exe:
+    // usa um pequeno wrapper que só confirma a troca; aqui o teste verifica a troca no v1 real!
+    const scriptWithoutRelaunch = psScript.replace(
+      "Start-Process -FilePath $targetFull",
+      "# relaunch suprimido no teste de cmd.exe sem args"
+    );
+    await startReplaceScript(path.join(runDir, "update-replace.ps1"), scriptWithoutRelaunch, {
+      resultFile,
+      target,
+      source,
+      waitPid: 0x7ffffff0,
+    });
+
+    // Libera o app interno do v1 -> launcher NSIS executa RMDir /r $INSTDIR enquanto o script já trocou o .exe.
+    fs.writeFileSync(releaseAppFile, "go");
+
+    assert.equal(await waitFor(() => tryResult(resultFile) === "ok", 45000), true, `resultado: "${tryResult(resultFile)}"`);
+    assert.equal(await v1Exited, 0, "launcher portátil v1 deve encerrar com código 0 mesmo após rename");
+    assert.deepEqual(fs.readdirSync(tempV1), [], "launcher portátil v1 deve limpar completamente seu %TEMP%");
+    const finalHash = crypto.createHash("sha256").update(fs.readFileSync(target)).digest("hex");
+    assert.equal(finalHash, v2Hash, "xboxcompanion.exe deve conter o portátil v2");
+    assert.equal(fs.existsSync(`${target}.old`), false, ".old deve ser removido assim que o launcher v1 sai");
+  } finally {
+    // O PowerShell destacado da troca pode levar algumas centenas de ms para soltar o cwd (runDir) após gravar "ok".
+    for (let i = 0; i < 15; i++) {
+      try {
+        fs.rmSync(work, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 });
+        break;
+      } catch {
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
+  }
 });

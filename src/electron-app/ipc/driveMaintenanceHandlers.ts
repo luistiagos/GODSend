@@ -6,7 +6,7 @@
 import { IpcMain } from "electron";
 import { getWebContentsForPush } from "../app/window";
 import { diagnoseDrive, repairDrive } from "../services/driveRepairService";
-import { probeFakeDrive } from "../services/fakeDriveProbeService";
+import { isProbeCancelledError, probeFakeDrive } from "../services/fakeDriveProbeService";
 import { invalidateUsbDriveListCache } from "../services/badAvatarUsbService";
 import { safelyEjectWindowsDrive } from "../infrastructure/windowsUsbDeviceService";
 import { appendAppEvent } from "../infrastructure/serverLog";
@@ -67,12 +67,13 @@ export function register(ipcMain: IpcMain): void {
     if (probeAbortController) {
       return { ok: false, error: "Já existe um teste de capacidade em andamento. Aguarde ou cancele o teste atual." };
     }
-    probeAbortController = new AbortController();
+    const controller = new AbortController();
+    probeAbortController = controller;
     const wc = getWebContentsForPush();
     try {
       const result = await probeFakeDrive(rootPath, {
         fastMode,
-        abortSignal: probeAbortController.signal,
+        abortSignal: controller.signal,
         onProgress: (progress) => {
           if (wc && !wc.isDestroyed()) {
             wc.send("tools:drive-probe-progress", progress);
@@ -82,11 +83,17 @@ export function register(ipcMain: IpcMain): void {
       return { ok: result.ok, result };
     } catch (err: any) {
       const raw = err?.message || String(err);
+      if (controller.signal.aborted || isProbeCancelledError(err)) {
+        appendAppEvent("usb", `tools:drive-probe-fake cancelado pelo usuario (${rootPath})`);
+        return { ok: false, cancelled: true, error: "Teste de capacidade cancelado pelo usuário." };
+      }
       appendAppEvent("usb", `tools:drive-probe-fake falhou (${rootPath}): ${raw}`);
       reportError("electron-main", "driveMaintenanceHandlers.ts", "tools:drive-probe-fake", raw, "", err?.stack ? [err.stack] : [], false);
       return { ok: false, error: formatErrorForUser(err, { area: "drive-maintenance", driveRoot: rootPath }) };
     } finally {
-      probeAbortController = null;
+      if (probeAbortController === controller) {
+        probeAbortController = null;
+      }
     }
   });
 
@@ -94,8 +101,9 @@ export function register(ipcMain: IpcMain): void {
     if (!probeAbortController) {
       return { ok: false, error: "Nenhum teste de capacidade em andamento." };
     }
-    probeAbortController.abort();
-    probeAbortController = null;
+    if (!probeAbortController.signal.aborted) {
+      probeAbortController.abort();
+    }
     return { ok: true };
   });
 

@@ -238,7 +238,7 @@ func TestManagerTestDistinguishesDialLoginNotXboxAndXbox(t *testing.T) {
 		}
 	})
 
-	t.Run("LIST failure keeps OK=true but explicitly serializes isXbox=false", func(t *testing.T) {
+	t.Run("LIST failure keeps OK=true, sets ListError, and explicitly serializes isXbox=false", func(t *testing.T) {
 		port, cleanup := startFakeFTPServer(t, fakeFTPConfig{
 			banner:     "220 FTP Ready",
 			acceptUser: "xboxftp",
@@ -254,12 +254,33 @@ func TestManagerTestDistinguishesDialLoginNotXboxAndXbox(t *testing.T) {
 		if res.IsXbox {
 			t.Fatalf("expected IsXbox=false when LIST failed")
 		}
+		if !strings.Contains(res.ListError, "550") {
+			t.Fatalf("expected ListError to contain 550, got %q", res.ListError)
+		}
 		rawJSON, err := json.Marshal(res)
 		if err != nil {
 			t.Fatalf("marshal TestResult: %v", err)
 		}
 		if !strings.Contains(string(rawJSON), `"isXbox":false`) {
 			t.Fatalf("expected explicit isXbox:false in JSON, got %s", string(rawJSON))
+		}
+		if !strings.Contains(string(rawJSON), `"listError":`) {
+			t.Fatalf("expected listError in JSON, got %s", string(rawJSON))
+		}
+	})
+
+	t.Run("explicit empty password is honored instead of falling back to default", func(t *testing.T) {
+		port, cleanup := startFakeFTPServer(t, fakeFTPConfig{
+			banner:      "220 FtpDll Ready",
+			acceptUser:  "xboxftp",
+			acceptPass:  "",
+			rootFolders: []string{"Hdd1"},
+		})
+		defer cleanup()
+
+		res := m.testWithPort("127.0.0.1", port, "xboxftp", "")
+		if !res.OK || !res.IsXbox {
+			t.Fatalf("expected blank password to succeed against server accepting empty pass, got %+v", res)
 		}
 	})
 }

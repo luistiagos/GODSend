@@ -6,7 +6,7 @@ const Module = require("node:module");
 
 const TELEMETRY = path.resolve(__dirname, "../../infrastructure/telemetry.js");
 
-function loadTelemetry({ enabled = true, endpoint = "https://telemetry.invalid/logErr" } = {}) {
+function loadTelemetry({ enabled = true, endpoint = "https://telemetry.invalid/logErr", installId } = {}) {
   const loaded = new Module(TELEMETRY, module);
   loaded.filename = TELEMETRY;
   loaded.paths = Module._nodeModulePaths(path.dirname(TELEMETRY));
@@ -14,10 +14,14 @@ function loadTelemetry({ enabled = true, endpoint = "https://telemetry.invalid/l
   loaded.require = (id) => {
     if (id === "electron") return { app: {} };
     if (id === "../services/settingsService") {
-      return {
+      const mod = {
         getConfiguredErrorReporting: () => enabled,
         getConfiguredErrorReportingEndpoint: () => endpoint,
       };
+      if (installId !== undefined) {
+        mod.getOrCreateInstallId = () => installId;
+      }
+      return mod;
     }
     if (id === "./serverLog") {
       return {
@@ -177,4 +181,30 @@ test("reportErrorWithResult sempre limpa o timer do AbortController mesmo quando
   assert.equal(ok, false);
   assert.equal(created.length, 1);
   assert.deepEqual(cleared, created);
+});
+
+test("buildPayload inclui identificador anonimo de instalacao em screen sem alterar logs", async (t) => {
+  const calls = [];
+  const originalFetch = global.fetch;
+  global.fetch = async (url, init) => {
+    calls.push({ url, init });
+    return { ok: true, status: 200 };
+  };
+  t.after(() => { global.fetch = originalFetch; });
+
+  const { reportErrorWithResult } = loadTelemetry({ installId: "a1b2c3d4e5f60718" });
+  const ok = await reportErrorWithResult(
+    "electron-main",
+    "infrastructure/transactionalWritePlan.ts",
+    "buildTransactionalWritePlan",
+    "entries[601] mudou de conteúdo depois do staging.",
+    "",
+    ["trace"],
+    { allowGetFallback: false },
+  );
+
+  assert.equal(ok, true);
+  const body = JSON.parse(calls[0].init.body);
+  assert.equal(body.screen, "install:a1b2c3d4e5f60718");
+  assert.deepEqual(body.logs, ["trace"]);
 });

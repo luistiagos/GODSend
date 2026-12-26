@@ -2,12 +2,14 @@
 package pipeline
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"time"
 
+	"godsend/app"
 	"godsend/infrastructure/ftp"
 	"godsend/infrastructure/helpers"
 	"godsend/models"
@@ -20,7 +22,7 @@ import (
 
 // ProcessMinervaGame downloads and processes an Xbox 360 / Xbox disc ISO from Minerva.
 func (s *Service) ProcessMinervaGame(gameName string, entry models.MinervaEntry, platform string) {
-	if err := s.ProcessMinervaGameWithErr(gameName, entry, platform); err != nil {
+	if err := s.ProcessMinervaGameWithErr(gameName, entry, platform); err != nil && !errors.Is(err, app.ErrJobCancelled) {
 		s.App.LogStatus(gameName, "Error", err.Error())
 	}
 }
@@ -31,6 +33,9 @@ func (s *Service) ProcessMinervaGameWithErr(gameName string, entry models.Minerv
 	safeName := helpers.SanitizeFilename(gameName)
 	if safeName == "" {
 		return fmt.Errorf("Invalid game name")
+	}
+	if err := s.waitForLocalDestinationReady(gameName); err != nil {
+		return err
 	}
 	var xboxConn *models.XboxConnection
 	if c, ok := s.App.XboxConnections.Load(gameName); ok {
@@ -166,7 +171,7 @@ func (s *Service) ProcessMinervaGameWithErr(gameName string, entry models.Minerv
 
 // ProcessMinervaGenericGame handles the "games" platform from Minerva (Non-Redump mixed archives).
 func (s *Service) ProcessMinervaGenericGame(gameName string, entry models.MinervaEntry) {
-	if err := s.ProcessMinervaGenericGameWithErr(gameName, entry); err != nil {
+	if err := s.ProcessMinervaGenericGameWithErr(gameName, entry); err != nil && !errors.Is(err, app.ErrJobCancelled) {
 		s.App.LogStatus(gameName, "Error", err.Error())
 	}
 }
@@ -177,6 +182,9 @@ func (s *Service) ProcessMinervaGenericGameWithErr(gameName string, entry models
 	safeName := helpers.SanitizeFilename(gameName)
 	if safeName == "" {
 		return fmt.Errorf("Invalid game name")
+	}
+	if err := s.waitForLocalDestinationReady(gameName); err != nil {
+		return err
 	}
 	var xboxConn *models.XboxConnection
 	if c, ok := s.App.XboxConnections.Load(gameName); ok {
@@ -272,7 +280,7 @@ func (s *Service) ProcessMinervaGenericGameWithErr(gameName string, entry models
 
 // ProcessMinervaDigital handles XBLA / DLC / XBIG content from Minerva No-Intro Digital.
 func (s *Service) ProcessMinervaDigital(gameName string, entry models.MinervaEntry, platform string) {
-	if err := s.ProcessMinervaDigitalWithErr(gameName, entry, platform); err != nil {
+	if err := s.ProcessMinervaDigitalWithErr(gameName, entry, platform); err != nil && !errors.Is(err, app.ErrJobCancelled) {
 		s.App.LogStatus(gameName, "Error", err.Error())
 	}
 }
@@ -283,6 +291,9 @@ func (s *Service) ProcessMinervaDigitalWithErr(gameName string, entry models.Min
 	safeName := helpers.SanitizeFilename(gameName)
 	if safeName == "" {
 		return fmt.Errorf("Invalid game name")
+	}
+	if err := s.waitForLocalDestinationReady(gameName); err != nil {
+		return err
 	}
 	var xboxConn *models.XboxConnection
 	if c, ok := s.App.XboxConnections.Load(gameName); ok {

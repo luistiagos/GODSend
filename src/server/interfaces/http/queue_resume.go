@@ -3,6 +3,7 @@
 package http
 
 import (
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -10,6 +11,61 @@ import (
 	"godsend/models"
 	pipelineService "godsend/services/pipeline"
 )
+
+func normalizeLocalRootKey(root string) string {
+	cleaned := filepath.Clean(strings.TrimSpace(root))
+	if runtime.GOOS == "windows" {
+		cleaned = strings.ToLower(cleaned)
+	}
+	return cleaned
+}
+
+// adoptLocalDeviceForQueue stamps/reads the identity of the device currently
+// mounted at localRoot, updates every local-mode job registered for that path
+// (both in-memory and in the durable queue store), and wakes any paused
+// pipeline waiting on that destination.
+func (d *Deps) adoptLocalDeviceForQueue(localRoot string) (string, int, error) {
+	newID, err := pipelineService.PrepareLocalDevice(localRoot)
+	if err != nil {
+		return "", 0, err
+	}
+	targetKey := normalizeLocalRootKey(localRoot)
+	updated := make(map[string]bool)
+
+	d.App.XboxConnections.Range(func(k, v interface{}) bool {
+		game := k.(string)
+		conn := v.(models.XboxConnection)
+		if conn.Mode != "local" || conn.LocalRoot == "" {
+			return true
+		}
+		if normalizeLocalRootKey(conn.LocalRoot) != targetKey {
+			return true
+		}
+		conn.LocalDeviceID = newID
+		d.App.XboxConnections.Store(game, conn)
+		d.App.UpdateQueueJobConnection(game, conn)
+		updated[game] = true
+		return true
+	})
+
+	for _, job := range d.App.LoadQueueJobs() {
+		if job.Connection == nil || job.Connection.Mode != "local" || job.Connection.LocalRoot == "" {
+			continue
+		}
+		if normalizeLocalRootKey(job.Connection.LocalRoot) != targetKey {
+			continue
+		}
+		conn := *job.Connection
+		conn.LocalDeviceID = newID
+		d.App.XboxConnections.Store(job.Game, conn)
+		d.App.UpdateQueueJobConnection(job.Game, conn)
+		updated[job.Game] = true
+	}
+
+	d.App.Logf("QUEUE ADOPT: adotado dispositivo em %s (id=%s) para %d tarefa(s) da fila", localRoot, newID, len(updated))
+	d.App.NotifyLocalDeviceChange()
+	return newID, len(updated), nil
+}
 
 // saveQueueRecord persists a launch so closing the application mid-download no
 // longer loses the queue. Called before RegisterGameJob, whose "Queued" status

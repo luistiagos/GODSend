@@ -1,6 +1,12 @@
 import fs from "fs";
 import path from "path";
-import { listFat32UsbDrives, type UsbDriveInfo } from "./badAvatarUsbService";
+import {
+  getActiveUsbPreparationDriveRoot,
+  isDriveUnderActiveUsbPreparation,
+  isUsbPreparationActive,
+  listFat32UsbDrives,
+  type UsbDriveInfo,
+} from "./badAvatarUsbService";
 import { reportConsoleCrashesOnConnectedDevice } from "./fixedBadAvatarPreparationService";
 import { readConfig } from "./settingsService";
 import { xboxBuildGameNameMap } from "./auroraLibraryService";
@@ -745,8 +751,33 @@ async function getWindowsCandidateDriveRoots(): Promise<string[]> {
 
 let cachedScanResult: InstalledGameInfo[] | null = null;
 let lastScanTimestamp = 0;
+let cachedScanSkippedPrepKey: string | null = null;
 let inFlightScanPromise: Promise<InstalledGameInfo[]> | null = null;
 const SCAN_CACHE_TTL_MS = 15_000;
+
+function getActivePrepKeySafe(): string | null {
+  if (typeof isUsbPreparationActive !== "function" || !isUsbPreparationActive()) {
+    return null;
+  }
+  if (typeof getActiveUsbPreparationDriveRoot === "function") {
+    const root = getActiveUsbPreparationDriveRoot();
+    if (root) {
+      const trimmed = String(root).trim();
+      const winRootMatch = trimmed.match(/^([A-Za-z]):[/\\]*$/);
+      return winRootMatch
+        ? `${winRootMatch[1].toLowerCase()}:`
+        : trimmed.replace(/[/\\]+$/, "").toLowerCase();
+    }
+  }
+  return "*";
+}
+
+function isDriveActivelyPreparingSafe(driveRoot?: string): boolean {
+  return (
+    typeof isDriveUnderActiveUsbPreparation === "function" &&
+    isDriveUnderActiveUsbPreparation(driveRoot)
+  );
+}
 
 /**
  * Invalidates the in-memory installed games cache so the next call performs a fresh scan.
@@ -754,6 +785,7 @@ const SCAN_CACHE_TTL_MS = 15_000;
 export function invalidateInstalledGamesCache(): void {
   cachedScanResult = null;
   lastScanTimestamp = 0;
+  cachedScanSkippedPrepKey = null;
   gameInfoCache.clear();
   nameMapCache = null;
 }
@@ -763,7 +795,10 @@ export function invalidateInstalledGamesCache(): void {
  */
 export async function scanUsbAndLocalGames(forceRefresh = false): Promise<InstalledGameInfo[]> {
   const now = Date.now();
-  if (!forceRefresh && cachedScanResult && (now - lastScanTimestamp < SCAN_CACHE_TTL_MS)) {
+  const currentPrepKey = getActivePrepKeySafe();
+  const staleAfterPrepChange =
+    cachedScanSkippedPrepKey !== null && cachedScanSkippedPrepKey !== currentPrepKey;
+  if (!forceRefresh && !staleAfterPrepChange && cachedScanResult && (now - lastScanTimestamp < SCAN_CACHE_TTL_MS)) {
     return cachedScanResult;
   }
   if (inFlightScanPromise) {
@@ -778,6 +813,7 @@ export async function scanUsbAndLocalGames(forceRefresh = false): Promise<Instal
       const allGames: InstalledGameInfo[] = [];
       const seenPaths = new Set<string>();
       const processedRoots = new Set<string>();
+      let skippedActivePrep = false;
 
       // 1. Scan connected safe USB / removable drives
       let usbDrives: UsbDriveInfo[] = [];
@@ -790,10 +826,17 @@ export async function scanUsbAndLocalGames(forceRefresh = false): Promise<Instal
       for (const drive of usbDrives) {
         if (!drive.rootPath) continue;
         const letter = normalizeDriveLetter(drive.rootPath);
+        processedRoots.add(letter.toLowerCase());
+        // Never contend with an active BadAvatar/Xenia write on the same drive: the preparation
+        // itself already collected console crashlogs at 1% before touching the volume, and scanning
+        // Content/Games mid-write creates random USB I/O contention and transient open handles.
+        if (isDriveActivelyPreparingSafe(drive.rootPath)) {
+          skippedActivePrep = true;
+          continue;
+        }
         const driveDisplay = drive.label && drive.label !== "Sem nome" && drive.label !== "No Label"
           ? `${letter} (${drive.label})`
           : letter;
-        processedRoots.add(normalizeDriveLetter(drive.rootPath).toLowerCase());
 
         await scanDriveRoot(drive.rootPath, driveDisplay, nameMap, seenPaths, allGames);
         // O dump de uma queda no console chega ao PC aqui, não num novo preparo. Fora do caminho da
@@ -808,6 +851,10 @@ export async function scanUsbAndLocalGames(forceRefresh = false): Promise<Instal
           const letter = normalizeDriveLetter(r);
           if (processedRoots.has(letter.toLowerCase())) continue;
           processedRoots.add(letter.toLowerCase());
+          if (isDriveActivelyPreparingSafe(r)) {
+            skippedActivePrep = true;
+            continue;
+          }
 
           // Only scan non-USB volume if it has an Xbox indicator folder
           let hasXboxFolders = false;
@@ -863,8 +910,17 @@ export async function scanUsbAndLocalGames(forceRefresh = false): Promise<Instal
         );
       }
 
-      cachedScanResult = allGames;
-      lastScanTimestamp = Date.now();
+      const endPrepKey = getActivePrepKeySafe();
+      if (currentPrepKey !== endPrepKey) {
+        // Preparation started, ended, or switched drives mid-scan: return this snapshot without caching it.
+        cachedScanResult = null;
+        lastScanTimestamp = 0;
+        cachedScanSkippedPrepKey = null;
+      } else {
+        cachedScanResult = allGames;
+        lastScanTimestamp = Date.now();
+        cachedScanSkippedPrepKey = endPrepKey ?? (skippedActivePrep ? "*" : null);
+      }
       return allGames;
     } finally {
       inFlightScanPromise = null;

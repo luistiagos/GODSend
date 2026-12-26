@@ -617,6 +617,10 @@ func (d *Deps) handleTrigger(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 			jsonSuccess(w, map[string]string{"status": "already_queued"})
 			return
 		}
+		if gs.State == "Paused" {
+			jsonSuccess(w, map[string]string{"status": "already_paused"})
+			return
+		}
 	}
 
 	priorityParam := r.URL.Query().Get("priority")
@@ -1060,30 +1064,46 @@ func (d *Deps) handleDiscInfo(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 
 func (d *Deps) handleQueue(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	type JobEntry struct {
-		Game    string `json:"game"`
-		State   string `json:"state"`
-		Message string `json:"message"`
+		Game         string `json:"game"`
+		State        string `json:"state"`
+		Message      string `json:"message"`
+		PausedReason string `json:"paused_reason,omitempty"`
+		LocalRoot    string `json:"local_root,omitempty"`
 	}
 	var jobs []JobEntry
 	d.App.JobQueue.Range(func(k, v interface{}) bool {
+		game := k.(string)
 		gs := v.(models.GameStatus)
-		jobs = append(jobs, JobEntry{
-			Game:    k.(string),
+		entry := JobEntry{
+			Game:    game,
 			State:   gs.State,
 			Message: gs.Message,
-		})
+		}
+		if gs.State == "Paused" {
+			if rawConn, ok := d.App.XboxConnections.Load(game); ok {
+				conn := rawConn.(models.XboxConnection)
+				if conn.Mode == "local" && conn.LocalRoot != "" {
+					entry.LocalRoot = conn.LocalRoot
+					state := pipelineService.InspectLocalDestination(conn.LocalRoot, conn.LocalDeviceID)
+					if state == pipelineService.LocalDestinationMismatch || state == pipelineService.LocalDestinationDisconnected {
+						entry.PausedReason = string(state)
+					}
+				}
+			}
+		}
+		jobs = append(jobs, entry)
 		return true
 	})
-	// Sort: Processing first, then Ready, then Error, then others
+	// Sort: Processing first, then Paused, then Ready, then Error, then others
 	sort.Slice(jobs, func(i, j int) bool {
-		order := map[string]int{"Processing": 0, "Ready": 1, "Error": 2}
+		order := map[string]int{"Processing": 0, "Paused": 1, "Ready": 2, "Error": 3}
 		oi, iok := order[jobs[i].State]
 		oj, jok := order[jobs[j].State]
 		if !iok {
-			oi = 3
+			oi = 4
 		}
 		if !jok {
-			oj = 3
+			oj = 4
 		}
 		if oi != oj {
 			return oi < oj
@@ -1189,11 +1209,37 @@ func (d *Deps) handleQueueRetry(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	jsonSuccess(w, map[string]string{"status": "triggered", "source": source, "game": game})
 }
 
+// handleQueueAdoptDevice adopts the currently mounted local device at
+// local_root for every queued/paused/errored local job targeting that path,
+// and immediately wakes any paused pipeline waiting on it.
+func (d *Deps) handleQueueAdoptDevice(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	if r.Method != stdhttp.MethodPost && r.Method != stdhttp.MethodGet {
+		jsonError(w, 405, "Use POST /queue/adopt-device?local_root=...")
+		return
+	}
+	localRoot := strings.TrimSpace(r.URL.Query().Get("local_root"))
+	if localRoot == "" {
+		jsonError(w, 400, "Missing local_root parameter")
+		return
+	}
+	newID, updated, err := d.adoptLocalDeviceForQueue(localRoot)
+	if err != nil {
+		jsonError(w, 409, "O dispositivo local nao esta pronto ou foi desconectado: "+err.Error())
+		return
+	}
+	jsonSuccess(w, map[string]string{
+		"status":     "adopted",
+		"local_root": localRoot,
+		"device_id":  newID,
+		"updated":    fmt.Sprintf("%d", updated),
+	})
+}
+
 func (d *Deps) handleDataStatus(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	var activeJobs int
 	d.App.JobQueue.Range(func(k, v interface{}) bool {
 		gs := v.(models.GameStatus)
-		if gs.State == "Processing" || gs.State == "Pending FTP" {
+		if gs.State == "Processing" || gs.State == "Pending FTP" || gs.State == "Paused" {
 			activeJobs++
 		}
 		return true

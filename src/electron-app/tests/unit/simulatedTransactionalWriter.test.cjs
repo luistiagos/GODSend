@@ -67,6 +67,7 @@ test("executa commit completo somente dentro de raiz simulada", async (t) => {
   });
   assert.equal(result.journal.state, "completed");
   assert.equal(result.writtenFiles, 2);
+  assert.equal(result.writtenBytes, Buffer.byteLength("aurora") + Buffer.byteLength("launch"));
   assert.equal(fs.readFileSync(path.join(target, "Aurora", "default.xex"), "utf8"), "aurora");
   assert.equal(fs.readFileSync(path.join(target, "launch.ini"), "utf8"), "launch");
   assert.ok(validations >= 8);
@@ -86,6 +87,7 @@ test("executa o mesmo commit transacional em uma raiz física revalidada", async
   });
   assert.equal(result.journal.state, "completed");
   assert.equal(result.writtenFiles, 2);
+  assert.equal(result.writtenBytes, Buffer.byteLength("aurora-fixed") + Buffer.byteLength("usb-patch"));
   assert.equal(fs.readFileSync(path.join(target, "apps", "Aurora", "default.xex"), "utf8"), "aurora-fixed");
   assert.equal(fs.readFileSync(path.join(target, "UsbdSecPatch.xex"), "utf8"), "usb-patch");
   assert.ok(validations >= 8);
@@ -105,6 +107,7 @@ test("reutiliza arquivo existente somente quando tamanho e hash conferem", async
   });
   assert.equal(result.reusedFiles, 1);
   assert.equal(result.writtenFiles, 0);
+  assert.equal(result.writtenBytes, 0);
 });
 
 test("repara arquivo removido mesmo quando a transacao anterior consta como concluida", async (t) => {
@@ -135,6 +138,7 @@ test("repara arquivo removido mesmo quando a transacao anterior consta como conc
   assert.equal(repaired.resumed, false);
   assert.equal(repaired.reusedFiles, 1);
   assert.equal(repaired.writtenFiles, 1);
+  assert.equal(repaired.writtenBytes, Buffer.byteLength("launch-canonico"));
   assert.equal(fs.readFileSync(path.join(target, "launch.ini"), "utf8"), "launch-canonico");
   assert.equal(fs.existsSync(path.dirname(staleBackup)), false);
 });
@@ -494,4 +498,205 @@ test("repreparo com arquivo de diário truncado ou corrompido no pendrive reseta
   assert.equal(result.journal.state, "completed");
   assert.equal(result.resumed, false);
   assert.equal(result.writtenFiles, 2);
+});
+
+test("batching reduz drasticamente reescritas do diario sem perder retomada no meio de um lote", async (t) => {
+  const target = createSimulationRoot(t);
+  const transactionId = "75555555-5555-4555-8555-555555555555";
+  const entries = Array.from({ length: 60 }, (_, i) => ({
+    relativePath: `Aurora/file_${String(i).padStart(3, "0")}.bin`,
+    contents: `payload-${i}`,
+  }));
+  const plan = await createPlan(t, entries, transactionId);
+
+  // Interrompe no arquivo #10 (antes do lote de 25 gravar o diario!)
+  let stagedCount = 0;
+  let interrupted = false;
+  await assert.rejects(
+    () => executeTransactionalWriteSimulation(plan, target, {
+      revalidateTarget: async () => {},
+      journalBatchEntries: 25,
+      faultInjector: async (point) => {
+        if (point === "after-entry-staged") {
+          stagedCount++;
+          if (!interrupted && stagedCount === 10) {
+            interrupted = true;
+            throw new SimulatedInterruptionError();
+          }
+        }
+      },
+    }),
+    SimulatedInterruptionError,
+  );
+
+  // Retomada deve concluir normalmente com muito menos escritas do diario (<= 10 vs 124 sem batching).
+  const resumed = await executeTransactionalWriteSimulation(plan, target, {
+    revalidateTarget: async () => {},
+    journalBatchEntries: 25,
+  });
+  assert.equal(resumed.resumed, true);
+  assert.equal(resumed.journal.state, "completed");
+  assert.equal(resumed.writtenFiles, 60);
+  assert.ok(
+    resumed.journalWriteCount <= 10,
+    `esperava <= 10 escritas de diario com batching de 25 em 60 arquivos, teve ${resumed.journalWriteCount}`,
+  );
+  assert.equal(fs.readFileSync(path.join(target, "Aurora", "file_059.bin"), "utf8"), "payload-59");
+});
+
+test("copyAndVerify com handle unico e buffer de 1 MiB grava corretamente arquivos de 0 bytes e > 2 MiB", async (t) => {
+  const target = createSimulationRoot(t);
+  const largeBuf = crypto.randomBytes(2 * 1024 * 1024 + 13_579);
+  const sourceRoot = temp(t, "xbox360-writer-large-src-");
+  const emptySrc = path.join(sourceRoot, "empty.bin");
+  const largeSrc = path.join(sourceRoot, "large.bin");
+  fs.writeFileSync(emptySrc, Buffer.alloc(0));
+  fs.writeFileSync(largeSrc, largeBuf);
+  const plan = await buildTransactionalWritePlan({
+    sourceRoot,
+    deviceFingerprint: "c".repeat(64),
+    manifestId: "test.production",
+    manifestRelease: "0.1.0",
+    entries: [
+      { sourcePath: emptySrc, relativePath: "BadUpdatePayload/empty.marker", sizeBytes: 0, sha256: sha256(Buffer.alloc(0)) },
+      { sourcePath: largeSrc, relativePath: "Aurora/large.bin", sizeBytes: largeBuf.length, sha256: sha256(largeBuf) },
+    ],
+  }, new Date("2026-06-22T12:00:00.000Z"), "76666666-6666-4666-8666-666666666666");
+
+  const result = await executeTransactionalWriteSimulation(plan, target, {
+    revalidateTarget: async () => {},
+  });
+  assert.equal(result.journal.state, "completed");
+  assert.equal(result.writtenFiles, 2);
+  assert.equal(result.writtenBytes, largeBuf.length);
+  assert.equal(fs.statSync(path.join(target, "BadUpdatePayload", "empty.marker")).size, 0);
+  assert.equal(sha256(fs.readFileSync(path.join(target, "Aurora", "large.bin"))), sha256(largeBuf));
+});
+
+test("stagedPath removido ou truncado entre staging e committing recupera antes de deslocar arquivo existente", async (t) => {
+  const target = createSimulationRoot(t);
+  const transactionId = "77777777-7777-4777-8777-777777777777";
+  fs.mkdirSync(path.join(target, "Aurora"), { recursive: true });
+  fs.writeFileSync(path.join(target, "Aurora", "default.xex"), "original-user-xex");
+  const plan = await createPlan(t, [
+    { relativePath: "Aurora/default.xex", contents: "new-aurora-xex" },
+  ], transactionId);
+
+  const result = await executeTransactionalWriteSimulation(plan, target, {
+    revalidateTarget: async () => {},
+    faultInjector: async (point) => {
+      if (point === "after-entry-staged") {
+        // Simula antivirus removendo o arquivo em staging antes do commit.
+        const staged = path.join(target, ".xbox-downloader-sim", "staging", transactionId, "Aurora", "default.xex");
+        fs.rmSync(staged, { force: true });
+      }
+    },
+  });
+  assert.equal(result.journal.state, "completed");
+  assert.equal(result.writtenFiles, 1);
+  assert.equal(fs.readFileSync(path.join(target, "Aurora", "default.xex"), "utf8"), "new-aurora-xex");
+});
+
+test("corrupcao silenciosa de mesmo tamanho em stagedPath ainda falha apos promover e restaura backup original", async (t) => {
+  const target = createSimulationRoot(t);
+  const transactionId = "78888888-8888-4888-8888-888888888888";
+  fs.mkdirSync(path.join(target, "Aurora"), { recursive: true });
+  fs.writeFileSync(path.join(target, "Aurora", "default.xex"), "original-user-xex");
+  const plan = await createPlan(t, [
+    { relativePath: "Aurora/default.xex", contents: "new-aurora-xex" },
+  ], transactionId);
+
+  await assert.rejects(
+    () => executeTransactionalWriteSimulation(plan, target, {
+      revalidateTarget: async () => {},
+      faultInjector: async (point) => {
+        if (point === "after-entry-staged") {
+          // Mesmo tamanho, 1 byte corrompido: fileQuickMatches passa, mas fileMatches(targetPath)
+          // pos-rename precisa detectar e restaurar o backup original.
+          const staged = path.join(target, ".xbox-downloader-sim", "staging", transactionId, "Aurora", "default.xex");
+          fs.writeFileSync(staged, "Xew-aurora-xex");
+        }
+      },
+    }),
+    /Falha de verificação após promover/i,
+  );
+  assert.equal(
+    fs.readFileSync(path.join(target, "Aurora", "default.xex"), "utf8"),
+    "original-user-xex",
+    "backup original precisa ser restaurado quando a verificacao pos-promocao falha",
+  );
+});
+
+test("retomada de transacao interrompida continua validando SHA-256 de stagedPath antes do rename", async (t) => {
+  const target = createSimulationRoot(t);
+  const transactionId = "79999999-9999-4999-8999-999999999999";
+  const plan = await createPlan(t, [
+    { relativePath: "Aurora/default.xex", contents: "new-aurora-xex" },
+  ], transactionId);
+
+  let interrupted = false;
+  await assert.rejects(
+    () => executeTransactionalWriteSimulation(plan, target, {
+      revalidateTarget: async () => {},
+      faultInjector: async (point) => {
+        if (!interrupted && point === "after-entry-staged") {
+          interrupted = true;
+          throw new SimulatedInterruptionError();
+        }
+      },
+    }),
+    SimulatedInterruptionError,
+  );
+
+  // Corrompe 1 byte (mesmo tamanho) do stagedPath entre sessoes: na retomada, stagedInThisRun esta
+  // vazio, entao fileMatches(stagedPath) detecta a corrupcao e recopia do sourcePath antes do rename.
+  const staged = path.join(target, ".xbox-downloader-sim", "staging", transactionId, "Aurora", "default.xex");
+  fs.writeFileSync(staged, "Xew-aurora-xex");
+
+  const resumed = await executeTransactionalWriteSimulation(plan, target, {
+    revalidateTarget: async () => {},
+  });
+  assert.equal(resumed.resumed, true);
+  assert.equal(resumed.journal.state, "completed");
+  assert.equal(fs.readFileSync(path.join(target, "Aurora", "default.xex"), "utf8"), "new-aurora-xex");
+});
+
+test("retomada em committing com entrada ainda pending e arquivo existente faz pending -> staged -> backup-created -> committed sem erro de transicao", async (t) => {
+  const target = createSimulationRoot(t);
+  const transactionId = "7aaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  fs.mkdirSync(path.join(target, "Aurora"), { recursive: true });
+  fs.writeFileSync(path.join(target, "Aurora", "default.xex"), "old-user-xex");
+  const plan = await createPlan(t, [
+    { relativePath: "Aurora/default.xex", contents: "new-aurora-xex" },
+  ], transactionId);
+
+  // Simula diario ja em committing com a entrada ainda em status pending.
+  const journalContents = {
+    journalVersion: 1,
+    transactionId,
+    planHash: plan.planHash,
+    deviceFingerprint: plan.deviceFingerprint,
+    state: "committing",
+    updatedAt: "2026-12-23T12:00:00.000Z",
+    entries: plan.entries.map((e) => ({
+      entryId: e.entryId,
+      relativePath: e.relativePath,
+      status: "pending",
+    })),
+  };
+  const signed = {
+    ...journalContents,
+    journalHash: crypto.createHash("sha256").update(canonicalizeJson(journalContents), "utf8").digest("hex"),
+  };
+  const journalDir = path.join(target, ".xbox-downloader-sim", "transactions");
+  fs.mkdirSync(journalDir, { recursive: true });
+  fs.writeFileSync(path.join(journalDir, `${transactionId}.json`), JSON.stringify(signed));
+
+  const resumed = await executeTransactionalWriteSimulation(plan, target, {
+    revalidateTarget: async () => {},
+    journalBatchEntries: 25,
+  });
+  assert.equal(resumed.resumed, true);
+  assert.equal(resumed.journal.state, "completed");
+  assert.equal(fs.readFileSync(path.join(target, "Aurora", "default.xex"), "utf8"), "new-aurora-xex");
 });

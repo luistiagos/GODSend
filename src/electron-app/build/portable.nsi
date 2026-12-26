@@ -222,6 +222,24 @@ Function launcherFailed
   Quit
 FunctionEnd
 
+; Refuses 32-bit Windows before common.nsh's English-only check64BitAndSetRegView
+; so the customer sees a clear Portuguese message pointing to xboxcompanion32.exe
+; and the attempt is recorded in launcher-failures.log.
+!ifdef APP_64
+  !ifndef APP_32
+    Function checkArchitecture
+      ReadEnvStr $0 "XBOX360COMPANION_LAUNCHER_FORCE_32BIT"
+      ${if} $0 != "1"
+      ${andIf} ${RunningX64}
+        Return
+      ${endIf}
+      StrCpy $R1 "arquitetura-incompativel esperado=x64"
+      StrCpy $R2 "Este arquivo do ${PRODUCT_NAME} é para Windows 64 bits, mas este computador usa Windows 32 bits.$\r$\n$\r$\nBaixe a versão 32 bits (xboxcompanion32.exe) ou peça o link ao suporte no WhatsApp."
+      Call launcherFailed
+    FunctionEnd
+  !endif
+!endif
+
 ; The template's check64BitAndSetRegView turns away only Vista and older, so
 ; Windows 7/8/8.1 unpacked 1.3 GB and started an app that died in the loader:
 ; CreateProcess succeeds there, and nothing was shown or logged.
@@ -293,6 +311,11 @@ Function checkFreeSpace
 FunctionEnd
 
 Function .onInit
+  !ifdef APP_64
+    !ifndef APP_32
+      Call checkArchitecture
+    !endif
+  !endif
   !insertmacro check64BitAndSetRegView
   Call checkWindowsVersion
 

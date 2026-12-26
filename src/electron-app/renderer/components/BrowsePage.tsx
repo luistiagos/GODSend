@@ -13,6 +13,7 @@ import { errorMessage } from "../../infrastructure/backendFailure.ts";
 import { formatErrorForUser } from "../../infrastructure/userFriendlyError.ts";
 import {
   formatDiscoveryFailureMessage,
+  normalizeXboxFtpHost,
   selectXboxCandidateFromScan,
 } from "../../infrastructure/xboxFtpDiscovery.ts";
 import { buildQueueSuccessFeedback } from "../../infrastructure/browseQueueFeedback.ts";
@@ -949,24 +950,31 @@ function XboxDiscoveryModal({ onClose, onSuccess }: XboxDiscoveryModalProps) {
       setScanState("scanning");
       setStatusMsg(`Procurando Xbox 360 na sua subrede (${subnet}.X)...`);
       
+      const savedConn = await window.godsendApi.getXboxConnection().catch(() => null);
+      const ftpUser = savedConn?.ftpUser?.trim() || "xboxftp";
+      const ftpPassword = typeof savedConn?.ftpPassword === "string" ? savedConn.ftpPassword : "xboxftp";
+      const ftpScriptsPath = savedConn?.ftpScriptsPath?.trim() || "/Hdd1/Aurora/User/Scripts/Utility/GODSend";
+      const usingDefaultCreds = ftpUser === "xboxftp" && ftpPassword === "xboxftp";
+
       const scanRes = await window.godsendApi.ftpScanPorts(subnet);
       const selection = await selectXboxCandidateFromScan(
         scanRes,
         (ip) =>
           window.godsendApi.ftpTestConnection({
             xboxIp: ip,
-            ftpUser: "xboxftp",
-            ftpPassword: "xboxftp",
+            ftpUser,
+            ftpPassword,
           }),
         (msg) => {
           setScanState("connecting");
           setStatusMsg(msg);
         },
+        { usingDefaultCreds },
       );
 
       if (!selection.ok || !selection.ip) {
         setScanState(selection.state || "not-found");
-        setStatusMsg(selection.message || formatDiscoveryFailureMessage({ source: "auto" }));
+        setStatusMsg(selection.message || formatDiscoveryFailureMessage({ source: "auto", usingDefaultCreds }));
         return;
       }
 
@@ -976,16 +984,17 @@ function XboxDiscoveryModal({ onClose, onSuccess }: XboxDiscoveryModalProps) {
 
       await window.godsendApi.setXboxConnection({
         xboxIp: detectedIp,
-        ftpUser: "xboxftp",
-        ftpPassword: "xboxftp",
-        ftpScriptsPath: "/Hdd1/Aurora/User/Scripts/Utility/GODSend",
+        ftpUser,
+        ftpPassword,
+        ftpScriptsPath,
+        skipRestart: true,
       });
 
       const uploadRes = await window.godsendApi.ftpAuroraScripts({
         xboxIp: detectedIp,
-        ftpUser: "xboxftp",
-        ftpPassword: "xboxftp",
-        ftpScriptsPath: "/Hdd1/Aurora/User/Scripts/Utility/GODSend",
+        ftpUser,
+        ftpPassword,
+        ftpScriptsPath,
       });
 
       if (uploadRes.ok) {
@@ -1003,16 +1012,28 @@ function XboxDiscoveryModal({ onClose, onSuccess }: XboxDiscoveryModalProps) {
   };
 
   const handleManualConnect = async () => {
-    const targetIp = manualIp.trim();
-    if (!targetIp) return;
+    const normalized = normalizeXboxFtpHost(manualIp);
+    if (!normalized.ok || !normalized.host) {
+      if (normalized.reason === "missing_ip") return;
+      setScanState("error");
+      setStatusMsg(formatDiscoveryFailureMessage({ source: "manual", reason: "invalid_ip" }));
+      return;
+    }
+    const targetIp = normalized.host;
     setScanState("connecting");
     setStatusMsg(`Tentando conectar ao IP ${targetIp}...`);
 
     try {
+      const savedConn = await window.godsendApi.getXboxConnection().catch(() => null);
+      const ftpUser = savedConn?.ftpUser?.trim() || "xboxftp";
+      const ftpPassword = typeof savedConn?.ftpPassword === "string" ? savedConn.ftpPassword : "xboxftp";
+      const ftpScriptsPath = savedConn?.ftpScriptsPath?.trim() || "/Hdd1/Aurora/User/Scripts/Utility/GODSend";
+      const usingDefaultCreds = ftpUser === "xboxftp" && ftpPassword === "xboxftp";
+
       const testRes = await window.godsendApi.ftpTestConnection({
         xboxIp: targetIp,
-        ftpUser: "xboxftp",
-        ftpPassword: "xboxftp",
+        ftpUser,
+        ftpPassword,
       });
 
       if (!testRes.ok) {
@@ -1023,6 +1044,7 @@ function XboxDiscoveryModal({ onClose, onSuccess }: XboxDiscoveryModalProps) {
             source: "manual",
             reason: testRes.reason,
             error: testRes.error,
+            usingDefaultCreds,
           }),
         );
         return;
@@ -1030,16 +1052,17 @@ function XboxDiscoveryModal({ onClose, onSuccess }: XboxDiscoveryModalProps) {
 
       await window.godsendApi.setXboxConnection({
         xboxIp: targetIp,
-        ftpUser: "xboxftp",
-        ftpPassword: "xboxftp",
-        ftpScriptsPath: "/Hdd1/Aurora/User/Scripts/Utility/GODSend",
+        ftpUser,
+        ftpPassword,
+        ftpScriptsPath,
+        skipRestart: true,
       });
 
       const uploadRes = await window.godsendApi.ftpAuroraScripts({
         xboxIp: targetIp,
-        ftpUser: "xboxftp",
-        ftpPassword: "xboxftp",
-        ftpScriptsPath: "/Hdd1/Aurora/User/Scripts/Utility/GODSend",
+        ftpUser,
+        ftpPassword,
+        ftpScriptsPath,
       });
 
       if (uploadRes.ok) {

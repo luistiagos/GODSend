@@ -38,17 +38,43 @@ var (
 )
 
 type completedDownloadMarker struct {
-	URL    string `json:"url"`
-	Size   int64  `json:"size"`
-	SHA256 string `json:"sha256"`
+	URL            string `json:"url"`
+	Size           int64  `json:"size"`
+	SHA256         string `json:"sha256"`
+	ExpectedSize   int64  `json:"expected_size,omitempty"`
+	RemoteSHA256   string `json:"remote_sha256,omitempty"`
+	Mode           string `json:"mode,omitempty"`
+	Resumed        bool   `json:"resumed,omitempty"`
+	ResumedBytes   int64  `json:"resumed_bytes,omitempty"`
+	ResumeAttempts int    `json:"resume_attempts,omitempty"`
+	Workers        int    `json:"workers,omitempty"`
+	Splits         int    `json:"splits,omitempty"`
+	Steals         int    `json:"steals,omitempty"`
+	Retries        int    `json:"retries,omitempty"`
+	SlowCuts       int    `json:"slow_cuts,omitempty"`
+}
+
+type downloadCompletionMeta struct {
+	ExpectedSize   int64
+	RemoteSHA256   string
+	Mode           string
+	Resumed        bool
+	ResumedBytes   int64
+	ResumeAttempts int
+	Workers        int
+	Splits         int
+	Steals         int
+	Retries        int
+	SlowCuts       int
 }
 
 type downloadProbeInfo struct {
-	size        int64
-	rangeOK     bool
-	resolvedURL string
-	validator   string
-	ttfb        time.Duration
+	size         int64
+	rangeOK      bool
+	resolvedURL  string
+	validator    string
+	remoteSHA256 string
+	ttfb         time.Duration
 }
 
 func isIAURL(rawURL string) bool {
@@ -110,7 +136,13 @@ func reusableCompletedDownload(dest, urlStr string) bool {
 		return false
 	}
 	hash, err := sha256File(dest)
-	return err == nil && hash == marker.SHA256
+	if err != nil || hash != marker.SHA256 {
+		return false
+	}
+	if marker.RemoteSHA256 != "" && !strings.EqualFold(hash, marker.RemoteSHA256) {
+		return false
+	}
+	return true
 }
 
 func sha256File(path string) (string, error) {
@@ -135,44 +167,87 @@ func sha256FileRange(file *os.File, start, size int64) (string, error) {
 }
 
 func markDownloadCompleted(dest, urlStr string) error {
+	_, err := markDownloadCompletedWithMeta(dest, urlStr, downloadCompletionMeta{})
+	return err
+}
+
+func markDownloadCompletedWithMeta(dest, urlStr string, meta downloadCompletionMeta) (string, error) {
 	st, err := os.Stat(dest)
 	if err != nil {
-		return err
+		return "", err
 	}
 	hash, err := sha256File(dest)
 	if err != nil {
-		return err
+		return "", err
 	}
-	data, err := json.Marshal(completedDownloadMarker{URL: urlStr, Size: st.Size(), SHA256: hash})
+	if meta.RemoteSHA256 != "" && !strings.EqualFold(hash, meta.RemoteSHA256) {
+		return hash, &remoteHashMismatchError{
+			LocalSHA256:  hash,
+			RemoteSHA256: strings.ToLower(meta.RemoteSHA256),
+			Size:         st.Size(),
+			Meta:         meta,
+		}
+	}
+	expectedSize := meta.ExpectedSize
+	if expectedSize <= 0 {
+		expectedSize = st.Size()
+	}
+	data, err := json.Marshal(completedDownloadMarker{
+		URL:            urlStr,
+		Size:           st.Size(),
+		SHA256:         hash,
+		ExpectedSize:   expectedSize,
+		RemoteSHA256:   strings.ToLower(meta.RemoteSHA256),
+		Mode:           meta.Mode,
+		Resumed:        meta.Resumed,
+		ResumedBytes:   meta.ResumedBytes,
+		ResumeAttempts: meta.ResumeAttempts,
+		Workers:        meta.Workers,
+		Splits:         meta.Splits,
+		Steals:         meta.Steals,
+		Retries:        meta.Retries,
+		SlowCuts:       meta.SlowCuts,
+	})
 	if err != nil {
-		return err
+		return "", err
 	}
 	marker := completedMarkerPath(dest)
 	tmp := marker + ".new"
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if _, err := f.Write(append(data, '\n')); err != nil {
 		_ = f.Close()
 		_ = os.Remove(tmp)
-		return err
+		return "", err
 	}
 	if err := f.Sync(); err != nil {
 		_ = f.Close()
 		_ = os.Remove(tmp)
-		return err
+		return "", err
 	}
 	if err := f.Close(); err != nil {
 		_ = os.Remove(tmp)
-		return err
+		return "", err
 	}
 	_ = os.Remove(marker)
 	if err := os.Rename(tmp, marker); err != nil {
 		_ = os.Remove(tmp)
-		return err
+		return "", err
 	}
-	return nil
+	return hash, nil
+}
+
+type remoteHashMismatchError struct {
+	LocalSHA256  string
+	RemoteSHA256 string
+	Size         int64
+	Meta         downloadCompletionMeta
+}
+
+func (e *remoteHashMismatchError) Error() string {
+	return fmt.Sprintf("hash SHA-256 divergente da fonte (local=%s fonte=%s)", e.LocalSHA256, e.RemoteSHA256)
 }
 
 // InvalidateCompletedDownload removes every local artifact that could make a
@@ -251,8 +326,11 @@ const downloadMaxAttemptsWithoutProgress = 3
 // A transient interruption (stall, stream reset, dropped connection) resumes
 // the partial file in place for as long as each attempt adds durable bytes.
 func (s *Service) DownloadWithProgress(urlStr, dest, name, ref string) error {
+	attemptNum := 0
 	return s.resumeWhileProgressing(dest, urlStr, name, func() error {
-		return s.downloadWithProgressOnce(urlStr, dest, name, ref)
+		resumesSoFar := attemptNum
+		attemptNum++
+		return s.downloadWithProgressOnce(urlStr, dest, name, ref, resumesSoFar)
 	})
 }
 
@@ -354,7 +432,7 @@ func durableDownloadBytes(dest, urlStr string) int64 {
 	return 0
 }
 
-func (s *Service) downloadWithProgressOnce(urlStr, dest, name, ref string) error {
+func (s *Service) downloadWithProgressOnce(urlStr, dest, name, ref string, resumeAttempts int) error {
 	// Tell the durable queue which partial file this job owns, so a restart
 	// keeps it out of the scratch cleanup and resumes instead of restarting.
 	s.App.SetQueueJobDownload(name, urlStr, dest)
@@ -368,9 +446,10 @@ func (s *Service) downloadWithProgressOnce(urlStr, dest, name, ref string) error
 	// the completion marker, whose full-file hash takes minutes on a
 	// multi-gigabyte file. Promote that full single-stream, chunked, or dynamic
 	// file instead of truncating it and issuing the whole download again.
-	if finishedResume(dest, urlStr) {
+	if promoMeta, ok := finishedResumeMeta(dest, urlStr); ok {
+		promoMeta.ResumeAttempts = resumeAttempts
 		s.App.Logf("DOWNLOAD RESUME [%s]: promovendo arquivo integral sincronizado", name)
-		err := s.finalizeDownload(dest, urlStr, name)
+		err := s.finalizeDownload(dest, urlStr, name, promoMeta)
 		if err == nil {
 			s.App.LogStatus(name, "Processing", "Download ja concluido. Verificando e retomando do arquivo local...")
 			return nil
@@ -380,43 +459,56 @@ func (s *Service) downloadWithProgressOnce(urlStr, dest, name, ref string) error
 	_ = os.Remove(completedMarkerPath(dest))
 
 	var downloadErr error
+	var probedRemoteSHA256 string
 	if s.App.IADownloadMaxParallel > 1 {
 		probe, err := s.probeDownload(urlStr, ref)
 		if err != nil {
 			s.App.Logf("WARN [%s]: probe failed (%v), using single stream", name, err)
-		} else if probe.rangeOK && probe.size >= app.IAParallelThreshold {
-			baseWorkers := defaultHostCeiling(urlStr, s.App.IADownloadMaxParallel)
-			workers := globalHostLimits.effectiveLimit(probe.resolvedURL, baseWorkers, time.Now())
-			if workers > 1 {
-				nodeHost := normalizedHostKey(probe.resolvedURL)
-				if nodeHost == "" {
-					nodeHost = normalizedHostKey(urlStr)
-				}
-				s.App.Logf("[%s] Dynamic parallel HTTP: %.0f MB, up to %d HTTP/1.1 connections (host=%s, probe TTFB=%s)",
-					name, float64(probe.size)/1048576, workers, nodeHost, probe.ttfb.Round(time.Millisecond))
-				downloadErr = s.downloadDynamicParallel(urlStr, probe, dest, name, ref, workers)
-				if downloadErr == nil {
-					if err := s.finalizeDownload(dest, urlStr, name); err != nil {
-						return fmt.Errorf("persistir conclusao do download: %w", err)
+		} else {
+			probedRemoteSHA256 = probe.remoteSHA256
+			if probe.rangeOK && probe.size >= app.IAParallelThreshold {
+				baseWorkers := defaultHostCeiling(urlStr, s.App.IADownloadMaxParallel)
+				workers := globalHostLimits.effectiveLimit(probe.resolvedURL, baseWorkers, time.Now())
+				if workers > 1 {
+					nodeHost := normalizedHostKey(probe.resolvedURL)
+					if nodeHost == "" {
+						nodeHost = normalizedHostKey(urlStr)
 					}
+					s.App.Logf("[%s] Dynamic parallel HTTP: %.0f MB, up to %d HTTP/1.1 connections (host=%s, probe TTFB=%s)",
+						name, float64(probe.size)/1048576, workers, nodeHost, probe.ttfb.Round(time.Millisecond))
+					var meta downloadCompletionMeta
+					meta, downloadErr = s.downloadDynamicParallelWithMeta(urlStr, probe, dest, name, ref, workers)
+					if downloadErr == nil {
+						meta.ResumeAttempts = resumeAttempts
+						if err := s.finalizeDownload(dest, urlStr, name, meta); err != nil {
+							return fmt.Errorf("persistir conclusao do download: %w", err)
+						}
+					}
+					return downloadErr
 				}
-				return downloadErr
 			}
 		}
 	}
-	downloadErr = s.IADownloadSingle(urlStr, dest, name, ref)
+	singleMeta, downloadErr := s.iaDownloadSingleWithMeta(urlStr, dest, name, ref)
 	if downloadErr != nil {
 		return downloadErr
 	}
-	if err := s.finalizeDownload(dest, urlStr, name); err != nil {
+	if singleMeta.RemoteSHA256 == "" && probedRemoteSHA256 != "" {
+		singleMeta.RemoteSHA256 = probedRemoteSHA256
+	}
+	singleMeta.ResumeAttempts = resumeAttempts
+	if err := s.finalizeDownload(dest, urlStr, name, singleMeta); err != nil {
 		return fmt.Errorf("persistir conclusao do download: %w", err)
 	}
 	return nil
 }
 
 // finalizeDownload publishes the completion marker of a full download and only
-// then drops its resume map.
-func (s *Service) finalizeDownload(dest, urlStr, name string) error {
+// then drops its resume map. When the source published an authoritative SHA-256
+// (e.g. HuggingFace X-Linked-ETag), a mismatch invalidates the corrupt file
+// immediately before extraction and logs full diagnostics (including a second
+// readback pass to distinguish local RAM/disk instability from transfer mismatch).
+func (s *Service) finalizeDownload(dest, urlStr, name string, meta downloadCompletionMeta) error {
 	var size int64
 	if st, err := os.Stat(dest); err == nil {
 		size = st.Size()
@@ -424,7 +516,51 @@ func (s *Service) finalizeDownload(dest, urlStr, name string) error {
 	s.App.LogStatus(name, "Processing", "Conferindo o arquivo baixado...")
 	s.App.Logf("DOWNLOAD VERIFY [%s]: conferindo %.1f MB antes de liberar", name, float64(size)/1048576)
 	started := time.Now()
-	if err := markDownloadCompleted(dest, urlStr); err != nil {
+	if _, err := markDownloadCompletedWithMeta(dest, urlStr, meta); err != nil {
+		var mismatch *remoteHashMismatchError
+		if errors.As(err, &mismatch) {
+			s.App.LogStatus(name, "Processing", "Reverificando integridade do arquivo baixado...")
+			recheckHash, cancelled, _ := sha256FileCancellable(dest, func() bool {
+				return s.App.IsGameJobCancelled(name)
+			})
+			readUnstableLabel := "nao"
+			if cancelled {
+				readUnstableLabel = "cancelado"
+			} else if recheckHash == "" {
+				readUnstableLabel = "erro_leitura"
+			} else if recheckHash != mismatch.LocalSHA256 {
+				readUnstableLabel = "sim"
+			}
+			diag := &ArchiveIntegrityDiagnostic{
+				URL:            urlStr,
+				Size:           mismatch.Size,
+				ExpectedSize:   meta.ExpectedSize,
+				CurrentSHA256:  mismatch.LocalSHA256,
+				SourceHashAlgo: "sha256",
+				SourceHash:     mismatch.RemoteSHA256,
+				SourceSize:     meta.ExpectedSize,
+				Mode:           meta.Mode,
+				Resumed:        meta.Resumed,
+				ResumedBytes:   meta.ResumedBytes,
+				ResumeAttempts: meta.ResumeAttempts,
+				Workers:        meta.Workers,
+				Splits:         meta.Splits,
+				Steals:         meta.Steals,
+				Retries:        meta.Retries,
+				SlowCuts:       meta.SlowCuts,
+			}
+			f := false
+			diag.MatchesSource = &f
+			summary := diag.FormatSummary() + fmt.Sprintf(" recheck_sha256=%s read_unstable=%s", recheckHash, readUnstableLabel)
+			s.App.Logf("DOWNLOAD INTEGRITY MISMATCH [%s]: %s", name, summary)
+			s.App.RecordIntegrityDiag(name, "download_verify: "+summary)
+			s.InvalidateCompletedDownload(dest, name, "hash SHA-256 divergente da fonte")
+			if cancelled {
+				return app.ErrJobCancelled
+			}
+			return fmt.Errorf("download corrompido: hash SHA-256 divergente da fonte (local=%s fonte=%s instabilidade_leitura=%s)",
+				mismatch.LocalSHA256, mismatch.RemoteSHA256, readUnstableLabel)
+		}
 		return err
 	}
 	removeDownloadResume(dest)
@@ -443,9 +579,15 @@ func (s *Service) IAProbeDownload(urlStr, ref string) (size int64, rangeOK bool,
 }
 
 func (s *Service) probeDownload(urlStr, ref string) (downloadProbeInfo, error) {
-	client := s.httpClientForURL(urlStr)
+	baseClient := s.httpClientForURL(urlStr)
 	isIA := isIAURL(urlStr)
 	for attempt := 0; attempt < 2; attempt++ {
+		var remoteSHA256 string
+		client := captureRedirectSHA256Client(baseClient, func(h string) {
+			if remoteSHA256 == "" {
+				remoteSHA256 = h
+			}
+		})
 		req, err := http.NewRequest("GET", urlStr, nil)
 		if err != nil {
 			return downloadProbeInfo{}, err
@@ -482,6 +624,11 @@ func (s *Service) probeDownload(urlStr, ref string) (downloadProbeInfo, error) {
 		if resp.Request != nil && resp.Request.URL != nil && resp.Request.URL.String() != "" {
 			resolved = resp.Request.URL.String()
 		}
+		if remoteSHA256 == "" {
+			if h := parseHuggingFaceSHA256Header(normalizedHostKey(resolved), resp.Header.Get("X-Linked-ETag")); h != "" {
+				remoteSHA256 = h
+			}
+		}
 		// Prefer Last-Modified as cross-node validator (MDM rule #8: per-node ETags
 		// on CDNs like archive.org can vary between edge nodes for the same file).
 		validator := resp.Header.Get("Last-Modified")
@@ -493,29 +640,32 @@ func (s *Service) probeDownload(urlStr, ref string) (downloadProbeInfo, error) {
 			start, end, total, parseErr := parseHTTPContentRange(resp.Header.Get("Content-Range"))
 			if parseErr == nil && start == 0 && end == 0 {
 				return downloadProbeInfo{
-					size:        total,
-					rangeOK:     true,
-					resolvedURL: resolved,
-					validator:   validator,
-					ttfb:        ttfb,
+					size:         total,
+					rangeOK:      true,
+					resolvedURL:  resolved,
+					validator:    validator,
+					remoteSHA256: remoteSHA256,
+					ttfb:         ttfb,
 				}, nil
 			}
 			if resp.ContentLength > 0 {
 				return downloadProbeInfo{
-					size:        resp.ContentLength,
-					rangeOK:     true,
-					resolvedURL: resolved,
-					validator:   validator,
-					ttfb:        ttfb,
+					size:         resp.ContentLength,
+					rangeOK:      true,
+					resolvedURL:  resolved,
+					validator:    validator,
+					remoteSHA256: remoteSHA256,
+					ttfb:         ttfb,
 				}, nil
 			}
 		} else if resp.StatusCode == http.StatusOK {
 			return downloadProbeInfo{
-				size:        resp.ContentLength,
-				rangeOK:     false,
-				resolvedURL: resolved,
-				validator:   validator,
-				ttfb:        ttfb,
+				size:         resp.ContentLength,
+				rangeOK:      false,
+				resolvedURL:  resolved,
+				validator:    validator,
+				remoteSHA256: remoteSHA256,
+				ttfb:         ttfb,
 			}, nil
 		}
 
@@ -569,19 +719,31 @@ func (s *Service) IADownloadChunkedParallel(urlStr, dest, name, ref string, tota
 }
 
 func (s *Service) downloadDynamicParallel(urlStr string, probe downloadProbeInfo, dest, name, ref string, workers int) error {
+	_, err := s.downloadDynamicParallelWithMeta(urlStr, probe, dest, name, ref, workers)
+	return err
+}
+
+func (s *Service) downloadDynamicParallelWithMeta(urlStr string, probe downloadProbeInfo, dest, name, ref string, workers int) (downloadCompletionMeta, error) {
 	totalSize := probe.size
 	if err := ensureDownloadSpace(dest, totalSize); err != nil {
-		return err
+		return downloadCompletionMeta{}, err
 	}
 	if workers < 1 {
 		workers = 1
 	}
 
-	resumedRanges, resumedValidator, resumed := loadDynamicResume(dest, urlStr, totalSize)
+	resumedRanges, resumedValidator, resumedRemoteSHA256, resumed := loadDynamicResume(dest, urlStr, totalSize)
 	if resumed && probe.validator != "" && resumedValidator != "" && probe.validator != resumedValidator {
 		s.App.Logf("DOWNLOAD RESUME [%s]: arquivo remoto alterado (%q -> %q); reiniciando do zero", name, resumedValidator, probe.validator)
 		resumed = false
 		resumedRanges = nil
+		resumedRemoteSHA256 = ""
+	}
+	if resumed && probe.remoteSHA256 != "" && resumedRemoteSHA256 != "" && !strings.EqualFold(probe.remoteSHA256, resumedRemoteSHA256) {
+		s.App.Logf("DOWNLOAD RESUME [%s]: hash remoto alterado (%s -> %s); reiniciando do zero", name, resumedRemoteSHA256, probe.remoteSHA256)
+		resumed = false
+		resumedRanges = nil
+		resumedRemoteSHA256 = ""
 	}
 
 	var out *os.File
@@ -590,24 +752,24 @@ func (s *Service) downloadDynamicParallel(urlStr string, probe downloadProbeInfo
 	if resumed {
 		out, err = os.OpenFile(dest, os.O_RDWR, 0644)
 		if err != nil {
-			return fmt.Errorf("open dest: %w", err)
+			return downloadCompletionMeta{}, fmt.Errorf("open dest: %w", err)
 		}
 		isSparse, boundedWindow = prepareSparseDestFile(out)
 		if isSparse {
 			if st, statErr := out.Stat(); statErr == nil && st.Size() < totalSize {
 				if truncErr := out.Truncate(totalSize); truncErr != nil {
 					out.Close()
-					return fmt.Errorf("truncate: %w", truncErr)
+					return downloadCompletionMeta{}, fmt.Errorf("truncate: %w", truncErr)
 				}
 			}
 		}
 	} else {
 		if mkErr := os.MkdirAll(filepath.Dir(dest), 0755); mkErr != nil {
-			return fmt.Errorf("mkdir dest: %w", mkErr)
+			return downloadCompletionMeta{}, fmt.Errorf("mkdir dest: %w", mkErr)
 		}
 		out, err = os.OpenFile(dest, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0644)
 		if err != nil {
-			return fmt.Errorf("create dest: %w", err)
+			return downloadCompletionMeta{}, fmt.Errorf("create dest: %w", err)
 		}
 		isSparse, boundedWindow = prepareSparseDestFile(out)
 		// Only pre-size when sparse holes are supported (NTFS / Linux / macOS /
@@ -616,7 +778,7 @@ func (s *Service) downloadDynamicParallel(urlStr string, probe downloadProbeInfo
 		if isSparse {
 			if truncErr := out.Truncate(totalSize); truncErr != nil {
 				out.Close()
-				return fmt.Errorf("truncate: %w", truncErr)
+				return downloadCompletionMeta{}, fmt.Errorf("truncate: %w", truncErr)
 			}
 		}
 	}
@@ -665,18 +827,23 @@ func (s *Service) downloadDynamicParallel(urlStr string, probe downloadProbeInfo
 	if validator == "" {
 		validator = resumedValidator
 	}
+	remoteSHA256 := probe.remoteSHA256
+	if remoteSHA256 == "" {
+		remoteSHA256 = resumedRemoteSHA256
+	}
 
 	// Persist initial dynamic map immediately so a restart knows this file owns
 	// a valid dynamic resume layout.
 	if err := writeResumeMarker(dest, &downloadResumeMarker{
-		Mode:      "dynamic",
-		URL:       urlStr,
-		Validator: validator,
-		TotalSize: totalSize,
-		Ranges:    planner.snapshotRanges(),
+		Mode:         "dynamic",
+		URL:          urlStr,
+		Validator:    validator,
+		RemoteSHA256: remoteSHA256,
+		TotalSize:    totalSize,
+		Ranges:       planner.snapshotRanges(),
 	}); err != nil {
 		out.Close()
-		return fmt.Errorf("persistir mapa de segmentos: %w", err)
+		return downloadCompletionMeta{}, fmt.Errorf("persistir mapa de segmentos: %w", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -724,11 +891,12 @@ func (s *Service) downloadDynamicParallel(urlStr string, probe downloadProbeInfo
 			return syncErr
 		}
 		if writeErr := writeResumeMarker(dest, &downloadResumeMarker{
-			Mode:      "dynamic",
-			URL:       urlStr,
-			Validator: validator,
-			TotalSize: totalSize,
-			Ranges:    ranges,
+			Mode:         "dynamic",
+			URL:          urlStr,
+			Validator:    validator,
+			RemoteSHA256: remoteSHA256,
+			TotalSize:    totalSize,
+			Ranges:       ranges,
 		}); writeErr != nil {
 			return writeErr
 		}
@@ -963,13 +1131,13 @@ func (s *Service) downloadDynamicParallel(urlStr string, probe downloadProbeInfo
 			out.Close()
 			_ = os.Remove(dest)
 			removeDownloadResume(dest)
-			return firstErr
+			return downloadCompletionMeta{}, firstErr
 		}
 		// Flush every byte written so far so resumeWhileProgressing can resume
 		// from the exact cursors without losing progress.
 		_ = flushCheckpoint(true)
 		out.Close()
-		return firstErr
+		return downloadCompletionMeta{}, firstErr
 	}
 
 	if isSparse {
@@ -977,14 +1145,14 @@ func (s *Service) downloadDynamicParallel(urlStr string, probe downloadProbeInfo
 	}
 	if cpErr := flushCheckpoint(true); cpErr != nil {
 		out.Close()
-		return fmt.Errorf("checkpoint final do download: %w", cpErr)
+		return downloadCompletionMeta{}, fmt.Errorf("checkpoint final do download: %w", cpErr)
 	}
 	if st, statErr := out.Stat(); statErr == nil && st.Size() != totalSize {
 		out.Close()
-		return fmt.Errorf("download paralelo com tamanho final divergente: esperado %d, obtido %d bytes", totalSize, st.Size())
+		return downloadCompletionMeta{}, fmt.Errorf("download paralelo com tamanho final divergente: esperado %d, obtido %d bytes", totalSize, st.Size())
 	}
 	if closeErr := out.Close(); closeErr != nil {
-		return fmt.Errorf("close dest: %w", closeErr)
+		return downloadCompletionMeta{}, fmt.Errorf("close dest: %w", closeErr)
 	}
 
 	elapsed := time.Since(startTime)
@@ -1001,7 +1169,18 @@ func (s *Service) downloadDynamicParallel(urlStr string, probe downloadProbeInfo
 	s.App.Logf("[%s] Dynamic HTTP done: %.1f MB in %s (%.1f MiB/s) | host=%s workers=%d splits=%d steals=%d retries=%d slow_cuts=%d",
 		name, sessionMB, elapsed.Round(time.Millisecond), speedMiBs, nodeHost, workers,
 		stats.splits, stats.steals, stats.retries, slowTracker.totalCuts())
-	return nil
+	return downloadCompletionMeta{
+		ExpectedSize: totalSize,
+		RemoteSHA256: remoteSHA256,
+		Mode:         "dynamic",
+		Resumed:      initialWritten > 0,
+		ResumedBytes: initialWritten,
+		Workers:      workers,
+		Splits:       stats.splits,
+		Steals:       stats.steals,
+		Retries:      stats.retries,
+		SlowCuts:     slowTracker.totalCuts(),
+	}, nil
 }
 
 // fetchDynamicSegment executes one HTTP range attempt for seg, writing directly
@@ -1317,6 +1496,11 @@ func isDeterministicHTTPFailure(err error) bool {
 
 // IADownloadSingle is a single-stream download with up to IAChunkRetries retries.
 func (s *Service) IADownloadSingle(urlStr, dest, name, ref string) error {
+	_, err := s.iaDownloadSingleWithMeta(urlStr, dest, name, ref)
+	return err
+}
+
+func (s *Service) iaDownloadSingleWithMeta(urlStr, dest, name, ref string) (downloadCompletionMeta, error) {
 	isIA := isIAURL(urlStr)
 	var lastErr error
 	for attempt := 0; attempt <= app.IAChunkRetries; attempt++ {
@@ -1328,22 +1512,24 @@ func (s *Service) IADownloadSingle(urlStr, dest, name, ref string) error {
 				if s.App.IsGameJobCancelled(name) {
 					os.Remove(dest)
 					removeDownloadResume(dest)
-					return app.ErrJobCancelled
+					return downloadCompletionMeta{}, app.ErrJobCancelled
 				}
 				time.Sleep(250 * time.Millisecond)
 			}
 		}
-		lastErr = s.iaDownloadSingleAttempt(urlStr, dest, name, ref, isIA)
+		var meta downloadCompletionMeta
+		meta, lastErr = s.iaDownloadSingleAttemptWithMeta(urlStr, dest, name, ref, isIA)
 		if lastErr == nil {
-			return nil
+			meta.Retries = attempt
+			return meta, nil
 		}
 		if errors.Is(lastErr, app.ErrDownloadTooSlow) {
-			return lastErr
+			return downloadCompletionMeta{}, lastErr
 		}
 		if errors.Is(lastErr, app.ErrJobCancelled) {
 			os.Remove(dest)
 			removeDownloadResume(dest)
-			return lastErr
+			return downloadCompletionMeta{}, lastErr
 		}
 		// Do not waste 90 s retrying deterministic 404/410 or permanent 401/403
 		// (allow 1 retry on IA 401/403 in case RefreshIAAuthSession renewed cookies).
@@ -1351,23 +1537,33 @@ func (s *Service) IADownloadSingle(urlStr, dest, name, ref string) error {
 			if isIA && (strings.Contains(lastErr.Error(), "HTTP 401") || strings.Contains(lastErr.Error(), "HTTP 403")) && attempt == 0 {
 				continue
 			}
-			return lastErr
+			return downloadCompletionMeta{}, lastErr
 		}
 		if errors.Is(lastErr, app.ErrDownloadStalled) && attempt >= 1 {
-			return lastErr
+			return downloadCompletionMeta{}, lastErr
 		}
 	}
-	return lastErr
+	return downloadCompletionMeta{}, lastErr
 }
 
 func (s *Service) iaDownloadSingleAttempt(urlStr, dest, name, ref string, isIA bool) error {
-	client := s.httpClientForURL(urlStr)
+	_, err := s.iaDownloadSingleAttemptWithMeta(urlStr, dest, name, ref, isIA)
+	return err
+}
+
+func (s *Service) iaDownloadSingleAttemptWithMeta(urlStr, dest, name, ref string, isIA bool) (downloadCompletionMeta, error) {
+	var remoteSHA256 string
+	client := captureRedirectSHA256Client(s.httpClientForURL(urlStr), func(h string) {
+		if remoteSHA256 == "" {
+			remoteSHA256 = h
+		}
+	})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, "GET", urlStr, nil)
 	if err != nil {
-		return err
+		return downloadCompletionMeta{}, err
 	}
 	resumeMarker, resumeOffset, resumeOK := loadSingleResume(dest, urlStr)
 	if resumeOK {
@@ -1384,17 +1580,26 @@ func (s *Service) iaDownloadSingleAttempt(urlStr, dest, name, ref string, isIA b
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("request failed: %w", err)
+		return downloadCompletionMeta{}, fmt.Errorf("request failed: %w", err)
 	}
 	defer resp.Body.Close()
 	if (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) && isIA {
 		_, _ = s.App.RefreshIAAuthSessionSinceContext(ctx, reqAuthGen)
 		if ctx.Err() != nil {
-			return app.ErrJobCancelled
+			return downloadCompletionMeta{}, app.ErrJobCancelled
 		}
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
-		return iaHTTPError(resp.StatusCode, urlStr, s.App.IAAuthDiagnostic())
+		return downloadCompletionMeta{}, iaHTTPError(resp.StatusCode, urlStr, s.App.IAAuthDiagnostic())
+	}
+	if remoteSHA256 == "" {
+		finalHost := normalizedHostKey(urlStr)
+		if resp.Request != nil && resp.Request.URL != nil {
+			finalHost = resp.Request.URL.Hostname()
+		}
+		if h := parseHuggingFaceSHA256Header(finalHost, resp.Header.Get("X-Linked-ETag")); h != "" {
+			remoteSHA256 = h
+		}
 	}
 	appendMode := resumeOK && resp.StatusCode == http.StatusPartialContent
 	responseValidator := resp.Header.Get("ETag")
@@ -1405,34 +1610,37 @@ func (s *Service) iaDownloadSingleAttempt(urlStr, dest, name, ref string, isIA b
 	if resp.StatusCode == http.StatusPartialContent {
 		responseStart, responseEnd, responseTotal, rangeErr := parseHTTPContentRange(resp.Header.Get("Content-Range"))
 		if rangeErr != nil || responseStart != resumeOffset || responseEnd != responseTotal-1 {
-			return fmt.Errorf("resposta de retomada divergente para offset %d: %q", resumeOffset, resp.Header.Get("Content-Range"))
+			return downloadCompletionMeta{}, fmt.Errorf("resposta de retomada divergente para offset %d: %q", resumeOffset, resp.Header.Get("Content-Range"))
 		}
 		totalSize = responseTotal
 		if resp.ContentLength >= 0 && resp.ContentLength != responseEnd-responseStart+1 {
-			return fmt.Errorf("tamanho da faixa divergente: cabecalho=%d, faixa=%d", resp.ContentLength, responseEnd-responseStart+1)
+			return downloadCompletionMeta{}, fmt.Errorf("tamanho da faixa divergente: cabecalho=%d, faixa=%d", resp.ContentLength, responseEnd-responseStart+1)
 		}
 	}
 	if appendMode {
 		if resumeMarker.TotalSize != totalSize {
-			return fmt.Errorf("servidor alterou o tamanho durante a retomada: antes %d, agora %d", resumeMarker.TotalSize, totalSize)
+			return downloadCompletionMeta{}, fmt.Errorf("servidor alterou o tamanho durante a retomada: antes %d, agora %d", resumeMarker.TotalSize, totalSize)
 		}
 		if resumeMarker.Validator != "" && responseValidator != "" && resumeMarker.Validator != responseValidator {
 			_ = os.Remove(dest)
 			removeDownloadResume(dest)
-			return fmt.Errorf("servidor alterou o arquivo durante a retomada; reiniciando download")
+			return downloadCompletionMeta{}, fmt.Errorf("servidor alterou o arquivo durante a retomada; reiniciando download")
+		}
+		if remoteSHA256 == "" && resumeMarker.RemoteSHA256 != "" {
+			remoteSHA256 = resumeMarker.RemoteSHA256
 		}
 	} else {
 		resumeOffset = 0
-		resumeMarker = &downloadResumeMarker{Mode: "single", URL: urlStr, TotalSize: totalSize, Validator: responseValidator}
+		resumeMarker = &downloadResumeMarker{Mode: "single", URL: urlStr, TotalSize: totalSize, Validator: responseValidator, RemoteSHA256: remoteSHA256}
 	}
 	if totalSize <= 0 {
-		return fmt.Errorf("servidor nao informou o tamanho do download")
+		return downloadCompletionMeta{}, fmt.Errorf("servidor nao informou o tamanho do download")
 	}
 	if err := ensureDownloadSpace(dest, totalSize); err != nil {
-		return err
+		return downloadCompletionMeta{}, err
 	}
 	if err := writeResumeMarker(dest, resumeMarker); err != nil {
-		return fmt.Errorf("persistir checkpoint do download: %w", err)
+		return downloadCompletionMeta{}, fmt.Errorf("persistir checkpoint do download: %w", err)
 	}
 	flags := os.O_CREATE | os.O_WRONLY | os.O_TRUNC
 	if appendMode {
@@ -1440,7 +1648,7 @@ func (s *Service) iaDownloadSingleAttempt(urlStr, dest, name, ref string, isIA b
 	}
 	out, err := os.OpenFile(dest, flags, 0644)
 	if err != nil {
-		return fmt.Errorf("create file: %w", err)
+		return downloadCompletionMeta{}, fmt.Errorf("create file: %w", err)
 	}
 	bw := bufio.NewWriterSize(out, app.CopyBufferSize)
 	pw := &ProgressWriter{
@@ -1494,21 +1702,28 @@ func (s *Service) iaDownloadSingleAttempt(urlStr, dest, name, ref string, isIA b
 	stallErrMu.Unlock()
 
 	if err != nil {
-		return fmt.Errorf("interrupted after %.2f MB nesta tentativa: %w", float64(written)/1048576, err)
+		return downloadCompletionMeta{}, fmt.Errorf("interrupted after %.2f MB nesta tentativa: %w", float64(written)/1048576, err)
 	}
 	if flushErr != nil {
-		return fmt.Errorf("flush download: %w", flushErr)
+		return downloadCompletionMeta{}, fmt.Errorf("flush download: %w", flushErr)
 	}
 	if syncErr != nil {
-		return fmt.Errorf("sync download: %w", syncErr)
+		return downloadCompletionMeta{}, fmt.Errorf("sync download: %w", syncErr)
 	}
 	if closeErr != nil {
-		return fmt.Errorf("close download: %w", closeErr)
+		return downloadCompletionMeta{}, fmt.Errorf("close download: %w", closeErr)
 	}
 	if resumeOffset+written != totalSize {
-		return fmt.Errorf("download incompleto: esperado %d, recebido %d bytes", totalSize, resumeOffset+written)
+		return downloadCompletionMeta{}, fmt.Errorf("download incompleto: esperado %d, recebido %d bytes", totalSize, resumeOffset+written)
 	}
 	// The resume marker stays until DownloadWithProgress publishes the
 	// completion marker (finalizeDownload).
-	return nil
+	return downloadCompletionMeta{
+		ExpectedSize: totalSize,
+		RemoteSHA256: remoteSHA256,
+		Mode:         "single",
+		Resumed:      appendMode && resumeOffset > 0,
+		ResumedBytes: resumeOffset,
+		Workers:      1,
+	}, nil
 }

@@ -24,6 +24,7 @@ type downloadResumeMarker struct {
 	Mode          string        `json:"mode"`
 	URL           string        `json:"url"`
 	Validator     string        `json:"validator,omitempty"`
+	RemoteSHA256  string        `json:"remote_sha256,omitempty"`
 	TotalSize     int64         `json:"total_size"`
 	SegmentSize   int64         `json:"segment_size,omitempty"`
 	Completed     []bool        `json:"completed,omitempty"`
@@ -76,19 +77,19 @@ func loadResumeMarker(dest, urlStr, mode string, totalSize, segmentSize int64) (
 // loadDynamicResume loads either a modern "dynamic" range map or a legacy v1
 // "chunked" segment map (re-validating legacy SHA-256 hashes against disk so
 // corrupted legacy segments are repaired seamlessly).
-func loadDynamicResume(dest, urlStr string, totalSize int64) ([]resumeRange, string, bool) {
+func loadDynamicResume(dest, urlStr string, totalSize int64) ([]resumeRange, string, string, bool) {
 	data, err := os.ReadFile(resumeMarkerPath(dest))
 	if err != nil {
-		return nil, "", false
+		return nil, "", "", false
 	}
 	var marker downloadResumeMarker
 	if json.Unmarshal(data, &marker) != nil || marker.Version != downloadResumeVersion ||
 		marker.URL != urlStr || marker.TotalSize != totalSize || totalSize <= 0 {
-		return nil, "", false
+		return nil, "", "", false
 	}
 	st, err := os.Stat(dest)
 	if err != nil || !st.Mode().IsRegular() {
-		return nil, "", false
+		return nil, "", "", false
 	}
 
 	switch marker.Mode {
@@ -96,17 +97,17 @@ func loadDynamicResume(dest, urlStr string, totalSize int64) ([]resumeRange, str
 		// Preserve durable single-stream prefix if a previous attempt fell back to
 		// single-stream (e.g. transient probe failure) before parallel resumed.
 		if st.Size() <= 0 || st.Size() > totalSize {
-			return nil, "", false
+			return nil, "", "", false
 		}
 		return []resumeRange{{
 			Start:  0,
 			Cursor: st.Size(),
 			End:    totalSize,
-		}}, marker.Validator, true
+		}}, marker.Validator, marker.RemoteSHA256, true
 
 	case "dynamic":
 		if !validateDynamicRanges(marker.Ranges, totalSize) {
-			return nil, "", false
+			return nil, "", "", false
 		}
 		// File must contain every byte claimed as durable.
 		var maxDurable int64
@@ -116,21 +117,21 @@ func loadDynamicResume(dest, urlStr string, totalSize int64) ([]resumeRange, str
 			}
 		}
 		if st.Size() < maxDurable {
-			return nil, "", false
+			return nil, "", "", false
 		}
-		return marker.Ranges, marker.Validator, true
+		return marker.Ranges, marker.Validator, marker.RemoteSHA256, true
 
 	case "chunked":
 		if marker.SegmentSize <= 0 || st.Size() != totalSize {
-			return nil, "", false
+			return nil, "", "", false
 		}
 		expectedCount := int((totalSize + marker.SegmentSize - 1) / marker.SegmentSize)
 		if len(marker.Completed) != expectedCount || len(marker.SegmentHashes) != expectedCount {
-			return nil, "", false
+			return nil, "", "", false
 		}
 		f, openErr := os.Open(dest)
 		if openErr != nil {
-			return nil, "", false
+			return nil, "", "", false
 		}
 		defer f.Close()
 
@@ -154,9 +155,9 @@ func loadDynamicResume(dest, urlStr string, totalSize int64) ([]resumeRange, str
 				End:    end,
 			})
 		}
-		return ranges, marker.Validator, true
+		return ranges, marker.Validator, marker.RemoteSHA256, true
 	}
-	return nil, "", false
+	return nil, "", "", false
 }
 
 func loadSingleResume(dest, urlStr string) (*downloadResumeMarker, int64, bool) {
@@ -181,41 +182,55 @@ func loadSingleResume(dest, urlStr string) (*downloadResumeMarker, int64, bool) 
 // download with every segment confirmed, or a dynamic download whose ranges
 // cover [0, TotalSize) with every Cursor == End.
 func finishedResume(dest, urlStr string) bool {
+	_, ok := finishedResumeMeta(dest, urlStr)
+	return ok
+}
+
+func finishedResumeMeta(dest, urlStr string) (downloadCompletionMeta, bool) {
 	data, err := os.ReadFile(resumeMarkerPath(dest))
 	if err != nil {
-		return false
+		return downloadCompletionMeta{}, false
 	}
 	var marker downloadResumeMarker
 	if json.Unmarshal(data, &marker) != nil || marker.Version != downloadResumeVersion ||
 		marker.URL != urlStr || marker.TotalSize <= 0 {
-		return false
+		return downloadCompletionMeta{}, false
 	}
 	switch marker.Mode {
 	case "single":
 	case "chunked":
 		if marker.SegmentSize <= 0 || len(marker.SegmentHashes) != len(marker.Completed) ||
 			int64(len(marker.Completed)) != (marker.TotalSize+marker.SegmentSize-1)/marker.SegmentSize {
-			return false
+			return downloadCompletionMeta{}, false
 		}
 		for _, done := range marker.Completed {
 			if !done {
-				return false
+				return downloadCompletionMeta{}, false
 			}
 		}
 	case "dynamic":
 		if !validateDynamicRanges(marker.Ranges, marker.TotalSize) {
-			return false
+			return downloadCompletionMeta{}, false
 		}
 		for _, r := range marker.Ranges {
 			if r.Cursor != r.End {
-				return false
+				return downloadCompletionMeta{}, false
 			}
 		}
 	default:
-		return false
+		return downloadCompletionMeta{}, false
 	}
 	st, err := os.Stat(dest)
-	return err == nil && st.Mode().IsRegular() && st.Size() == marker.TotalSize
+	if err != nil || !st.Mode().IsRegular() || st.Size() != marker.TotalSize {
+		return downloadCompletionMeta{}, false
+	}
+	return downloadCompletionMeta{
+		ExpectedSize: marker.TotalSize,
+		RemoteSHA256: marker.RemoteSHA256,
+		Mode:         "promoted-" + marker.Mode,
+		Resumed:      true,
+		ResumedBytes: marker.TotalSize,
+	}, true
 }
 
 func writeResumeMarker(dest string, marker *downloadResumeMarker) error {

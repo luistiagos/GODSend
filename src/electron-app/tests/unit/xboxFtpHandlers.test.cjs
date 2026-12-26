@@ -11,6 +11,8 @@ const {
   classifyFtpBanner,
   formatDiscoveryFailureMessage,
   formatFtpTestErrorForUser,
+  normalizeXboxFtpHost,
+  sanitizeFtpTestLogForTelemetry,
   selectXboxCandidateFromScan,
 } = require("../../infrastructure/xboxFtpDiscovery.js");
 
@@ -510,13 +512,151 @@ test("busca automatica e conexao manual mostram a frase certa para dial x login 
 
   // Banner classification sanity checks + leak checks on every reason
   assert.equal(classifyFtpBanner("220 Aurora FTP Server ready"), "xbox");
+  assert.equal(classifyFtpBanner("220 FtpDll Ready"), "xbox");
+  assert.equal(classifyFtpBanner("220 FreestyleDash FTP"), "xbox");
+  assert.equal(classifyFtpBanner("220 FSD3 FTP Server"), "xbox");
+  assert.equal(classifyFtpBanner("220 AuroraFTP"), "xbox");
+  assert.equal(classifyFtpBanner("220 XeXLoader"), "xbox");
   assert.equal(classifyFtpBanner("220 vsFTPd 3.0.3"), "non-xbox");
   assert.equal(classifyFtpBanner("HTTP/1.1 400 Bad Request"), "non-xbox");
   assert.equal(classifyFtpBanner(""), "non-xbox");
   assert.equal(classifyFtpBanner("220 FTP Ready"), "unknown");
 
-  for (const reason of ["dial", "login", "not_xbox", "backend", "missing_ip"]) {
+  for (const reason of ["dial", "login", "not_xbox", "list_failed", "backend", "missing_ip", "invalid_ip"]) {
     const msg = formatFtpTestErrorForUser(reason);
     assert.equal(hasTechnicalErrorLeak(msg), false, `leak in ${reason}: ${msg}`);
+  }
+});
+
+test("xbox:ftp-test nao vaza nomes de pastas/arquivos nem usuario customizado na telemetria", async () => {
+  const h = createFtpHandlersHarness({
+    postReply: () => ({
+      ok: false,
+      failureStage: "not_xbox",
+      isXbox: false,
+      error: "FTP root listing has no Xbox 360 drives (Hdd1/Usb0)",
+      log: [
+        "[TEST] Connecting to 192.168.0.5:21 as joaosilva...",
+        "[TEST] Login successful.",
+        "[TEST] Listing root directory...",
+        "  DIR Documentos_Familia  (0 bytes)",
+        "  FILE ImpostoDeRenda2026.pdf  (9999 bytes)",
+        "[TEST] Not an Xbox 360 FTP server (no Hdd1/Usb0 drives in root directory).",
+      ],
+    }),
+  });
+
+  const r = await h.ftpTest({ xboxIp: "192.168.0.5", ftpUser: "joaosilva", ftpPassword: "secret" });
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "not_xbox");
+  assert.equal(h.reports.length, 1);
+  const [, , , message, , extraLogs] = h.reports[0];
+  const joined = `${message}\n${extraLogs.join("\n")}`;
+  assert.doesNotMatch(joined, /192\.168\.0\.5/);
+  assert.doesNotMatch(joined, /joaosilva/);
+  assert.doesNotMatch(joined, /Documentos_Familia/);
+  assert.doesNotMatch(joined, /ImpostoDeRenda2026/);
+  assert.match(joined, /\[TEST\] Connecting to <ip>:21 as <user>\.\.\./);
+  assert.match(joined, /\[TEST\] Not an Xbox 360 FTP server/);
+
+  // Direct unit check on sanitizer
+  assert.equal(
+    sanitizeFtpTestLogForTelemetry(
+      ["[TEST] Connecting to 10.0.0.2:21 as xboxftp...", "  DIR segredo (0 bytes)"],
+      "10.0.0.2",
+      "xboxftp",
+    ),
+    "[TEST] Connecting to <ip>:21 as xboxftp...",
+  );
+});
+
+test("xbox:ftp-test preserva senha vazia explicita, normaliza IP:21 e rejeita IP invalido sem telemetria", async () => {
+  const sentBodies = [];
+  const h = createFtpHandlersHarness({
+    postReply: (_url, body) => {
+      sentBodies.push(body);
+      return { ok: true, isXbox: true, drives: ["Hdd1"], log: ["[TEST] Connection test PASSED."] };
+    },
+  });
+
+  // Explicit empty password + ftp:// and :21 normalization
+  const okRes = await h.ftpTest({ xboxIp: "ftp://192.168.0.23:21/", ftpUser: "xboxftp", ftpPassword: "" });
+  assert.equal(okRes.ok, true);
+  assert.equal(sentBodies.length, 1);
+  assert.equal(sentBodies[0].ip, "192.168.0.23");
+  assert.equal(sentBodies[0].password, "");
+
+  // Invalid IPv4 / non-21 port rejected cleanly without dialing backend or spamming telemetry
+  for (const bad of ["192.168.0.500", "192,168,0,5", "192.168.0.5:2121", "192.168.0"]) {
+    const badRes = await h.ftpTest({ xboxIp: bad });
+    assert.equal(badRes.ok, false, bad);
+    assert.equal(badRes.reason, "invalid_ip", bad);
+    assert.equal(hasTechnicalErrorLeak(badRes.error), false, badRes.error);
+    assert.match(badRes.error, /Back.*IP Address/i);
+  }
+  assert.equal(sentBodies.length, 1, "invalid IPs must never reach /ftp/test");
+  assert.equal(h.reports.length, 0, "user typos must not spam remote telemetry");
+
+  assert.deepEqual(normalizeXboxFtpHost("192.168.0.23:21"), { ok: true, host: "192.168.0.23" });
+  assert.deepEqual(normalizeXboxFtpHost("localhost"), { ok: true, host: "localhost" });
+});
+
+test("selectXboxCandidateFromScan diferencia listFailed (firewall/PASV) de not_xbox e respeita usingDefaultCreds=false", async () => {
+  // Sole candidate with LIST failure must NOT falsely say "nao e o videogame"
+  const soleListFailed = await selectXboxCandidateFromScan(
+    {
+      ok: true,
+      hosts: ["192.168.0.23"],
+      candidates: [{ ip: "192.168.0.23", banner: "220 FTP Ready", classification: "unknown" }],
+    },
+    async () => ({ ok: true, isXbox: false, listFailed: true }),
+  );
+  assert.equal(soleListFailed.ok, false);
+  assert.equal(soleListFailed.reason, "list_failed");
+  assert.doesNotMatch(soleListFailed.message, /não é o videogame/i);
+  assert.match(soleListFailed.message, /não foi possível listar as pastas/i);
+  assert.equal(hasTechnicalErrorLeak(soleListFailed.message), false, soleListFailed.message);
+
+  // Custom credentials login failure does not say "padrao (xboxftp)"
+  const customLogin = formatDiscoveryFailureMessage({
+    ip: "192.168.0.23",
+    source: "manual",
+    reason: "login",
+    usingDefaultCreds: false,
+  });
+  assert.match(customLogin, /usuário e a senha configurados/i);
+  assert.doesNotMatch(customLogin, /padrão \(xboxftp\)/i);
+  assert.equal(hasTechnicalErrorLeak(customLogin), false, customLogin);
+});
+
+test("probeFtpHost classifica banner multi-linha >256 bytes antes de truncar e envia QUIT polido", async () => {
+  const receivedByServer = [];
+  const longLine = "220-" + "A".repeat(280) + "\r\n";
+  const srv = await new Promise((resolve) => {
+    const s = net.createServer((sock) => {
+      let rx = "";
+      sock.on("data", (chunk) => { rx += chunk.toString("utf8"); });
+      sock.on("end", () => receivedByServer.push(rx));
+      sock.on("error", () => {});
+      sock.write(longLine);
+      setTimeout(() => {
+        if (!sock.destroyed) sock.write("220 vsFTPd 3.0.3\r\n");
+      }, 20);
+    });
+    s.listen(0, "127.0.0.1", () => resolve(s));
+  });
+
+  try {
+    const h = createFtpHandlersHarness();
+    const candidate = await h.probeFtpHost("127.0.0.1", srv.address().port, 1000, 1000);
+    assert.equal(candidate.classification, "non-xbox", "vsFTPd after >256 bytes must still be detected");
+    assert.ok(candidate.banner.length <= 256, "display summary stays capped at 256 chars");
+    await new Promise((r) => setTimeout(r, 80));
+    assert.ok(
+      receivedByServer.some((s) => s.includes("QUIT")),
+      `expected server to receive polite QUIT before FIN, got: ${JSON.stringify(receivedByServer)}`,
+    );
+  } finally {
+    srv.close();
   }
 });

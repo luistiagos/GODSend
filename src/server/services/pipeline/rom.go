@@ -33,6 +33,12 @@ func (s *Service) ProcessROM(gameName, sysid string) {
 		s.App.LogStatus(gameName, "Error", "Invalid game name")
 		return
 	}
+	if err := s.waitForLocalDestinationReady(gameName); err != nil {
+		if !errors.Is(err, app.ErrJobCancelled) {
+			s.App.LogStatus(gameName, "Error", err.Error())
+		}
+		return
+	}
 
 	var xboxConn *models.XboxConnection
 	if c, ok := s.App.XboxConnections.Load(gameName); ok {

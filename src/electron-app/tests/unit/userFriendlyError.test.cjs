@@ -144,3 +144,86 @@ test("preserva mensagens amigaveis em portugues sem texto tecnico", () => {
   const friendly = "Este pendrive não tem espaço livre suficiente. Apague alguns jogos ou use um pendrive maior.";
   assert.equal(formatErrorForUser(friendly, { area: "queue" }), friendly);
 });
+
+test("erros de atualizacao separam acesso negado, arquivo em uso, disco cheio, pasta ausente e sao idempotentes", () => {
+  const cases = [
+    {
+      raw: "Acesso negado ao gravar na pasta do executável (D:\\) [EPERM]: EPERM: operation not permitted",
+      expect: /permissão|Downloads/i,
+      forbid: /ainda estava em uso|conexão com a internet/i,
+    },
+    {
+      raw: "copy-failed: O acesso ao caminho 'D:\\xboxcompanion.exe' foi negado. [wait=exited(1s/180s); target_wait=skipped(0s); swap=rename+copy; attempts=6(3s); lockers=none]",
+      expect: /permissão|Downloads/i,
+      forbid: /ainda estava em uso|conexão com a internet/i,
+    },
+    {
+      raw: "copy-failed: O processo não pode acessar o arquivo 'C:\\Users\\u\\Downloads\\xboxcompanion.exe' porque ele está sendo usado por outro processo. [wait=exited(2s/180s); target_wait=skipped(0s); swap=rename+copy; attempts=120(60s); lockers=MsMpEng(pid=4120)]",
+      expect: /ainda estava em uso/i,
+      forbid: /permissão|conexão com a internet/i,
+    },
+    {
+      raw: "o script de substituição começou mas não terminou (script ainda em execução, pid=4321, etapa=cleanup-old; o app foi reaberto antes de a troca concluir)",
+      expect: /ainda estava em uso|reaberto/i,
+      forbid: /conexão com a internet/i,
+    },
+    {
+      raw: "A pasta ou unidade do executável não está acessível (D:\\) [ENOENT]: ENOENT: no such file or directory",
+      expect: /não foi encontrado|Conecte o disco/i,
+      forbid: /conexão com a internet/i,
+    },
+    {
+      raw: "Espaço insuficiente no disco de destino (D:\\) [ENOSPC]: no space left on device",
+      expect: /espaço livre suficiente/i,
+      forbid: /conexão com a internet/i,
+    },
+    {
+      raw: "Não foi possível iniciar o script de atualização (wmi: failed; cmd-start: spawn EPERM)",
+      expect: /antivírus|bloqueou/i,
+      forbid: /conexão com a internet/i,
+    },
+    {
+      raw: "Este Xbox Companion foi aberto a partir de uma cópia temporária (C:\\Users\\u\\AppData\\Local\\Temp\\ns1.tmp\\app\\x.exe)",
+      expect: /pasta temporária/i,
+      forbid: /conexão com a internet/i,
+    },
+    {
+      raw: "Falha de integridade SHA-256. Esperado: abc..., Calculado: def...",
+      expect: /incompleto ou corrompido/i,
+      forbid: /conexão com a internet/i,
+    },
+  ];
+
+  for (const c of cases) {
+    const first = formatErrorForUser(c.raw, { area: "update" });
+    assert.equal(hasTechnicalErrorLeak(first), false, `vazou jargão em "${first}"`);
+    assert.match(first, c.expect, `esperava ${c.expect} em "${first}"`);
+    assert.doesNotMatch(first, c.forbid, `não esperava ${c.forbid} em "${first}"`);
+    // AppUpdateModal passa res.error por formatErrorForUser uma segunda vez: precisa ser idempotente.
+    const second = formatErrorForUser(first, { area: "update" });
+    assert.equal(second, first, `segunda tradução corrompeu a mensagem: "${first}" -> "${second}"`);
+  }
+});
+
+test("traduz download corrompido por hash divergente e lzma2 para orientacao leiga sem vazar termos tecnicos", () => {
+  for (const raw of [
+    "Download failed: persistir conclusao do download: download corrompido: hash SHA-256 divergente da fonte (local=aaaa fonte=bbbb instabilidade_leitura=sim)",
+    "Extract failed: sevenzip: read error: lzma2: error reading: writeMatch: distance out of range",
+  ]) {
+    const got = formatErrorForUser(raw, { area: "queue" });
+    assert.equal(hasTechnicalErrorLeak(got), false, `vazou jargão em "${got}"`);
+    assert.match(got, /incompleto ou danificado/i);
+    assert.doesNotMatch(got, /SHA-256|lzma2|writeMatch|Download failed/i);
+  }
+});
+
+test("preserva mensagens amigaveis de pausa da fila por destino ausente ou trocado sem vazar termos tecnicos", () => {
+  for (const msg of [
+    "Conecte o pendrive/HD escolhido (D:) para continuar. A fila está pausada e retomará sozinha assim que ele for conectado.",
+    "O pendrive/HD conectado em D: é outro dispositivo ou foi formatado. Reconecte o original ou clique em “Usar este dispositivo” para continuar a fila.",
+    "O pendrive ou HD conectado não é o mesmo escolhido no início (pode ter sido trocado ou formatado). Reconecte o dispositivo original ou clique em tentar novamente para usar o dispositivo atual.",
+  ]) {
+    assert.equal(hasTechnicalErrorLeak(msg), false, `vazou jargão em "${msg}"`);
+    assert.equal(formatErrorForUser(msg, { area: "queue" }), msg);
+  }
+});

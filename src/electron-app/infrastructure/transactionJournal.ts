@@ -231,6 +231,13 @@ export function transitionTransactionState(
   });
 }
 
+export function canTransitionJournalEntryStatus(
+  currentStatus: TransactionEntryStatus,
+  nextStatus: TransactionEntryStatus,
+): boolean {
+  return Boolean(ENTRY_TRANSITIONS[currentStatus]?.has(nextStatus));
+}
+
 export function transitionJournalEntry(
   journal: TransactionJournal,
   entryId: string,
@@ -251,6 +258,35 @@ export function transitionJournalEntry(
   return withHash({ ...contents, updatedAt: now.toISOString(), entries });
 }
 
+/**
+ * Applies a batch of entry status transitions to a verified journal in a single
+ * validation/canonicalization/SHA-256 pass, preserving exact monotonic transition rules
+ * and immutability without blocking the main thread on every individual file.
+ */
+export function transitionJournalEntries(
+  journal: TransactionJournal,
+  updates: ReadonlyMap<string, TransactionEntryStatus>,
+  now = new Date(),
+): TransactionJournal {
+  if (updates.size === 0) return journal;
+  verifyTransactionJournal(journal);
+  const matched = new Set<string>();
+  const entries = journal.entries.map((entry) => {
+    const nextStatus = updates.get(entry.entryId);
+    if (nextStatus === undefined) return { ...entry };
+    matched.add(entry.entryId);
+    if (!ENTRY_TRANSITIONS[entry.status].has(nextStatus)) {
+      throw new Error(`Transição de arquivo inválida: ${entry.status} -> ${nextStatus}.`);
+    }
+    return { ...entry, status: nextStatus };
+  });
+  if (matched.size !== updates.size) {
+    throw new Error("A entrada não pertence ao diário transacional.");
+  }
+  const { journalHash: _oldHash, ...contents } = journal;
+  return withHash({ ...contents, updatedAt: now.toISOString(), entries });
+}
+
 function journalPaths(journalDirectory: string, transactionId: string) {
   if (!path.isAbsolute(journalDirectory)) throw new Error("A pasta do diário precisa ser absoluta.");
   if (!isTransactionId(transactionId)) throw new Error("transactionId inválido para arquivo de diário.");
@@ -263,12 +299,47 @@ function journalPaths(journalDirectory: string, transactionId: string) {
   };
 }
 
+const RENAME_TRANSIENT_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
+const RENAME_RETRY_ATTEMPTS = 3;
+const RENAME_RETRY_DELAY_MS = 100;
+
+async function renameWithRetry(
+  from: string,
+  to: string,
+  renameFn: (a: string, b: string) => Promise<void> = fsPromises.rename,
+  delayMs = RENAME_RETRY_DELAY_MS,
+  retryOnEnoent = false,
+): Promise<void> {
+  let lastErr: any;
+  for (let attempt = 1; attempt <= RENAME_RETRY_ATTEMPTS; attempt++) {
+    try {
+      await renameFn(from, to);
+      return;
+    } catch (err: any) {
+      lastErr = err;
+      const code = String(err?.code || "").toUpperCase();
+      const retryable = RENAME_TRANSIENT_CODES.has(code) || (retryOnEnoent && code === "ENOENT");
+      if (!retryable || attempt === RENAME_RETRY_ATTEMPTS) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, delayMs * attempt));
+    }
+  }
+  throw lastErr;
+}
+
 export async function writeTransactionJournal(
   journalDirectory: string,
   journal: TransactionJournal,
+  deps: {
+    rename?: (from: string, to: string) => Promise<void>;
+    retryDelayMs?: number;
+  } = {},
 ): Promise<string> {
   verifyTransactionJournal(journal);
   const paths = journalPaths(journalDirectory, journal.transactionId);
+  const renameFn = deps.rename ?? fsPromises.rename;
+  const retryDelayMs = deps.retryDelayMs ?? RENAME_RETRY_DELAY_MS;
   await fsPromises.mkdir(paths.root, { recursive: true });
   const rootStat = await fsPromises.lstat(paths.root);
   if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) {
@@ -284,14 +355,16 @@ export async function writeTransactionJournal(
   }
   try {
     await fsPromises.rm(paths.previous, { force: true });
-    await fsPromises.rename(paths.current, paths.previous);
+    // Do NOT retry ENOENT here: on the very first write paths.current legitimately does not exist.
+    await renameWithRetry(paths.current, paths.previous, renameFn, retryDelayMs, false);
   } catch (error: any) {
     if (error?.code !== "ENOENT") {
       await fsPromises.rm(paths.next, { force: true });
       throw error;
     }
   }
-  await fsPromises.rename(paths.next, paths.current);
+  // Retry ENOENT here too: paths.next was just created & synced, so ENOENT indicates a transient FAT32/AV lock.
+  await renameWithRetry(paths.next, paths.current, renameFn, retryDelayMs, true);
   return paths.current;
 }
 

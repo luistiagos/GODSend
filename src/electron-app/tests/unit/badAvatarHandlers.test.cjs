@@ -5,10 +5,11 @@ const path = require("node:path");
 const Module = require("node:module");
 
 // [[electron-main-falha-no-preparo-do-pendrive-nao-chega-a-telemetria_2026-10-04T23-28]]
-function createBadAvatarHandlers(prepare) {
+function createBadAvatarHandlers(prepare, options = {}) {
   const handlers = new Map();
   const events = [];
   const reports = [];
+  const reportsWithResult = [];
   const active = [];
   const pushed = [];
   const mocks = {
@@ -24,8 +25,16 @@ function createBadAvatarHandlers(prepare) {
     "../services/preparationPreviewService": {},
     "../services/fixedBadAvatarPreparationService": { prepareFixedBadAvatarDevice: prepare },
     "../infrastructure/serverLog": { appendAppEvent: (...args) => events.push(args) },
-    "../infrastructure/telemetry": { reportError: (...args) => reports.push(args) },
-    "../infrastructure/windowsSystemExecutables": {},
+    "../infrastructure/telemetry": {
+      reportError: (...args) => reports.push(args),
+      reportErrorWithResult: async (...args) => {
+        reportsWithResult.push(args);
+        return options.diagDeliveryResult ?? true;
+      },
+    },
+    "../infrastructure/windowsSystemExecutables": {
+      describeWindowsExecutableEnvironment: () => "ps=ok; arch=x64",
+    },
   };
   const filename = path.resolve(__dirname, "../../ipc/badAvatarHandlers.js");
   const loaded = new Module(filename, module);
@@ -37,8 +46,10 @@ function createBadAvatarHandlers(prepare) {
   loaded.exports.register({ handle: (name, handler) => handlers.set(name, handler) });
   return {
     prepare: (request) => handlers.get("tools:badavatar-prepare")(null, request),
+    sendDiagnostics: (payload) => handlers.get("tools:send-support-diagnostics")(null, payload),
     events,
     reports,
+    reportsWithResult,
     active,
     pushed,
   };
@@ -135,4 +146,26 @@ test("tools:badavatar-prepare: falha depois da formatacao diz que o pendrive foi
   const control = await intact.prepare(baseRequest);
   assert.ok(!control.error.includes("apagou"));
   assert.match(control.error, /^O dispositivo conectado mudou/);
+});
+
+test("tools:send-support-diagnostics envia sem GET fallback, aplica cooldown e trata falha offline", async () => {
+  const okH = createBadAvatarHandlers(async () => ({}), { diagDeliveryResult: true });
+  const first = await okH.sendDiagnostics({ area: "badavatar-usb", driveRoot: "E:\\", summary: "preparo=concluido" });
+  assert.equal(first.ok, true);
+  assert.match(first.message, /sucesso/i);
+  assert.equal(okH.reportsWithResult.length, 1);
+  assert.equal(okH.reportsWithResult[0][0], "support-diagnostics");
+  assert.equal(okH.reportsWithResult[0][6].allowGetFallback, false);
+  assert.equal(okH.reportsWithResult[0][6].skipSessionDedup, true);
+
+  // Cooldown imediato bloqueia envio duplicado
+  const second = await okH.sendDiagnostics({ area: "badavatar-usb", driveRoot: "E:\\" });
+  assert.equal(second.ok, false);
+  assert.match(second.error, /Aguarde/);
+
+  // Falha de envio (offline) retorna mensagem amigavel e nao ativa cooldown
+  const failH = createBadAvatarHandlers(async () => ({}), { diagDeliveryResult: false });
+  const failed = await failH.sendDiagnostics({ area: "badavatar-usb", driveRoot: "E:\\" });
+  assert.equal(failed.ok, false);
+  assert.match(failed.error, /internet/i);
 });

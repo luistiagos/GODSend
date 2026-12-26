@@ -452,6 +452,7 @@ const UPDATE_RESULT_FILE = "update-result.txt";
 const REPLACE_SCRIPT_FILE = "update-replace.ps1";
 const REPLACE_LAUNCH_SCRIPT_FILE = "update-launch.ps1";
 const REPLACE_CMD_SCRIPT_FILE = "update-replace.cmd";
+const REPLACE_STATE_FILE = "update-replace.state";
 
 export interface PendingUpdate {
   fromVersion: string;
@@ -499,21 +500,145 @@ export function resolveReplaceTarget(opts: {
   return opts.execPath;
 }
 
+/**
+ * Pre-flight writability check before quitting the app for an update.
+ *
+ * Node's `fs.accessSync(dir, W_OK)` does not check NTFS ACLs or Controlled
+ * Folder Access on Windows, so we actually create, write and remove a tiny
+ * probe file in the target directory. If permissions, read-only media,
+ * Controlled Folder Access or a disconnected drive block writes (e.g. errors
+ * 15920/15921/16338/16389 on `D:\`), we surface the error immediately in the
+ * modal with manual steps instead of closing the app and reopening the old
+ * version.
+ */
+export function verifyReplaceTargetWritable(targetExecutable: string): void {
+  const targetDir = path.dirname(targetExecutable);
+  const probeName = `.xboxcompanion-update-probe-${process.pid}-${crypto.randomBytes(4).toString("hex")}.tmp`;
+  const probePath = path.join(targetDir, probeName);
+  let fd: number | null = null;
+  try {
+    fd = fs.openSync(probePath, "wx");
+    fs.writeSync(fd, Buffer.from("ok"));
+    fs.closeSync(fd);
+    fd = null;
+  } catch (err: any) {
+    const code = String(err?.code || "");
+    const rawMsg = String(err?.message || err || "");
+    if (code === "EACCES" || code === "EPERM" || code === "EROFS") {
+      throw new Error(
+        `Acesso negado ao gravar na pasta do executável (${targetDir}) [${code}]: ${rawMsg}`
+      );
+    }
+    if (code === "ENOENT") {
+      throw new Error(
+        `A pasta ou unidade do executável não está acessível (${targetDir}) [${code}]: ${rawMsg}`
+      );
+    }
+    if (code === "ENOSPC") {
+      throw new Error(
+        `Espaço insuficiente no disco de destino (${targetDir}) [${code}]: ${rawMsg}`
+      );
+    }
+    throw new Error(`Não foi possível gravar na pasta do executável (${targetDir}): ${rawMsg}`);
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {}
+    }
+    try {
+      if (fs.existsSync(probePath)) fs.unlinkSync(probePath);
+    } catch {}
+  }
+}
+
+/**
+ * Cleans up temporary `.old` / `.old.<digits>` / `.new` files left next to the
+ * updated executable after a rename-aside swap (for example when the old
+ * portable launcher was still finishing `RMDir /r $INSTDIR` after the new
+ * version launched). Never touches unrelated files in the directory.
+ */
+export function cleanupOldUpdateArtifacts(
+  targetExecutable: string,
+  opts: { scheduleRetries?: boolean } = {}
+): { removed: string[]; remaining: string[] } {
+  const removed: string[] = [];
+  const remaining: string[] = [];
+  if (!targetExecutable) return { removed, remaining };
+
+  const dir = path.dirname(targetExecutable);
+  const baseLower = path.basename(targetExecutable).toLowerCase();
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(dir);
+  } catch {
+    return { removed, remaining };
+  }
+
+  for (const name of entries) {
+    const lower = name.toLowerCase();
+    const isBackup =
+      lower === `${baseLower}.old` ||
+      lower === `${baseLower}.new` ||
+      (lower.startsWith(`${baseLower}.old.`) && /^\d+(?:\.\d+)*$/.test(lower.slice(baseLower.length + 5)));
+    if (!isBackup) continue;
+
+    const fullPath = path.join(dir, name);
+    try {
+      const st = fs.lstatSync(fullPath);
+      if (!st.isFile()) continue;
+      try {
+        fs.chmodSync(fullPath, 0o666);
+      } catch {}
+      fs.unlinkSync(fullPath);
+      removed.push(fullPath);
+    } catch {
+      remaining.push(fullPath);
+    }
+  }
+
+  if (remaining.length > 0 && opts.scheduleRetries) {
+    for (const delayMs of [15_000, 60_000]) {
+      const timer = setTimeout(() => {
+        try {
+          cleanupOldUpdateArtifacts(targetExecutable, { scheduleRetries: false });
+        } catch {}
+      }, delayMs);
+      if (typeof timer.unref === "function") timer.unref();
+    }
+  }
+
+  return { removed, remaining };
+}
+
 const psQuote = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
 /**
- * PowerShell that swaps the .exe once nothing holds it, writes the outcome to
+ * PowerShell that swaps the .exe once Electron exits, writes the outcome to
  * `resultFile` and relaunches `target`.
  *
- * The wait is on processes, not on a clock: the portable launcher IS `target`
- * (build/portable.nsi: `PORTABLE_EXECUTABLE_FILE = $EXEPATH`) and only exits
- * after Electron does AND its `RMDir /r` of the ~1.3 GB extracted app
- * finishes. A fixed ~11 s budget lost that race on every machine in the
- * field. `target` is relaunched even when the copy fails — it is the old
- * version then, and it reads `resultFile` at boot to tell the user.
- *
- * `started` goes to `resultFile` before the wait, so the boot check can tell
- * "never ran" from "ran and was cut short" ([[electron-main-updater-script-substituicao-interrompido-sem-resultado_2026-09-30T22-58]]).
+ * Key design invariants ([[electron-main-atualizacao-in-app-reabre-a-versao-antiga-sem-aviso_2026-09-24T15-18]]):
+ *  1) `started` is written to `resultFile` immediately (plus PID/stage in
+ *     `stateFile`), so the boot check separates "never ran", "still running
+ *     because the user reopened manually", and "terminated prematurely".
+ *  2) Waits for Electron (`waitPid`) first so backend/locks are released.
+ *  3) Stages `source` to `<target>.new` and swaps via same-directory rename
+ *     (`<target>` -> `<target>.old`, `<target>.new` -> `<target>`, with
+ *     immediate rollback on error). On Windows, renaming a running `.exe`
+ *     (`SEC_IMAGE` with `FILE_SHARE_DELETE`) succeeds EVEN WHILE the old
+ *     portable launcher (`build/portable.nsi`) is still running `RMDir /r` or
+ *     cannot be seen via `Get-Process.Path` (elevation / 32-bit / AV). Retries
+ *     up to `copyWaitSeconds` (default 60 s, vs old 10 s) for transient AV
+ *     `FileShare.Read` locks, with direct `Copy-Item` fallback if disk space
+ *     prevents staging or folder policy blocks rename.
+ *  4) After the swap, waits up to `cleanupWaitSeconds` (default 25 s, extended
+ *     up to `waitSeconds` when `%TEMP%` has < 3 GB free for the new launcher's
+ *     `checkFreeSpace`) for old launcher processes to exit so `<target>.old` is
+ *     removed cleanly; any leftover `.old` is removed on next boot.
+ *  5) On failure, inspects who holds `$target` (Windows Restart Manager
+ *     `rstrtmgr.dll::RmGetList` + `Win32_Process` + `Get-Process`) and records
+ *     wait outcome (`exited` vs `timeout`), attempts, and lockers in
+ *     `update-result.txt` for telemetry.
  */
 export function buildReplaceScript(opts: {
   target: string;
@@ -521,32 +646,422 @@ export function buildReplaceScript(opts: {
   resultFile: string;
   waitPid: number;
   waitSeconds?: number;
+  launcherPid?: number;
+  copyWaitSeconds?: number;
+  cleanupWaitSeconds?: number;
+  stateFile?: string;
 }): string {
+  const waitSeconds = Math.max(1, Math.round(opts.waitSeconds ?? 180));
+  const copyWaitSeconds = Math.max(1, Math.round(opts.copyWaitSeconds ?? 60));
+  const cleanupWaitSeconds = Math.max(0, Math.round(opts.cleanupWaitSeconds ?? 25));
+  const launcherPid = Math.max(0, Math.round(opts.launcherPid ?? 0));
+  const stateFile = opts.stateFile || path.join(path.dirname(opts.resultFile), REPLACE_STATE_FILE);
+
+  // Single-line C# definition (no here-string) so the script parses identically
+  // under both `-File` (production) and `-Command` (unit tests). Loaded ONLY
+  // on failure (`if (-not $swapped)`), never on the happy path.
+  const rmCSharp = [
+    "using System;",
+    "using System.Collections.Generic;",
+    "using System.Runtime.InteropServices;",
+    "public static class GodsendRmProbe {",
+    "  [StructLayout(LayoutKind.Sequential)] struct RM_UNIQUE_PROCESS { public int dwProcessId; public System.Runtime.InteropServices.ComTypes.FILETIME ProcessStartTime; }",
+    "  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct RM_PROCESS_INFO {",
+    "    public RM_UNIQUE_PROCESS Process;",
+    "    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string strAppName;",
+    "    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string strServiceShortName;",
+    "    public int ApplicationType; public uint AppStatus; public uint TSSessionId;",
+    "    [MarshalAs(UnmanagedType.Bool)] public bool bRestartable;",
+    "  }",
+    "  [DllImport(\"rstrtmgr.dll\", CharSet = CharSet.Unicode)] static extern int RmStartSession(out uint h, int f, string k);",
+    "  [DllImport(\"rstrtmgr.dll\")] static extern int RmEndSession(uint h);",
+    "  [DllImport(\"rstrtmgr.dll\", CharSet = CharSet.Unicode)] static extern int RmRegisterResources(uint h, uint nf, string[] files, uint na, IntPtr a, uint ns, string[] s);",
+    "  [DllImport(\"rstrtmgr.dll\", CharSet = CharSet.Unicode)] static extern int RmGetList(uint h, out uint needed, ref uint count, [In, Out] RM_PROCESS_INFO[] apps, ref uint reasons);",
+    "  public static string[] GetLockers(string p) {",
+    "    uint h; if (RmStartSession(out h, 0, Guid.NewGuid().ToString(\"N\")) != 0) return new string[0];",
+    "    try {",
+    "      if (RmRegisterResources(h, 1, new[] { p }, 0, IntPtr.Zero, 0, null) != 0) return new string[0];",
+    "      uint needed = 0, count = 0, reasons = 0;",
+    "      for (int tries = 0; tries < 3; tries++) {",
+    "        int res = RmGetList(h, out needed, ref count, null, ref reasons);",
+    "        if (res != 234 || needed == 0) return new string[0];",
+    "        var infos = new RM_PROCESS_INFO[needed]; count = needed;",
+    "        res = RmGetList(h, out needed, ref count, infos, ref reasons);",
+    "        if (res == 0) {",
+    "          var list = new List<string>();",
+    "          for (int i = 0; i < count; i++) {",
+    "            var label = !string.IsNullOrWhiteSpace(infos[i].strServiceShortName) ? infos[i].strServiceShortName : infos[i].strAppName;",
+    "            if (string.IsNullOrWhiteSpace(label)) label = \"pid\";",
+    "            list.Add(label.Trim() + \"(pid=\" + infos[i].Process.dwProcessId + \")\");",
+    "          }",
+    "          return list.ToArray();",
+    "        }",
+    "        if (res != 234) return new string[0];",
+    "      }",
+    "      return new string[0];",
+    "    } finally { RmEndSession(h); }",
+    "  }",
+    "}",
+  ].join(" ");
+
   return `
       $target = ${psQuote(opts.target)}
       $source = ${psQuote(opts.source)}
       $resultFile = ${psQuote(opts.resultFile)}
-      try { Set-Content -LiteralPath $resultFile -Value 'started' -Encoding UTF8 } catch {}
-      $deadline = (Get-Date).AddSeconds(${opts.waitSeconds ?? 180})
-      while ((Get-Date) -lt $deadline) {
-        $busy = @(Get-Process -Id ${opts.waitPid} -ErrorAction SilentlyContinue) + @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $target })
-        if ($busy.Count -eq 0) { break }
-        Start-Sleep -Milliseconds 500
+      $stateFile = ${psQuote(stateFile)}
+      $waitPid = ${Math.max(0, Math.round(opts.waitPid))}
+      $candidateLauncherPid = ${launcherPid}
+      $waitSeconds = ${waitSeconds}
+      $copyWaitSeconds = ${copyWaitSeconds}
+      $cleanupWaitSeconds = ${cleanupWaitSeconds}
+      $rmCode = ${psQuote(rmCSharp)}
+
+      function Write-ReplaceState([string]$stage) {
+        try { Set-Content -LiteralPath $stateFile -Value ("pid=" + $PID + " stage=" + $stage) -Encoding UTF8 } catch {}
       }
-      $copied = $false
-      $lastError = ''
-      for ($i = 0; $i -lt 20 -and -not $copied; $i++) {
+
+      function Get-RootErr($errRecord) {
+        $ex = $errRecord.Exception
+        while ($null -ne $ex -and $null -ne $ex.InnerException) { $ex = $ex.InnerException }
+        return $ex
+      }
+
+      function Get-FreeBytes([string]$anyPath) {
         try {
-          Copy-Item -LiteralPath $source -Destination $target -Force -ErrorAction Stop
-          $copied = $true
+          $root = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($anyPath))
+          if (-not $root) { return [long]-1 }
+          return [long]([System.IO.DriveInfo]::new($root)).AvailableFreeSpace
         } catch {
-          $lastError = $_.Exception.Message
-          Start-Sleep -Milliseconds 500
+          return [long]-1
         }
       }
-      if ($copied) { $outcome = 'ok' } else { $outcome = 'copy-failed: ' + $lastError }
-      try { Set-Content -LiteralPath $resultFile -Value $outcome -Encoding UTF8 } catch {}
-      Start-Process -FilePath $target
+
+      function Get-LiveMatchingTargetPids([string]$fullTarget, [string]$baseName, [int]$excludePid, [int]$knownLauncherPid) {
+        $ids = New-Object System.Collections.Generic.HashSet[int]
+        if ($knownLauncherPid -gt 0 -and $knownLauncherPid -ne $excludePid) {
+          if (Get-Process -Id $knownLauncherPid -ErrorAction SilentlyContinue) { [void]$ids.Add($knownLauncherPid) }
+        }
+        foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) {
+          if ($p.Id -eq $excludePid -or $p.Id -eq $PID) { continue }
+          $pPath = $null
+          try { $pPath = $p.Path } catch {}
+          if ($pPath) {
+            try {
+              if ([System.IO.Path]::GetFullPath($pPath) -ieq $fullTarget) { [void]$ids.Add($p.Id) }
+            } catch {
+              if ($pPath -ieq $fullTarget) { [void]$ids.Add($p.Id) }
+            }
+          } elseif ($baseName -and $p.ProcessName -ieq $baseName) {
+            [void]$ids.Add($p.Id)
+          }
+        }
+        return @($ids)
+      }
+
+      function Get-TargetLockers([string]$fullTarget, [int]$wPid, [int]$lPid) {
+        $found = New-Object System.Collections.Generic.List[string]
+        $seen = New-Object System.Collections.Generic.HashSet[string] ([System.StringComparer]::OrdinalIgnoreCase)
+        function Add-Locker([string]$entry) {
+          if ($entry -and $seen.Add($entry)) { $found.Add($entry) }
+        }
+        try {
+          if (-not ('GodsendRmProbe' -as [type])) {
+            Add-Type -TypeDefinition $rmCode -ErrorAction Stop
+          }
+          foreach ($item in @([GodsendRmProbe]::GetLockers($fullTarget))) {
+            Add-Locker $item
+          }
+        } catch {}
+        try {
+          $wmiProcs = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue
+          if (-not $wmiProcs) { $wmiProcs = Get-WmiObject Win32_Process -ErrorAction SilentlyContinue }
+          foreach ($wp in @($wmiProcs)) {
+            $ep = $wp.ExecutablePath
+            $id = [int]$wp.ProcessId
+            if ($id -eq $PID) { continue }
+            $matchPath = $false
+            if ($ep) {
+              try { $matchPath = ([System.IO.Path]::GetFullPath($ep) -ieq $fullTarget) } catch { $matchPath = ($ep -ieq $fullTarget) }
+            }
+            if ($matchPath -or ($wPid -gt 0 -and $id -eq $wPid) -or ($lPid -gt 0 -and $id -eq $lPid)) {
+              $nm = if ($wp.Name) { $wp.Name } else { 'proc' }
+              Add-Locker ($nm + '(pid=' + $id + ')')
+            }
+          }
+        } catch {}
+        foreach ($pidCheck in @($wPid, $lPid)) {
+          if ($pidCheck -le 0) { continue }
+          $gp = Get-Process -Id $pidCheck -ErrorAction SilentlyContinue
+          if ($gp) { Add-Locker ($gp.ProcessName + '(pid=' + $gp.Id + ')') }
+        }
+        if ($found.Count -eq 0) { return 'none' }
+        return ($found -join ', ')
+      }
+
+      try { Set-Content -LiteralPath $resultFile -Value 'started' -Encoding UTF8 } catch {}
+      Write-ReplaceState 'wait-electron'
+
+      $targetFull = $target
+      try { $targetFull = [System.IO.Path]::GetFullPath($target) } catch {}
+      $targetDir = Split-Path -Parent $targetFull
+      $targetBaseName = [System.IO.Path]::GetFileNameWithoutExtension($targetFull)
+
+      # Validate candidateLauncherPid so we never wait on an unrelated parent (e.g. Playwright/node).
+      $launcherPid = 0
+      if ($candidateLauncherPid -gt 0 -and $candidateLauncherPid -ne $waitPid -and $candidateLauncherPid -ne $PID) {
+        $lp = Get-Process -Id $candidateLauncherPid -ErrorAction SilentlyContinue
+        if ($lp) {
+          $lpPath = $null
+          try { $lpPath = $lp.Path } catch {}
+          if ($lpPath) {
+            try {
+              if ([System.IO.Path]::GetFullPath($lpPath) -ieq $targetFull) { $launcherPid = $candidateLauncherPid }
+            } catch {
+              if ($lpPath -ieq $targetFull) { $launcherPid = $candidateLauncherPid }
+            }
+          } elseif ($targetBaseName -and $lp.ProcessName -ieq $targetBaseName) {
+            $launcherPid = $candidateLauncherPid
+          }
+        }
+      }
+
+      # Snapshot running processes of target BEFORE any rename (PEB Path stays the original name after Move).
+      $initialTargetPids = @(Get-LiveMatchingTargetPids $targetFull $targetBaseName $waitPid $launcherPid)
+
+      # Phase 1: wait for Electron (waitPid) to exit so backend and userData locks are released.
+      $waitStart = Get-Date
+      $waitDeadline = $waitStart.AddSeconds($waitSeconds)
+      $electronWaitStatus = 'exited'
+      if ($waitPid -gt 0) {
+        while ((Get-Date) -lt $waitDeadline) {
+          if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }
+          Start-Sleep -Milliseconds 300
+        }
+        if (Get-Process -Id $waitPid -ErrorAction SilentlyContinue) {
+          $electronWaitStatus = 'timeout'
+        }
+      }
+      $electronWaitSec = [int][Math]::Round(((Get-Date) - $waitStart).TotalSeconds)
+
+      # Refresh target PIDs once Electron is gone (catches any launcher started/visible right before quit).
+      foreach ($procId in @(Get-LiveMatchingTargetPids $targetFull $targetBaseName $waitPid $launcherPid)) {
+        if ($initialTargetPids -notcontains $procId) { $initialTargetPids += $procId }
+      }
+
+      # Phase 2: stage new binary in target dir and swap via rename-aside (with direct copy fallback).
+      Write-ReplaceState 'swap'
+      $sourceLen = [long]-1
+      try { $sourceLen = [long](Get-Item -LiteralPath $source -ErrorAction Stop).Length } catch {}
+      $stage = $targetFull + '.new'
+      $backup = ''
+      $canStage = $true
+      if ($sourceLen -gt 0) {
+        $targetFree = Get-FreeBytes $targetDir
+        if ($targetFree -ge 0 -and $targetFree -lt ($sourceLen + [long]10485760)) {
+          $canStage = $false
+        }
+      }
+
+      $targetWaitStatus = 'skipped'
+      $targetWaitSec = 0
+      if (-not $canStage -and $initialTargetPids.Count -gt 0) {
+        # Low space on target drive: wait for target processes before in-place overwrite.
+        $twStart = Get-Date
+        $twDeadline = $twStart.AddSeconds($waitSeconds)
+        $targetWaitStatus = 'exited'
+        while ((Get-Date) -lt $twDeadline) {
+          $alive = @($initialTargetPids | Where-Object { $_ -gt 0 -and (Get-Process -Id $_ -ErrorAction SilentlyContinue) })
+          if ($alive.Count -eq 0) { break }
+          Start-Sleep -Milliseconds 500
+        }
+        $stillAlive = @($initialTargetPids | Where-Object { $_ -gt 0 -and (Get-Process -Id $_ -ErrorAction SilentlyContinue) })
+        if ($stillAlive.Count -gt 0) { $targetWaitStatus = 'timeout' }
+        $targetWaitSec = [int][Math]::Round(((Get-Date) - $twStart).TotalSeconds)
+      }
+
+      $swapped = $false
+      $swapMethod = ''
+      $swapTried = New-Object System.Collections.Generic.List[string]
+      $lastError = ''
+      $attempts = 0
+      $consecutiveAccessDenied = 0
+      $missingDirAttempts = 0
+      $swapStart = Get-Date
+      $swapDeadline = $swapStart.AddSeconds($copyWaitSeconds)
+
+      while (-not $swapped) {
+        $attempts++
+        $attemptError = ''
+        $attemptAccessDenied = $false
+
+        if (-not (Test-Path -LiteralPath $targetDir)) {
+          $missingDirAttempts++
+          $lastError = "Não foi possível localizar a pasta de destino: $targetDir"
+          if ($missingDirAttempts -ge 6 -or (Get-Date) -ge $swapDeadline) { break }
+          Start-Sleep -Milliseconds 500
+          continue
+        }
+
+        if ($canStage) {
+          if (-not $swapTried.Contains('rename')) { $swapTried.Add('rename') }
+          $stagedOk = $false
+          try {
+            if ((Test-Path -LiteralPath $stage) -and $sourceLen -ge 0 -and ((Get-Item -LiteralPath $stage -ErrorAction Stop).Length -eq $sourceLen)) {
+              $stagedOk = $true
+            } else {
+              Copy-Item -LiteralPath $source -Destination $stage -Force -ErrorAction Stop
+              if ($sourceLen -lt 0 -or ((Get-Item -LiteralPath $stage -ErrorAction Stop).Length -eq $sourceLen)) {
+                $stagedOk = $true
+              } else {
+                throw [System.IO.IOException]::new('Arquivo temporário ficou com tamanho divergente após a cópia')
+              }
+            }
+          } catch {
+            $ex = Get-RootErr $_
+            $attemptError = if ($ex) { $ex.Message } else { $_.Exception.Message }
+            $hr = if ($ex) { $ex.HResult } else { 0 }
+            if ($hr -eq -2147024784 -or $hr -eq -2147024857 -or $attemptError -match 'not enough space|disk full|espaço suficiente') {
+              $canStage = $false
+              try { Remove-Item -LiteralPath $stage -Force -ErrorAction SilentlyContinue } catch {}
+            }
+            if ($ex -is [System.UnauthorizedAccessException] -or $hr -eq -2147024891) {
+              $attemptAccessDenied = $true
+            }
+          }
+
+          if ($stagedOk) {
+            $candidateBackup = $targetFull + '.old'
+            if (Test-Path -LiteralPath $candidateBackup) {
+              try {
+                try { [System.IO.File]::SetAttributes($candidateBackup, [System.IO.FileAttributes]::Normal) } catch {}
+                Remove-Item -LiteralPath $candidateBackup -Force -ErrorAction Stop
+              } catch {
+                $candidateBackup = $targetFull + '.old.' + $PID + '.' + $attempts
+              }
+            }
+            $movedOld = $false
+            try {
+              if (Test-Path -LiteralPath $targetFull) {
+                [System.IO.File]::Move($targetFull, $candidateBackup)
+                $movedOld = $true
+                $backup = $candidateBackup
+              }
+              [System.IO.File]::Move($stage, $targetFull)
+              $swapped = $true
+              $swapMethod = 'rename'
+              break
+            } catch {
+              $ex = Get-RootErr $_
+              $attemptError = if ($ex) { $ex.Message } else { $_.Exception.Message }
+              $hr = if ($ex) { $ex.HResult } else { 0 }
+              if ($ex -is [System.UnauthorizedAccessException] -or $hr -eq -2147024891) {
+                $attemptAccessDenied = $true
+              }
+              if ($movedOld -and (-not (Test-Path -LiteralPath $targetFull)) -and (Test-Path -LiteralPath $candidateBackup)) {
+                try { [System.IO.File]::Move($candidateBackup, $targetFull) } catch {}
+                $backup = ''
+              }
+            }
+          }
+        }
+
+        # Fallback: direct copy in place (handles low disk space or folders that allow file overwrite but block rename/create).
+        if (-not $swapped) {
+          if (-not $swapTried.Contains('copy')) { $swapTried.Add('copy') }
+          try {
+            if (Test-Path -LiteralPath $targetFull) {
+              try {
+                $item = Get-Item -LiteralPath $targetFull -ErrorAction SilentlyContinue
+                if ($item -and $item.IsReadOnly) { $item.IsReadOnly = $false }
+              } catch {}
+            }
+            Copy-Item -LiteralPath $source -Destination $targetFull -Force -ErrorAction Stop
+            $swapped = $true
+            $swapMethod = 'copy'
+            break
+          } catch {
+            $ex = Get-RootErr $_
+            $copyErr = if ($ex) { $ex.Message } else { $_.Exception.Message }
+            $hr = if ($ex) { $ex.HResult } else { 0 }
+            $attemptError = if ($copyErr) { $copyErr } else { $attemptError }
+            if ($ex -is [System.UnauthorizedAccessException] -or $hr -eq -2147024891) {
+              $attemptAccessDenied = $true
+            } else {
+              $attemptAccessDenied = $false
+            }
+          }
+        }
+
+        if ($attemptError) { $lastError = $attemptError }
+        if ($attemptAccessDenied) {
+          $consecutiveAccessDenied++
+          if ($consecutiveAccessDenied -ge 6) {
+            $probeLockers = Get-TargetLockers $targetFull $waitPid $launcherPid
+            if ($probeLockers -eq 'none') { break }
+          }
+        } else {
+          $consecutiveAccessDenied = 0
+        }
+
+        if ((Get-Date) -ge $swapDeadline) { break }
+        Start-Sleep -Milliseconds 500
+      }
+
+      if (Test-Path -LiteralPath $stage) {
+        try { Remove-Item -LiteralPath $stage -Force -ErrorAction SilentlyContinue } catch {}
+      }
+
+      $swapElapsedSec = [int][Math]::Round(((Get-Date) - $swapStart).TotalSeconds)
+
+      if ($swapped) {
+        # Phase 3: wait for old launcher processes to finish cleanup (frees %TEMP% & allows deleting .old).
+        Write-ReplaceState 'cleanup-old'
+        if ($backup -or $initialTargetPids.Count -gt 0) {
+          $cleanupStart = Get-Date
+          $softDeadline = $cleanupStart.AddSeconds($cleanupWaitSeconds)
+          $hardDeadline = $cleanupStart.AddSeconds([Math]::Max($cleanupWaitSeconds, $waitSeconds))
+          while ($true) {
+            $oldAlive = @($initialTargetPids | Where-Object { $_ -gt 0 -and (Get-Process -Id $_ -ErrorAction SilentlyContinue) })
+            $backupDeleted = $true
+            if ($backup -and (Test-Path -LiteralPath $backup)) {
+              try {
+                try { [System.IO.File]::SetAttributes($backup, [System.IO.FileAttributes]::Normal) } catch {}
+                Remove-Item -LiteralPath $backup -Force -ErrorAction Stop
+              } catch {
+                $backupDeleted = $false
+              }
+            }
+            if ($oldAlive.Count -eq 0 -and $backupDeleted) { break }
+            $now = Get-Date
+            if ($now -ge $hardDeadline) { break }
+            if ($now -ge $softDeadline) {
+              # Only keep waiting past softDeadline if %TEMP% is low (< 3 GB) and needs the old launcher's RMDir.
+              $tempFree = Get-FreeBytes $env:TEMP
+              if ($tempFree -lt 0 -or $tempFree -ge [long]3221225472) { break }
+            }
+            Start-Sleep -Milliseconds 500
+          }
+        }
+
+        try { Set-Content -LiteralPath $resultFile -Value 'ok' -Encoding UTF8 } catch {}
+        try { Remove-Item -LiteralPath $stateFile -Force -ErrorAction SilentlyContinue } catch {}
+
+        # Avoid launching a duplicate if the user already opened the newly swapped executable manually.
+        $newInstanceAlive = @(Get-LiveMatchingTargetPids $targetFull $targetBaseName $waitPid 0 | Where-Object { $initialTargetPids -notcontains $_ })
+        if ($newInstanceAlive.Count -eq 0) {
+          Start-Process -FilePath $targetFull
+        }
+      } else {
+        $lockers = Get-TargetLockers $targetFull $waitPid $launcherPid
+        $swapModes = if ($swapTried.Count -gt 0) { ($swapTried -join '+') } else { 'none' }
+        $diag = 'wait=' + $electronWaitStatus + '(' + $electronWaitSec + 's/' + $waitSeconds + 's); target_wait=' + $targetWaitStatus + '(' + $targetWaitSec + 's); swap=' + $swapModes + '; attempts=' + $attempts + '(' + $swapElapsedSec + 's); lockers=' + $lockers
+        $outcome = 'copy-failed: ' + $lastError + ' [' + $diag + ']'
+        try { Set-Content -LiteralPath $resultFile -Value $outcome -Encoding UTF8 } catch {}
+        try { Remove-Item -LiteralPath $stateFile -Force -ErrorAction SilentlyContinue } catch {}
+        if (Test-Path -LiteralPath $targetFull) {
+          Start-Process -FilePath $targetFull
+        }
+      }
     `;
 }
 
@@ -604,8 +1119,9 @@ function extractPsVar(script: string, name: string): string {
 }
 
 function extractWaitPid(script: string): number {
-  const m = script.match(/Get-Process\s+-Id\s+(\d+)/);
-  return m ? parseInt(m[1], 10) : 0;
+  const m = script.match(/\$waitPid\s*=\s*(\d+)|Get-Process\s+-Id\s+(\d+)/);
+  if (!m) return 0;
+  return parseInt(m[1] || m[2], 10) || 0;
 }
 
 /**
@@ -652,7 +1168,10 @@ export function buildCmdFallbackScript(opts: {
   waitSeconds?: number;
 }): string {
   const esc = (s: string) => s.replace(/%/g, "%%");
-  const maxTries = Math.max(20, Math.ceil(opts.waitSeconds ?? 180) * 2);
+  const maxTries = Math.max(60, Math.ceil(opts.waitSeconds ?? 180));
+  // Avoid pipes (`|`), `tasklist` (outputs nothing under DETACHED_PROCESS), and
+  // parenthesized `if (...)` blocks around paths (filenames like `xboxcompanion (2).exe`
+  // contain `)`). Pure `goto` + `ping` + `copy`/`move` works reliably under DETACHED_PROCESS.
   return [
     "@echo off",
     "setlocal",
@@ -660,21 +1179,33 @@ export function buildCmdFallbackScript(opts: {
     `if not defined GODSEND_UPD_SOURCE set "GODSEND_UPD_SOURCE=${esc(opts.source)}"`,
     `if not defined GODSEND_UPD_RESULT set "GODSEND_UPD_RESULT=${esc(opts.resultFile)}"`,
     "> \"%GODSEND_UPD_RESULT%\" echo started",
+    "ping -n 3 127.0.0.1 >nul",
     "set /a TRIES=0",
     ":retry_copy",
     "set /a TRIES+=1",
+    "copy /y \"%GODSEND_UPD_SOURCE%\" \"%GODSEND_UPD_TARGET%.new\" >nul 2>nul",
+    "if errorlevel 1 goto :try_direct_copy",
+    "del /f /q \"%GODSEND_UPD_TARGET%.old\" >nul 2>nul",
+    "if exist \"%GODSEND_UPD_TARGET%\" move /y \"%GODSEND_UPD_TARGET%\" \"%GODSEND_UPD_TARGET%.old\" >nul 2>nul",
+    "move /y \"%GODSEND_UPD_TARGET%.new\" \"%GODSEND_UPD_TARGET%\" >nul 2>nul",
+    "if not errorlevel 1 goto :swap_ok",
+    "if not exist \"%GODSEND_UPD_TARGET%\" if exist \"%GODSEND_UPD_TARGET%.old\" move /y \"%GODSEND_UPD_TARGET%.old\" \"%GODSEND_UPD_TARGET%\" >nul 2>nul",
+    "del /f /q \"%GODSEND_UPD_TARGET%.new\" >nul 2>nul",
+    ":try_direct_copy",
     "copy /y \"%GODSEND_UPD_SOURCE%\" \"%GODSEND_UPD_TARGET%\" >nul 2>nul",
-    "if not errorlevel 1 (",
-    "  > \"%GODSEND_UPD_RESULT%\" echo ok",
-    "  start \"\" \"%GODSEND_UPD_TARGET%\"",
-    "  exit /b 0",
-    ")",
-    `if %TRIES% lss ${maxTries} (`,
-    "  ping -n 2 127.0.0.1 >nul",
-    "  goto :retry_copy",
-    ")",
-    "> \"%GODSEND_UPD_RESULT%\" echo copy-failed: could not overwrite executable",
+    "if not errorlevel 1 goto :swap_ok",
+    `if %TRIES% lss ${maxTries} goto :wait_retry`,
+    "> \"%GODSEND_UPD_RESULT%\" echo copy-failed: could not overwrite executable [fallback=cmd; attempts=%TRIES%]",
     "start \"\" \"%GODSEND_UPD_TARGET%\"",
+    "exit /b 1",
+    ":wait_retry",
+    "ping -n 2 127.0.0.1 >nul",
+    "goto :retry_copy",
+    ":swap_ok",
+    "del /f /q \"%GODSEND_UPD_TARGET%.old\" >nul 2>nul",
+    "> \"%GODSEND_UPD_RESULT%\" echo ok",
+    "start \"\" \"%GODSEND_UPD_TARGET%\"",
+    "exit /b 0",
     "",
   ].join("\r\n");
 }
@@ -836,26 +1367,55 @@ export async function startReplaceScript(
   throw new Error(`Não foi possível iniciar o script de atualização (${failures.join("; ")})`);
 }
 
+function isPidAlive(pid: number): boolean {
+  if (!Number.isFinite(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err: any) {
+    return err?.code === "EPERM";
+  }
+}
+
+function parseReplaceState(raw: string): { pid: number; stage: string } {
+  const pidMatch = raw.match(/\bpid=(\d+)/i);
+  const stageMatch = raw.match(/\bstage=([a-z0-9_-]+)/i);
+  return {
+    pid: pidMatch ? parseInt(pidMatch[1], 10) : 0,
+    stage: stageMatch ? stageMatch[1] : "",
+  };
+}
+
 /**
  * Reads and deletes the marker left by applyUpdateAndRestart(). Returns the
  * failure when the app came back on a version older than the one applied.
  */
-export function consumePendingUpdate(dir: string, currentVersion: string): UpdateApplyFailure | null {
+export function consumePendingUpdate(
+  dir: string,
+  currentVersion: string,
+  opts: { isPidAliveFn?: (pid: number) => boolean; scheduleArtifactCleanupRetries?: boolean } = {}
+): UpdateApplyFailure | null {
   const markerFile = path.join(dir, PENDING_UPDATE_FILE);
   const resultFile = path.join(dir, UPDATE_RESULT_FILE);
+  const stateFile = path.join(dir, REPLACE_STATE_FILE);
   if (!fs.existsSync(markerFile)) return null;
 
   let marker: PendingUpdate | null = null;
   let outcome = "";
+  let stateRaw = "";
   try {
     marker = JSON.parse(fs.readFileSync(markerFile, "utf8"));
   } catch {}
   try {
-    outcome = fs.readFileSync(resultFile, "utf8").replace(/^﻿/, "").trim();
+    outcome = fs.readFileSync(resultFile, "utf8").replace(/^\uFEFF/, "").trim();
+  } catch {}
+  try {
+    stateRaw = fs.readFileSync(stateFile, "utf8").replace(/^\uFEFF/, "").trim();
   } catch {}
   for (const f of [
     markerFile,
     resultFile,
+    stateFile,
     path.join(dir, REPLACE_SCRIPT_FILE),
     path.join(dir, REPLACE_LAUNCH_SCRIPT_FILE),
     path.join(dir, REPLACE_CMD_SCRIPT_FILE),
@@ -865,10 +1425,29 @@ export function consumePendingUpdate(dir: string, currentVersion: string): Updat
     } catch {}
   }
 
+  if (marker?.target) {
+    cleanupOldUpdateArtifacts(marker.target, { scheduleRetries: opts.scheduleArtifactCleanupRetries === true });
+  }
+
   if (!marker?.targetVersion || !isNewerVersion(marker.targetVersion, currentVersion)) return null;
   let reason = outcome;
   if (outcome === "started") {
-    reason = "o script de substituição começou mas não terminou (interrompido, ou o app foi reaberto antes de ele acabar)";
+    const state = parseReplaceState(stateRaw);
+    if (state.pid > 0) {
+      const alive = (opts.isPidAliveFn || isPidAlive)(state.pid);
+      const stagePart = state.stage ? `, etapa=${state.stage}` : "";
+      if (alive) {
+        reason =
+          `o script de substituição começou mas não terminou ` +
+          `(script ainda em execução, pid=${state.pid}${stagePart}; o app foi reaberto antes de a troca concluir)`;
+      } else {
+        reason =
+          `o script de substituição começou mas não terminou ` +
+          `(processo do script encerrado prematuramente, pid=${state.pid}${stagePart})`;
+      }
+    } else {
+      reason = "o script de substituição começou mas não terminou (interrompido, ou o app foi reaberto antes de ele acabar)";
+    }
   } else if (!outcome) {
     reason = "o script de substituição não chegou a rodar";
   }
@@ -880,9 +1459,15 @@ export function consumePendingUpdate(dir: string, currentVersion: string): Updat
   };
 }
 
-/** Boot hook: logs and reports an update that did not take. */
+/** Boot hook: logs and reports an update that did not take, and cleans leftover `.old` files. */
 export function checkPendingUpdateResult(): void {
-  const failure = consumePendingUpdate(app.getPath("userData"), app.getVersion());
+  const portableTarget = process.env.PORTABLE_EXECUTABLE_FILE || "";
+  if (portableTarget) {
+    cleanupOldUpdateArtifacts(portableTarget, { scheduleRetries: true });
+  }
+  const failure = consumePendingUpdate(app.getPath("userData"), app.getVersion(), {
+    scheduleArtifactCleanupRetries: true,
+  });
   if (!failure) return;
   lastApplyFailure = failure;
   const msg =
@@ -919,11 +1504,19 @@ export async function applyUpdateAndRestart(downloadedFilePath?: string, targetV
   });
 
   if (process.platform === "win32" && targetExecutable) {
+    // Check write permission on the target directory BEFORE quitting the app so
+    // access-denied / read-only drives (e.g. D:\) show manual steps immediately.
+    verifyReplaceTargetWritable(targetExecutable);
+
     const dir = app.getPath("userData");
     const markerFile = path.join(dir, PENDING_UPDATE_FILE);
     const resultFile = path.join(dir, UPDATE_RESULT_FILE);
+    const stateFile = path.join(dir, REPLACE_STATE_FILE);
     try {
       fs.unlinkSync(resultFile);
+    } catch {}
+    try {
+      fs.unlinkSync(stateFile);
     } catch {}
     const marker: PendingUpdate = {
       fromVersion: app.getVersion(),
@@ -933,7 +1526,15 @@ export async function applyUpdateAndRestart(downloadedFilePath?: string, targetV
     };
     fs.writeFileSync(markerFile, JSON.stringify(marker));
 
-    const psScript = buildReplaceScript({ target: targetExecutable, source: updateFile, resultFile, waitPid: process.pid });
+    const launcherPid = process.env.PORTABLE_EXECUTABLE_FILE ? process.ppid : 0;
+    const psScript = buildReplaceScript({
+      target: targetExecutable,
+      source: updateFile,
+      resultFile,
+      waitPid: process.pid,
+      launcherPid,
+      stateFile,
+    });
     try {
       // Quit only once the replacement script confirmed startup (`started` written);
       // a blocked or dead launcher must surface as an error, not close the app silently.
@@ -946,6 +1547,9 @@ export async function applyUpdateAndRestart(downloadedFilePath?: string, targetV
     } catch (err) {
       try {
         fs.unlinkSync(markerFile);
+      } catch {}
+      try {
+        fs.unlinkSync(stateFile);
       } catch {}
       throw err;
     }

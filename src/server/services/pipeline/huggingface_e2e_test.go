@@ -223,3 +223,63 @@ func TestHuggingFaceE2E_CorruptedNestedArchivePackage(t *testing.T) {
 		t.Fatalf("expected error message to mention nested archive, got: %v", err)
 	}
 }
+
+// TestHuggingFaceE2E_BlockedIncompleteRiddickGODURL verifies that the truncated Riddick
+// GOD archive on HuggingFace is rejected immediately without downloading.
+func TestHuggingFaceE2E_BlockedIncompleteRiddickGODURL(t *testing.T) {
+	a := app.NewApp()
+	a.TempDir = t.TempDir()
+	svc := &Service{
+		App:      a,
+		Download: &download.Service{App: a},
+	}
+
+	gameName := "Riddick - Assault on Dark Athena ( XBOX 360 RGH _ XPLOIT )"
+	badURL := "https://huggingface.co/datasets/luisluis123/xboxrghgames/resolve/main/Riddick%20-%20Assault%20on%20Dark%20Athena%20%28%20XBOX%20360%20RGH%20_%20XPLOIT%20%29.zip"
+
+	err := svc.ProcessHuggingFaceGameWithErr(gameName, badURL)
+	if err == nil {
+		t.Fatalf("expected error for truncated Riddick GOD release, got nil")
+	}
+	if !strings.Contains(err.Error(), "pacote HuggingFace corrompido ou incompativel") {
+		t.Fatalf("expected corrupted package error, got: %v", err)
+	}
+}
+
+// TestHuggingFaceE2E_IncompleteHeaderlessGODPackage verifies that an archive containing
+// GOD Data00xx chunks without its companion header file fails with an explicit diagnostic.
+func TestHuggingFaceE2E_IncompleteHeaderlessGODPackage(t *testing.T) {
+	godZipData := buildZipArchive(t, map[string][]byte{
+		"Content/0000000000000000/494707EE/00007000/6A242E391341CE1AA669.data/Data0013": []byte("CHUNK13"),
+		"Content/0000000000000000/494707EE/00007000/6A242E391341CE1AA669.data/Data0014": []byte("CHUNK14"),
+	})
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/zip")
+		http.ServeContent(w, r, "incomplete_god.zip", time.Time{}, bytes.NewReader(godZipData))
+	}))
+	defer ts.Close()
+
+	a := app.NewApp()
+	a.TempDir = t.TempDir()
+	a.ToolsDir = t.TempDir()
+	svc := &Service{
+		App:      a,
+		Download: &download.Service{App: a},
+	}
+
+	usbRoot := t.TempDir()
+	gameName := "Incomplete GOD Test"
+	a.XboxConnections.Store(gameName, models.XboxConnection{
+		Mode:      "local",
+		LocalRoot: usbRoot,
+	})
+
+	err := svc.ProcessHuggingFaceGameWithErr(gameName, ts.URL+"/incomplete_god.zip")
+	if err == nil {
+		t.Fatalf("expected error for headerless GOD archive, got nil")
+	}
+	if !strings.Contains(err.Error(), "pasta GOD (6A242E391341CE1AA669.data) sem arquivo de cabecalho") {
+		t.Fatalf("expected headerless GOD diagnostic error, got: %v", err)
+	}
+}

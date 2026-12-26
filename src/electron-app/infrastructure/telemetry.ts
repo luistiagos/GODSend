@@ -1,7 +1,11 @@
 import os from "os";
 import fs from "fs";
 import { app } from "electron";
-import { getConfiguredErrorReporting, getConfiguredErrorReportingEndpoint } from "../services/settingsService";
+import {
+  getConfiguredErrorReporting,
+  getConfiguredErrorReportingEndpoint,
+  getOrCreateInstallId,
+} from "../services/settingsService";
 import { getLogInfo, getAppVersion } from "./serverLog";
 
 const DEFAULT_ENDPOINT = "https://digitalstoregames.pythonanywhere.com/logErr";
@@ -94,6 +98,15 @@ function buildPayload(
 
   const appVersion = getAppVersion();
   const platform = `${process.platform}/${process.arch}/${os.release()}`;
+  let screen = "";
+  try {
+    if (typeof getOrCreateInstallId === "function") {
+      const installId = getOrCreateInstallId();
+      if (installId) screen = `install:${installId}`;
+    }
+  } catch {
+    // Non-fatal: keep screen empty if settingsService is unavailable.
+  }
 
   return {
     project: `xbox-360-companion/${component}`,
@@ -102,7 +115,7 @@ function buildPayload(
     message: msg,
     user_agent: `ElectronApp v${appVersion}`,
     platform,
-    screen: "",
+    screen,
     page_url: pageUrl || "",
     logs,
   };

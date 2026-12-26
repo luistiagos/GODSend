@@ -46,11 +46,14 @@ function normalizedSha256(value: string): string {
   return value.trim().toLowerCase();
 }
 
+const HASH_READ_BUFFER_BYTES = 256 * 1024;
+
 export async function hashFileSha256(filePath: string, signal?: AbortSignal): Promise<string> {
   throwIfAborted(signal);
   const hash = createHash("sha256");
-  if (signal) await pipeline(fs.createReadStream(filePath), hash, { signal });
-  else await pipeline(fs.createReadStream(filePath), hash);
+  const stream = fs.createReadStream(filePath, { highWaterMark: HASH_READ_BUFFER_BYTES });
+  if (signal) await pipeline(stream, hash, { signal });
+  else await pipeline(stream, hash);
   return hash.digest("hex");
 }
 

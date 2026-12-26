@@ -150,9 +150,22 @@ func appendIAAuthTelemetryLogs(providerErrors, iaAuthEvents []string) []string {
 	return logs
 }
 
+func appendIntegrityDiagTelemetryLogs(logs, integrityDiags []string) []string {
+	if len(integrityDiags) == 0 {
+		return logs
+	}
+	out := make([]string, 0, len(logs)+len(integrityDiags))
+	out = append(out, logs...)
+	for _, d := range integrityDiags {
+		out = append(out, "integrity_diag: "+d)
+	}
+	return out
+}
+
 // ProcessGameWithFallback sequentially tries the given providers in priority order for the game download and installation.
 func (s *Service) ProcessGameWithFallback(gameName, platform string, providers []string) {
 	s.App.Logf("=== Fallback Pipeline: %s (%s) ===", gameName, platform)
+	s.App.ClearIntegrityDiags(gameName)
 	if failed := s.App.EnsureWorkingVolume(); failed != "" {
 		s.App.Logf("[WARN] Working scratch volume %s was unavailable; reverted to %s for fallback pipeline of %s", failed, s.App.TempDir, gameName)
 	}
@@ -212,6 +225,7 @@ func (s *Service) ProcessGameWithFallback(gameName, platform string, providers [
 		s.App.Logf("LOCAL STORAGE HALT [%s/%s]: %v", gameName, provider, err)
 		s.App.LogStatus(gameName, "Error", message)
 		logs := append(append([]string{}, providerErrors...), fmt.Sprintf("%s: %v", provider, err))
+		logs = appendIntegrityDiagTelemetryLogs(logs, s.App.TakeIntegrityDiags(gameName))
 		telemetry.Report("pipeline", "fallback.go", "ProcessGameWithFallback",
 			fmt.Sprintf("Falha de armazenamento local para %s (%s) em %s: %v", gameName, platform, provider, err),
 			"", logs, false)
@@ -237,12 +251,25 @@ func (s *Service) ProcessGameWithFallback(gameName, platform string, providers [
 			return s.ProcessHuggingFaceGameWithErr(gameName, entry.FileName)
 
 		case "ia", "internet_archive", "internetarchive":
-			if platform == "games" {
-				return s.ProcessGenericGameWithErr(gameName)
-			} else if platform == "digital" || platform == "xbla" || platform == "dlc" || platform == "xblig" {
-				return s.ProcessDigitalWithErr(gameName, platform)
+			if s.IA == nil {
+				return fmt.Errorf("IA service not initialized")
 			}
-			return s.ProcessGameWithErr(gameName, platform)
+			s.App.LogStatus(gameName, "Processing", "Searching Internet Archive...")
+			entry, err := s.IA.FindEntry(gameName, platform)
+			if err != nil {
+				s.App.Logf("ERROR [%s]: IA search failed: %v", gameName, err)
+				return fmt.Errorf("IA search failed: %w", err)
+			}
+			effPlatform := platform
+			if entryPlatform := s.IA.PlatformForEntry(entry); entryPlatform != "" {
+				effPlatform = entryPlatform
+			}
+			if effPlatform == "games" {
+				return s.processGenericEntryWithErr(gameName, entry)
+			} else if isDigitalPlatform(effPlatform) {
+				return s.processDigitalEntryWithErr(gameName, effPlatform, entry)
+			}
+			return s.processGameEntryWithErr(gameName, effPlatform, entry)
 
 		case "minerva":
 			var entry models.MinervaEntry
@@ -270,6 +297,14 @@ func (s *Service) ProcessGameWithFallback(gameName, platform string, providers [
 	}
 
 	for i, p := range providers {
+		if err := s.waitForLocalDestinationReady(gameName); err != nil {
+			if errors.Is(err, app.ErrJobCancelled) {
+				s.cleanupGameScratch(gameName)
+				return
+			}
+			haltOnLocalStorageFailure("local-destination", err)
+			return
+		}
 		p = strings.TrimSpace(strings.ToLower(p))
 		// So limpa ao TROCAR de provedor: o arquivo pela metade da fonte
 		// anterior nao serve para a proxima. Na primeira tentativa ele pode ser
@@ -350,8 +385,11 @@ func (s *Service) ProcessGameWithFallback(gameName, platform string, providers [
 	// entrada carrega o erro integral de um provedor.
 	if reportable {
 		logs := appendIAAuthTelemetryLogs(providerErrors, s.App.IAAuthRecentEvents())
+		logs = appendIntegrityDiagTelemetryLogs(logs, s.App.TakeIntegrityDiags(gameName))
 		telemetry.Report("pipeline", "fallback.go", "ProcessGameWithFallback",
 			fmt.Sprintf("Download falhou em todas as fontes para %s (%s): %s: %v", gameName, platform, reportedProvider, reportedErr),
 			"", logs, false)
+	} else {
+		s.App.ClearIntegrityDiags(gameName)
 	}
 }

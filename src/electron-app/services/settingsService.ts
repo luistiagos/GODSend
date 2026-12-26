@@ -1,9 +1,11 @@
 import { app } from "electron";
+import crypto from "crypto";
 import path from "path";
 import fs from "fs";
 import { ensureDirectory, getWritableRuntimeRoot } from "../infrastructure/fileSystem";
 
 export interface GodsendConfig {
+  installId?: string;
   appDataDir?: string;
   storagePath?: string;
   torrentTempPath?: string;
@@ -261,8 +263,34 @@ export function buildGodsendEnv(writableRoot: string): NodeJS.ProcessEnv {
   env.GODSEND_ERROR_REPORTING = errorReporting ? "1" : "0";
   const errorReportingEndpoint = getConfiguredErrorReportingEndpoint();
   if (errorReportingEndpoint) env.GODSEND_ERROR_REPORTING_ENDPOINT = errorReportingEndpoint;
+  const installId = getOrCreateInstallId();
+  if (installId) env.GODSEND_INSTALL_ID = installId;
 
   return env;
+}
+
+const INSTALL_ID_RE = /^[a-f0-9]{16,64}$/i;
+let fallbackSessionInstallId = "";
+
+/**
+ * Returns a persistent, anonymous random installation identifier (16 hex chars,
+ * zero PII) shared across Electron and Go backend telemetry so recurring errors
+ * can be correlated per installation.
+ */
+export function getOrCreateInstallId(): string {
+  const existing = readConfig().installId;
+  if (typeof existing === "string" && INSTALL_ID_RE.test(existing.trim())) {
+    return existing.trim().toLowerCase();
+  }
+  if (!fallbackSessionInstallId) {
+    fallbackSessionInstallId = crypto.randomBytes(8).toString("hex");
+  }
+  try {
+    writeConfig({ installId: fallbackSessionInstallId });
+  } catch {
+    // Keep the generated in-memory ID if config.json cannot be written.
+  }
+  return fallbackSessionInstallId;
 }
 
 export function getConfiguredErrorReporting(): boolean {

@@ -176,6 +176,9 @@ var knownBadHuggingFaceFiles = map[string]bool{
 	"emulador nintendo ¨n64 mupen \" método shell\" ( xbox 360 rgh ).zip":         true,
 	"emulador nintendo ¨n64 mupen &quot; metodo shell&quot; ( xbox 360 rgh ).zip": true,
 	"emulador nintendo ¨n64 mupen \" metodo shell\" ( xbox 360 rgh ).zip":         true,
+	// Truncated GOD archive: only Data0013..Data0042 under 494707EE/00007000/6A242E391341CE1AA669.data/,
+	// missing the GOD header file and Data0000..Data0012 (complete ZTM XEX release remains in catalog).
+	"riddick - assault on dark athena ( xbox 360 rgh _ xploit ).zip": true,
 }
 
 // IsKnownIncompleteHuggingFaceURL reports whether raw points to a known corrupt or incompatible archive.

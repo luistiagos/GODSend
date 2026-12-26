@@ -96,6 +96,13 @@ test("launcher: Windows anterior ao 10 recusa antes de extrair e registra a vers
   assert.deepEqual(r.leftInTemp, []);
 });
 
+test("launcher: build 64-bit recusa Windows 32-bit antes de extrair e registra arquitetura-incompativel", windowsOnly, () => {
+  const r = runLauncher(workingLauncher(), ["/c", "exit", "7"], { XBOX360COMPANION_LAUNCHER_FORCE_32BIT: "1" });
+  assert.equal(r.status, 2, "o app não pode ter sido iniciado");
+  assert.match(r.failures, /\tarquitetura-incompativel esperado=x64\r\n$/);
+  assert.deepEqual(r.leftInTemp, []);
+});
+
 test("launcher: pacote danificado não vira um app pela metade em execução", windowsOnly, () => {
   const damaged = path.join(root, "damaged.exe");
   const bytes = fs.readFileSync(workingLauncher());

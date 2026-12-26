@@ -34,6 +34,10 @@ The backend listens on port `8080` by default (configurable via Electron `Backen
 | POST | `/tools/probe-iso` | Probe ISO disc metadata (title ID, media ID, disc number) without converting |
 | POST | `/tools/iso2god` | Convert a local ISO file to Games on Demand format |
 | POST | `/tools/iso2xex` | Convert a local ISO file to XEX folder format |
+| GET | `/tools/windows-usb-drives` | Enumerate safe external Windows USB drives natively via Win32 `kernel32.dll` IOCTLs (zero PowerShell) |
+| POST | `/tools/windows-usb-eject` | Flush, dismount, and safely eject a Windows USB flash drive or external UASP HDD via Win32 PnP (`CM_Request_Device_EjectW`) with unmount verification |
+| POST | `/tools/windows-usb-flush` | Flush FAT32 volume/directory buffers via Win32 `FlushFileBuffers` (`FILE_FLAG_BACKUP_SEMANTICS` without admin) |
+| POST | `/tools/windows-usb-verify` | Clear DOS `+H/+S/+R` attributes, flush buffers, and physically read back expected files via `CreateFileW(FILE_FLAG_NO_BUFFERING)` + 4 KiB sector-aligned buffer, returning SHA-256 verification and volume free/total bytes |
 | POST | `/rxea/decode` | Decode an Aurora RXEA `.asset` file to PNG images (returns JSON with slot→PNG data) |
 | POST | `/rxea/encode?slot=N` | Encode a PNG/JPEG/image into an RXEA `.asset` file (returns raw RXEA bytes) |
 | POST | `/rxea/encode-multi` | Encode multiple slot images into a single RXEA `.asset` file in one call |

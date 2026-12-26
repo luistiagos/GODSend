@@ -471,3 +471,70 @@ test("scanContentDirectory: pastas apenas de DLC (00000002), TU (000B0000) ou co
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("scanUsbAndLocalGames: pula somente a unidade em preparo ativo e atualiza assim que o preparo termina", async (t) => {
+  const Module = require("node:module");
+  const scannerFile = path.resolve(__dirname, "../../services/localGameScannerService.js");
+  const tmpPrep = fs.mkdtempSync(path.join(os.tmpdir(), "godsend-scan-prep-e-"));
+  const tmpOther = fs.mkdtempSync(path.join(os.tmpdir(), "godsend-scan-prep-f-"));
+  t.after(() => {
+    fs.rmSync(tmpPrep, { recursive: true, force: true });
+    fs.rmSync(tmpOther, { recursive: true, force: true });
+  });
+
+  // Jogo na unidade em preparo e jogo em uma segunda unidade livre.
+  fs.mkdirSync(path.join(tmpPrep, "Games", "Halo 3 - 4D5307E6"), { recursive: true });
+  fs.writeFileSync(path.join(tmpPrep, "Games", "Halo 3 - 4D5307E6", "default.xex"), "xex");
+  fs.mkdirSync(path.join(tmpOther, "Games", "Gears of War - 4D5307D5"), { recursive: true });
+  fs.writeFileSync(path.join(tmpOther, "Games", "Gears of War - 4D5307D5", "default.xex"), "xex");
+
+  let activePrepRoot = tmpPrep;
+  const crashChecks = [];
+  const loaded = new Module(scannerFile, module);
+  loaded.filename = scannerFile;
+  loaded.paths = Module._nodeModulePaths(path.dirname(scannerFile));
+  const realRequire = loaded.require.bind(loaded);
+  const mocks = {
+    "./badAvatarUsbService": {
+      listFat32UsbDrives: async () => [
+        { rootPath: tmpPrep, label: "BADAVATAR" },
+        { rootPath: tmpOther, label: "EXTERNO" },
+      ],
+      isUsbPreparationActive: () => activePrepRoot !== null,
+      getActiveUsbPreparationDriveRoot: () => activePrepRoot,
+      isDriveUnderActiveUsbPreparation: (root) => activePrepRoot !== null && root === activePrepRoot,
+    },
+    "./fixedBadAvatarPreparationService": {
+      reportConsoleCrashesOnConnectedDevice: async (root) => {
+        crashChecks.push(root);
+        return 0;
+      },
+    },
+    "./settingsService": { readConfig: () => ({}) },
+    "./auroraLibraryService": { xboxBuildGameNameMap: () => new Map() },
+    "../infrastructure/serverLog": { appendAppEvent: () => {} },
+  };
+  loaded.require = (id) => (Object.hasOwn(mocks, id) ? mocks[id] : realRequire(id));
+  loaded._compile(fs.readFileSync(scannerFile, "utf8"), scannerFile);
+
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", { ...platform, value: "linux" });
+  t.after(() => Object.defineProperty(process, "platform", platform));
+
+  // Durante o preparo de tmpPrep: apenas tmpOther e varrida e checada para crashlog; tmpPrep fica livre de I/O.
+  const during = await loaded.exports.scanUsbAndLocalGames(false);
+  assert.deepEqual(during.map((g) => g.name), ["Gears of War"]);
+  assert.deepEqual(crashChecks, [tmpOther]);
+
+  // Se outro preparo comecar imediatamente em tmpOther (sem pausa de 15 s), o cache fura e passa a listar tmpPrep.
+  activePrepRoot = tmpOther;
+  const switched = await loaded.exports.scanUsbAndLocalGames(false);
+  assert.deepEqual(switched.map((g) => g.name), ["Halo 3"]);
+  assert.deepEqual(crashChecks, [tmpOther, tmpPrep]);
+
+  // Preparo termina: chamada seguinte SEM forceRefresh fura o cache de 15 s e inclui ambos os drives na hora.
+  activePrepRoot = null;
+  const after = await loaded.exports.scanUsbAndLocalGames(false);
+  assert.deepEqual(after.map((g) => g.name), ["Gears of War", "Halo 3"]);
+  assert.deepEqual(crashChecks, [tmpOther, tmpPrep, tmpPrep, tmpOther]);
+});

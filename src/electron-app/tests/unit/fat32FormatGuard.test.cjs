@@ -9,6 +9,7 @@ const path = require("node:path");
 const {
   buildElevationScript,
   buildGuardedWindowsFat32Script,
+  readDiskpartRescanRecovery,
   readFormattedPartitionBytes,
   validateWindowsFormatGuard,
   writePowerShellScript,
@@ -682,4 +683,242 @@ test("PowerShell 5.1 com -File le acento do texto e do caminho do script gravado
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ---- diagnostico e recuperacao controlada quando diskpart rejeita 'select disk N' ----
+
+test("readDiskpartRescanRecovery extrai linha de recuperacao do log completo", () => {
+  assert.equal(
+    readDiskpartRescanRecovery("linha 1\r\nDiskpart recuperado apos rescan no disco 4.\r\nFormatação FAT32 concluída."),
+    "Diskpart recuperado apos rescan no disco 4.",
+  );
+  assert.equal(
+    readDiskpartRescanRecovery("\uFEFFDiskpart recuperado apos rescan no disco 2.\n"),
+    "Diskpart recuperado apos rescan no disco 2.",
+  );
+  assert.equal(readDiskpartRescanRecovery("Formatação FAT32 concluída."), undefined);
+});
+
+test("Test-DiskpartSelectDiskFailure e Format-DiskpartListDiskSummary reconhecem falhas de select disk e resumem list disk", (t) => {
+  if (process.platform !== "win32") {
+    t.skip("execucao PowerShell disponivel somente no Windows");
+    return;
+  }
+  const script = bigDriveScript();
+  const executed = runPowerShellCode([
+    psFunction(script, "Test-DiskpartSelectDiskFailure"),
+    psFunction(script, "Get-DiskpartSelectDiskNumber"),
+    psFunction(script, "Format-DiskpartListDiskSummary"),
+    "$listOut = @(",
+    "  'Microsoft DiskPart versao 10.0.19041.3636',",
+    "  'No computador: DESKTOP-SECRETO',",
+    "  '  Disco 0    Online          931 GB       0 B        *',",
+    "  '  Disco 4    Online          115 GB       0 B'",
+    ") -join [Environment]::NewLine",
+    "[ordered]@{",
+    "  ptBr = Test-DiskpartSelectDiskFailure \"O disco especificado não é válido.`r`nNão há um disco selecionado.\"",
+    "  ptSemAcento = Test-DiskpartSelectDiskFailure 'O disco especificado nao e valido.'",
+    "  enUs = Test-DiskpartSelectDiskFailure \"The disk you specified is not valid.`r`nThere is no disk selected.\"",
+    "  esEs = Test-DiskpartSelectDiskFailure 'El disco especificado no es válido.'",
+    "  acessoNegado = Test-DiskpartSelectDiskFailure \"O disco 4 é o disco selecionado.`r`nO DiskPart encontrou um erro: Acesso negado.\"",
+    "  semParticao = Test-DiskpartSelectDiskFailure 'Nenhuma partição foi selecionada.'",
+    "  diskNo = Get-DiskpartSelectDiskNumber @('select disk 4', 'clean', 'convert mbr')",
+    "  semDiskNo = Get-DiskpartSelectDiskNumber @('rescan', 'list disk')",
+    "  resumo = Format-DiskpartListDiskSummary $listOut",
+    "} | ConvertTo-Json -Compress",
+  ].join("\n"));
+  assert.equal(executed.status, 0, executed.stderr || executed.stdout);
+  const res = JSON.parse(executed.stdout.trim());
+  assert.equal(res.ptBr, true);
+  assert.equal(res.ptSemAcento, true);
+  assert.equal(res.enUs, true);
+  assert.equal(res.esEs, true);
+  assert.equal(res.acessoNegado, false);
+  assert.equal(res.semParticao, false);
+  assert.equal(res.diskNo, 4);
+  assert.equal(res.semDiskNo, -1);
+  assert.equal(res.resumo, "Disco 0 Online 931 GB 0 B * | Disco 4 Online 115 GB 0 B");
+  assert.ok(!res.resumo.includes("DESKTOP-SECRETO"), "nao vaza nome do computador no resumo");
+});
+
+test("Get-ValidatedDiskIdentityProblem exige mesmo numero, USB seguro, tamanho e serial/UniqueId", (t) => {
+  if (process.platform !== "win32") {
+    t.skip("execucao PowerShell disponivel somente no Windows");
+    return;
+  }
+  const script = bigDriveScript();
+  const executed = runPowerShellCode([
+    psFunction(script, "Get-ValidatedDiskIdentityProblem"),
+    "$base = @{ Number = 4; BusType = 'USB'; IsBoot = $false; IsSystem = $false; IsOffline = $false; IsReadOnly = $false; Size = [int64]128000000000; FriendlyName = 'Exbom USB 3.1'; SerialNumber = 'EXBOM-1234'; UniqueId = 'USBSTOR\\DISK\\EXBOM-1234' }",
+    "function Mk([hashtable]$ov) { $h = $base.Clone(); foreach ($k in $ov.Keys) { $h[$k] = $ov[$k] }; [pscustomobject]$h }",
+    "[ordered]@{",
+    "  igual = Get-ValidatedDiskIdentityProblem (Mk @{}) 4 'EXBOM-1234' 'USBSTOR\\DISK\\EXBOM-1234' 128000000000 'Exbom USB 3.1'",
+    "  soSerial = Get-ValidatedDiskIdentityProblem (Mk @{ UniqueId = '' }) 4 'exbom-1234' '' 128000000000 'Exbom USB 3.1'",
+    "  soUniqueId = Get-ValidatedDiskIdentityProblem (Mk @{ SerialNumber = '' }) 4 '' 'USBSTOR\\DISK\\EXBOM-1234' 128000000000 'Exbom USB 3.1'",
+    "  semIdentidade = Get-ValidatedDiskIdentityProblem (Mk @{ SerialNumber = ''; UniqueId = '' }) 4 '' '' 128000000000 'Exbom USB 3.1'",
+    "  modeloDiff = Get-ValidatedDiskIdentityProblem (Mk @{ FriendlyName = 'Outro Pendrive' }) 4 'EXBOM-1234' 'USBSTOR\\DISK\\EXBOM-1234' 128000000000 'Exbom USB 3.1'",
+    "  serialDiff = Get-ValidatedDiskIdentityProblem (Mk @{ SerialNumber = 'OUTRO-9999' }) 4 'EXBOM-1234' 'USBSTOR\\DISK\\EXBOM-1234' 128000000000 'Exbom USB 3.1'",
+    "  uidDiff = Get-ValidatedDiskIdentityProblem (Mk @{ UniqueId = 'USBSTOR\\DISK\\OUTRO' }) 4 'EXBOM-1234' 'USBSTOR\\DISK\\EXBOM-1234' 128000000000 'Exbom USB 3.1'",
+    "  numDiff = Get-ValidatedDiskIdentityProblem (Mk @{ Number = 5 }) 4 'EXBOM-1234' 'USBSTOR\\DISK\\EXBOM-1234' 128000000000 'Exbom USB 3.1'",
+    "  naoUsb = Get-ValidatedDiskIdentityProblem (Mk @{ BusType = 'NVMe' }) 4 'EXBOM-1234' 'USBSTOR\\DISK\\EXBOM-1234' 128000000000 'Exbom USB 3.1'",
+    "  sistema = Get-ValidatedDiskIdentityProblem (Mk @{ IsSystem = $true }) 4 'EXBOM-1234' 'USBSTOR\\DISK\\EXBOM-1234' 128000000000 'Exbom USB 3.1'",
+    "  offline = Get-ValidatedDiskIdentityProblem (Mk @{ IsOffline = $true }) 4 'EXBOM-1234' 'USBSTOR\\DISK\\EXBOM-1234' 128000000000 'Exbom USB 3.1'",
+    "  tamanhoDiff = Get-ValidatedDiskIdentityProblem (Mk @{ Size = [int64]64000000000 }) 4 'EXBOM-1234' 'USBSTOR\\DISK\\EXBOM-1234' 128000000000 'Exbom USB 3.1'",
+    "} | ConvertTo-Json -Compress",
+  ].join("\n"));
+  assert.equal(executed.status, 0, executed.stderr || executed.stdout);
+  const res = JSON.parse(executed.stdout.trim());
+  assert.equal(res.igual, "");
+  assert.equal(res.soSerial, "");
+  assert.equal(res.soUniqueId, "");
+  assert.match(res.semIdentidade, /identidade do disco indisponivel/i);
+  assert.match(res.modeloDiff, /modelo do disco mudou/i);
+  assert.match(res.serialDiff, /numero de serie divergente/i);
+  assert.match(res.uidDiff, /UniqueId divergente/i);
+  assert.match(res.numDiff, /numero de disco diferente/i);
+  assert.match(res.naoUsb, /barramento nao e USB/i);
+  assert.match(res.sistema, /boot\/sistema/i);
+  assert.match(res.offline, /indisponivel/i);
+  assert.match(res.tamanhoDiff, /tamanho do disco mudou/i);
+});
+
+test("Invoke-DiskpartScript diagnostica queda do disco, faz rescan com revalidacao de serial e nunca repete em outro numero", (t) => {
+  if (process.platform !== "win32") {
+    t.skip("execucao PowerShell disponivel somente no Windows");
+    return;
+  }
+  const script = bigDriveScript();
+  const helpers = [
+    psFunction(script, "Test-DiskpartSelectDiskFailure"),
+    psFunction(script, "Get-DiskpartSelectDiskNumber"),
+    psFunction(script, "Format-DiskpartListDiskSummary"),
+    psFunction(script, "Get-ValidatedDiskIdentityProblem"),
+    psFunction(script, "Diagnose-And-PrepareDiskpartRetry"),
+    psFunction(script, "Invoke-DiskpartScript"),
+  ].join("\n");
+
+  const runScenario = (setupPs) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fat32-dp-recover-"));
+    const logPath = path.join(dir, "fat32.log");
+    try {
+      const executed = runPowerShellCode([
+        `$log = '${logPath.replace(/'/g, "''")}'`,
+        "'' | Out-File -FilePath $log -Encoding utf8",
+        "$script:validatedDiskNo = 4",
+        "$script:validatedDiskSerial = 'EXBOM-SER-42'",
+        "$script:validatedDiskUniqueId = 'USBSTOR\\DISK\\EXBOM-SER-42'",
+        "$script:validatedDiskName = 'Exbom USB 3.1'",
+        "$script:validatedDiskSize = [int64]128000000000",
+        "$script:lastDiskpartDiagnostic = ''",
+        "$script:rawCalls = @()",
+        "function Start-Sleep { }",
+        "function Update-Disk { }",
+        setupPs,
+        helpers,
+        "$ok = Invoke-DiskpartScript @('select disk 4', 'clean', 'convert mbr', 'create partition primary', 'active', 'assign letter=D')",
+        "[ordered]@{ ok = $ok; diag = $script:lastDiskpartDiagnostic; calls = @($script:rawCalls) } | ConvertTo-Json -Compress -Depth 4",
+      ].join("\n"));
+      assert.equal(executed.status, 0, executed.stderr || executed.stdout);
+      const parsed = JSON.parse(executed.stdout.trim());
+      const log = fs.readFileSync(logPath, "utf8");
+      return { ...parsed, log };
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  // Cenario 1 (Hipotese 1): disco 4 sumiu do Windows -> registra discoAindaExiste=nao e NAO faz rescan nem retry.
+  const gone = runScenario([
+    "function Get-Disk { param([int]$Number = -1) if ($Number -ge 0) { return $null }; return @() }",
+    "function Invoke-DiskpartRaw([string[]]$commands, [switch]$Quiet) {",
+    "  $script:rawCalls += ($commands -join '|')",
+    "  [pscustomobject]@{ Ok = $false; ExitCode = 1; Output = \"O disco especificado não é válido.`r`nNão há um disco selecionado.\" }",
+    "}",
+  ].join("\n"));
+  assert.equal(gone.ok, false);
+  assert.equal(gone.calls.length, 1, "nao faz rescan nem repete quando o disco sumiu");
+  assert.match(gone.diag, /discoAindaExiste=nao/);
+  assert.match(gone.log, /Diagnostico select disk 4: discoAindaExiste=nao/);
+
+  // Cenario 2 (Hipotese 1b): mesmo USB reenumerou como disco 5 -> bloqueia repeticao e nunca tenta disco 5.
+  const reenum = runScenario([
+    "function Get-Disk { param([int]$Number = -1)",
+    "  if ($Number -ge 0) { return $null }",
+    "  return @([pscustomobject]@{ Number = 5; BusType = 'USB'; SerialNumber = 'EXBOM-SER-42'; UniqueId = 'USBSTOR\\DISK\\EXBOM-SER-42' })",
+    "}",
+    "function Invoke-DiskpartRaw([string[]]$commands, [switch]$Quiet) {",
+    "  $script:rawCalls += ($commands -join '|')",
+    "  [pscustomobject]@{ Ok = $false; ExitCode = 1; Output = \"O disco especificado não é válido.`r`nNão há um disco selecionado.\" }",
+    "}",
+  ].join("\n"));
+  assert.equal(reenum.ok, false);
+  assert.equal(reenum.calls.length, 1, "nunca repete com outro numero de disco");
+  assert.match(reenum.diag, /discoAindaExiste=nao; reenumerado_em_outro_numero=sim; repeticao_bloqueada=sim/);
+  assert.ok(!reenum.log.includes("EXBOM-SER-42"), "nao grava numero de serie cru no log");
+
+  // Cenario 3 (Hipotese 2 - sucesso): disco 4 ainda existe com mesmo serial -> rescan + revalidacao + 1 retry -> sucesso.
+  const recovered = runScenario([
+    "$script:disk4 = [pscustomobject]@{ Number = 4; BusType = 'USB'; OperationalStatus = 'Online'; IsBoot = $false; IsSystem = $false; IsOffline = $false; IsReadOnly = $false; PartitionStyle = 'GPT'; Size = [int64]128000000000; FriendlyName = 'Exbom USB 3.1'; SerialNumber = 'EXBOM-SER-42'; UniqueId = 'USBSTOR\\DISK\\EXBOM-SER-42' }",
+    "function Get-Disk { param([int]$Number = -1) if ($Number -eq 4) { return $script:disk4 }; return @($script:disk4) }",
+    "function Invoke-DiskpartRaw([string[]]$commands, [switch]$Quiet) {",
+    "  $script:rawCalls += ($commands -join '|')",
+    "  if ($script:rawCalls.Count -eq 1) { return [pscustomobject]@{ Ok = $false; ExitCode = 1; Output = \"O disco especificado não é válido.`r`nNão há um disco selecionado.\" } }",
+    "  if ($Quiet) { return [pscustomobject]@{ Ok = $true; ExitCode = 0; Output = '  Disco 4    Online          119 GB       0 B        *' } }",
+    "  return [pscustomobject]@{ Ok = $true; ExitCode = 0; Output = 'O disco 4 é o disco selecionado.' }",
+    "}",
+  ].join("\n"));
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.diag, "");
+  assert.equal(recovered.calls.length, 3);
+  assert.equal(recovered.calls[1], "rescan|list disk");
+  // O rescan ja ocorreu antes da revalidacao do serial; o retry roda os comandos validados sem novo rescan.
+  assert.match(recovered.calls[2], /^select disk 4\|clean\|convert mbr\|/);
+  assert.match(recovered.log, /Diagnostico select disk 4: discoAindaExiste=sim/);
+  assert.match(recovered.log, /Diskpart list disk apos rescan: Disco 4 Online 119 GB 0 B \*/);
+  assert.equal(readDiskpartRescanRecovery(recovered.log), "Diskpart recuperado apos rescan no disco 4.");
+  assert.ok(!recovered.log.includes("EXBOM-SER-42"), "nao grava numero de serie cru no log");
+
+  // Cenario 4 (Hipotese 2 - falha tambem no retry): repete estritamente uma vez e registra diagnostico final.
+  const stillFails = runScenario([
+    "$script:disk4 = [pscustomobject]@{ Number = 4; BusType = 'USB'; OperationalStatus = 'Online'; IsBoot = $false; IsSystem = $false; IsOffline = $false; IsReadOnly = $false; PartitionStyle = 'GPT'; Size = [int64]128000000000; FriendlyName = 'Exbom USB 3.1'; SerialNumber = 'EXBOM-SER-42'; UniqueId = 'USBSTOR\\DISK\\EXBOM-SER-42' }",
+    "function Get-Disk { param([int]$Number = -1) if ($Number -eq 4) { return $script:disk4 }; return @($script:disk4) }",
+    "function Invoke-DiskpartRaw([string[]]$commands, [switch]$Quiet) {",
+    "  $script:rawCalls += ($commands -join '|')",
+    "  if ($Quiet) { return [pscustomobject]@{ Ok = $true; ExitCode = 0; Output = '  Disco 0    Online          500 GB       0 B        *' } }",
+    "  return [pscustomobject]@{ Ok = $false; ExitCode = 1; Output = \"O disco especificado não é válido.`r`nNão há um disco selecionado.\" }",
+    "}",
+  ].join("\n"));
+  assert.equal(stillFails.ok, false);
+  assert.equal(stillFails.calls.length, 3, "repete estritamente uma vez, nunca entra em loop");
+  assert.match(stillFails.diag, /discoAindaExiste=sim; revalidado=sim; repeticao_apos_rescan_falhou=sim; select_ainda_falha=sim/);
+
+  // Cenario 5 (Seguranca): apos rescan o disco 4 passou a ter outro serial -> bloqueia repeticao destrutiva.
+  const swappedAfterRescan = runScenario([
+    "$script:getDiskCalls = 0",
+    "function Get-Disk { param([int]$Number = -1)",
+    "  $script:getDiskCalls++",
+    "  $ser = if ($script:getDiskCalls -eq 1) { 'EXBOM-SER-42' } else { 'OUTRO-DISCO-99' }",
+    "  return [pscustomobject]@{ Number = 4; BusType = 'USB'; OperationalStatus = 'Online'; IsBoot = $false; IsSystem = $false; IsOffline = $false; IsReadOnly = $false; PartitionStyle = 'MBR'; Size = [int64]128000000000; FriendlyName = 'Exbom USB 3.1'; SerialNumber = $ser; UniqueId = 'USBSTOR\\DISK\\EXBOM-SER-42' }",
+    "}",
+    "function Invoke-DiskpartRaw([string[]]$commands, [switch]$Quiet) {",
+    "  $script:rawCalls += ($commands -join '|')",
+    "  if ($Quiet) { return [pscustomobject]@{ Ok = $true; ExitCode = 0; Output = '  Disco 4    Online          119 GB       0 B' } }",
+    "  return [pscustomobject]@{ Ok = $false; ExitCode = 1; Output = \"O disco especificado não é válido.`r`nNão há um disco selecionado.\" }",
+    "}",
+  ].join("\n"));
+  assert.equal(swappedAfterRescan.ok, false);
+  assert.equal(swappedAfterRescan.calls.length, 2, "roda apenas a tentativa inicial e o rescan somente-leitura, bloqueando o retry destrutivo");
+  assert.match(swappedAfterRescan.diag, /revalidacao_apos_rescan_falhou=numero de serie divergente/);
+
+  // Cenario 6 (Outro erro do diskpart): falha fora do select disk nao aciona recuperacao de select disk.
+  const otherErr = runScenario([
+    "function Get-Disk { throw 'nao deveria consultar Get-Disk fora de erro de select disk' }",
+    "function Invoke-DiskpartRaw([string[]]$commands, [switch]$Quiet) {",
+    "  $script:rawCalls += ($commands -join '|')",
+    "  return [pscustomobject]@{ Ok = $false; ExitCode = 1; Output = 'O DiskPart encontrou um erro: Acesso negado.' }",
+    "}",
+  ].join("\n"));
+  assert.equal(otherErr.ok, false);
+  assert.equal(otherErr.calls.length, 1);
+  assert.equal(otherErr.diag, "");
 });

@@ -25,7 +25,7 @@ const SIMPLE_PREPARE_PASSTHROUGH_PREFIXES = [
 ];
 
 const POWERSHELL_FORMAT_TRACE_PATTERN =
-  /System\.Management\.Automation|FullyQualifiedErrorId|CategoryInfo|godsend_fat32_|Microsoft DiskPart|GetLastError\(\)=|fat32format|Set-Partition|Free Clusters|Formatting drive/i;
+  /System\.Management\.Automation|FullyQualifiedErrorId|CategoryInfo|godsend_fat32_|Microsoft DiskPart|GetLastError\(\)=|fat32format|Set-Partition|Free Clusters|Formatting drive|Falha ao recriar particao|via diskpart|discoAindaExiste|select disk \d+ falhou/i;
 
 const INTERNAL_PATH_LEAK_PATTERN =
   /\.xbox-downloader|[\\/]\.xbox-downloader|godsend_fat32_/i;
@@ -108,13 +108,13 @@ function formatPowerShellFormatError(rawMessage: string, targetPhrase: string): 
   if (/A forma(?:t|ta)[cç][aã]o terminou,\s*mas o Xbox 360 n[aã]o vai ler o disco|Set-Partition recusou|O Windows recusou corrigir o tipo da parti[cç][aã]o|particao marcada com tipo/i.test(rawMessage)) {
     return `Este ${targetPhrase} não ficou em um formato que o Xbox 360 consiga ler. Desconecte ele e teste com outro pendrive ou HD.`;
   }
-  if (/GetLastError\(\)=5|negou a escrita direta|Acesso negado|acesso controlado a pastas/i.test(rawMessage)) {
+  if (/GetLastError\(\)=5|negou a escrita direta|Acesso negado|acesso controlado a pastas[^.\n]*(?:continua barrado|bloqueou)|n[aã]o foi poss[ií]vel liberar[^\n]*acesso controlado a pastas|Permitir um aplicativo pelo acesso controlado a pastas/i.test(rawMessage)) {
     return `O Windows ou o antivírus bloqueou a formatação do seu ${targetPhrase}. Feche todas as pastas abertas dele, pause o antivírus por alguns minutos e tente novamente.`;
   }
   if (/GetLastError\(\)=32|sendo usado por outro processo|Feche qualquer programa/i.test(rawMessage)) {
     return `Outro programa ou pasta aberta está usando o seu ${targetPhrase}. Feche todas as janelas desse dispositivo, desconecte e conecte de novo, e tente novamente.`;
   }
-  if (/GetLastError\(\)=2|dispositivo inexistente|n[aã]o [eé] v[aá]lido|N[aã]o h[aá] um disco selecionado/i.test(rawMessage)) {
+  if (/GetLastError\(\)=2|dispositivo inexistente|n[aã]o [eé] v[aá]lido|N[aã]o h[aá] um disco selecionado|select disk \d+ falhou|discoAindaExiste=/i.test(rawMessage)) {
     return `O seu ${targetPhrase} desconectou ou parou de responder durante a formatação. Troque de porta USB, reconecte o cabo ou teste com outro pendrive ou HD.`;
   }
   return `Não foi possível formatar o seu ${targetPhrase}. Feche pastas abertas dele, tente em outra porta USB ou use outro pendrive ou HD.`;

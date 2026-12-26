@@ -146,6 +146,128 @@ func localDeviceMatches(root, expectedID string) bool {
 	return err == nil && strings.TrimSpace(string(data)) == expectedID
 }
 
+// LocalDestinationState describes whether a registered local destination
+// (USB drive or folder) is mounted and matches its recorded device identity.
+type LocalDestinationState string
+
+const (
+	LocalDestinationReady        LocalDestinationState = "ready"
+	LocalDestinationDisconnected LocalDestinationState = "disconnected"
+	LocalDestinationMismatch     LocalDestinationState = "device_mismatch"
+)
+
+// InspectLocalDestination checks without modifying the device whether root is
+// currently mounted and matches expectedID.
+func InspectLocalDestination(root, expectedID string) LocalDestinationState {
+	if strings.TrimSpace(root) == "" {
+		return LocalDestinationDisconnected
+	}
+	st, err := os.Stat(root)
+	if err != nil || !st.IsDir() {
+		return LocalDestinationDisconnected
+	}
+	if expectedID == "" {
+		return LocalDestinationReady
+	}
+	if localDeviceMatches(root, expectedID) {
+		return LocalDestinationReady
+	}
+	return LocalDestinationMismatch
+}
+
+func localDestinationPausedMessage(root string, state LocalDestinationState) string {
+	vol := strings.TrimSpace(filepath.VolumeName(root))
+	switch state {
+	case LocalDestinationMismatch:
+		if vol != "" {
+			return fmt.Sprintf("O pendrive/HD conectado em %s é outro dispositivo ou foi formatado. Reconecte o original ou clique em “Usar este dispositivo” para continuar a fila.", vol)
+		}
+		return "O dispositivo conectado não corresponde ao escolhido (outro dispositivo ou formatado). Reconecte o original ou clique em “Usar este dispositivo” para continuar a fila."
+	default:
+		if vol != "" {
+			return fmt.Sprintf("Conecte o pendrive/HD escolhido (%s) para continuar. A fila está pausada e retomará sozinha assim que ele for conectado.", vol)
+		}
+		return "Conecte o pendrive/HD escolhido para continuar. A fila está pausada e retomará sozinha assim que ele for conectado."
+	}
+}
+
+func (s *Service) currentLocalDeviceID(gameName, fallbackID string) string {
+	if value, ok := s.App.XboxConnections.Load(gameName); ok {
+		if id := value.(models.XboxConnection).LocalDeviceID; id != "" {
+			return id
+		}
+	}
+	return fallbackID
+}
+
+// waitForLocalDestinationReady verifies that a local-mode destination is
+// connected and matches its recorded identity BEFORE any provider lookup or
+// download begins. If the device is absent or has been swapped/formatted, the
+// task pauses the serial queue lane (State: "Paused") instead of downloading
+// gigabytes and failing game after game.
+// [[pipeline-fila-baixa-o-jogo-inteiro-sem-conferir-se-o-destino-esta-ligado_2026-12-23T13-36]]
+func (s *Service) waitForLocalDestinationReady(gameName string) error {
+	loggedPause := false
+	var lastState LocalDestinationState
+	for {
+		waitCh := s.App.LocalDeviceWaitCh()
+		if s.App.IsGameJobCancelled(gameName) {
+			return app.ErrJobCancelled
+		}
+		rawConn, ok := s.App.XboxConnections.Load(gameName)
+		if !ok {
+			return nil
+		}
+		conn := rawConn.(models.XboxConnection)
+		if conn.Mode != "local" || strings.TrimSpace(conn.LocalRoot) == "" {
+			return nil
+		}
+
+		state := InspectLocalDestination(conn.LocalRoot, conn.LocalDeviceID)
+		if state == LocalDestinationReady && conn.LocalDeviceID == "" {
+			id, err := PrepareLocalDevice(conn.LocalRoot)
+			if err != nil {
+				if !isLikelyLocalDeviceError(err) {
+					return fmt.Errorf("%w: preparar identidade do destino: %v", ErrLocalDelivery, err)
+				}
+				state = LocalDestinationDisconnected
+			} else {
+				conn.LocalDeviceID = id
+				s.App.XboxConnections.Store(gameName, conn)
+				s.App.UpdateQueueJobConnection(gameName, conn)
+			}
+		}
+		if state == LocalDestinationReady {
+			if loggedPause {
+				s.App.Logf("LOCAL RESUMED [%s]: destino %s pronto; retomando tarefa antes do download", gameName, conn.LocalRoot)
+				s.App.LogStatus(gameName, "Processing", "Pendrive/HD conectado. Retomando...")
+			}
+			return nil
+		}
+
+		if !loggedPause {
+			s.App.Logf("LOCAL PAUSED [%s]: destino %s nao disponivel antes do download (%s); pausando a fila ate reconexao ou adocao do dispositivo", gameName, conn.LocalRoot, state)
+			loggedPause = true
+		}
+		if state != lastState {
+			s.App.LogStatus(gameName, "Paused", localDestinationPausedMessage(conn.LocalRoot, state))
+			lastState = state
+		}
+
+		timer := time.NewTimer(localDevicePollInterval)
+		select {
+		case <-waitCh:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+		case <-timer.C:
+		}
+	}
+}
+
 func isLikelyLocalDeviceError(err error) bool {
 	if err == nil {
 		return false
@@ -294,10 +416,12 @@ func (s *Service) waitForLocalDevice(root, expectedID, gameName string) error {
 	start := time.Now()
 	lastLog := time.Time{}
 	for {
+		waitCh := s.App.LocalDeviceWaitCh()
 		if s.App.IsGameJobCancelled(gameName) {
 			return app.ErrJobCancelled
 		}
-		if localDeviceMatches(root, expectedID) {
+		currentID := s.currentLocalDeviceID(gameName, expectedID)
+		if localDeviceMatches(root, currentID) {
 			s.App.Logf("LOCAL: dispositivo %s reconectado; retomando gravacao", root)
 			s.App.LogStatus(gameName, "Processing", "Dispositivo reconectado. Retomando e verificando arquivos...")
 			return nil
@@ -318,7 +442,17 @@ func (s *Service) waitForLocalDevice(root, expectedID, gameName string) error {
 			}
 			lastLog = time.Now()
 		}
-		time.Sleep(localDevicePollInterval)
+		timer := time.NewTimer(localDevicePollInterval)
+		select {
+		case <-waitCh:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+		case <-timer.C:
+		}
 	}
 }
 
@@ -644,7 +778,7 @@ func (s *Service) copyTreeLocal(srcDir, dstDir, root, gameName, label string) er
 		if waitErr := s.waitForLocalDevice(root, expectedID, gameName); waitErr != nil {
 			return waitErr
 		}
-		deviceID = expectedID
+		deviceID = s.currentLocalDeviceID(gameName, expectedID)
 	}
 	expectedID = deviceID
 	entries, totalSize, err := buildLocalCopyManifest(srcDir)
@@ -653,6 +787,7 @@ func (s *Service) copyTreeLocal(srcDir, dstDir, root, gameName, label string) er
 			if waitErr := s.waitForLocalDevice(root, expectedID, gameName); waitErr != nil {
 				return waitErr
 			}
+			expectedID = s.currentLocalDeviceID(gameName, expectedID)
 			entries, totalSize, err = buildLocalCopyManifest(srcDir)
 		}
 		if err != nil {
@@ -695,6 +830,7 @@ func (s *Service) copyTreeLocal(srcDir, dstDir, root, gameName, label string) er
 		if waitErr := s.waitForLocalDevice(root, expectedID, gameName); waitErr != nil {
 			return waitErr
 		}
+		expectedID = s.currentLocalDeviceID(gameName, expectedID)
 	}
 	s.App.Logf("LOCAL %s: %d arquivos (%.2f GB) -> %s", label, len(entries), float64(totalSize)/1073741824, dstDir)
 
@@ -787,6 +923,7 @@ entryLoop:
 				if waitErr := s.waitForLocalDevice(root, expectedID, gameName); waitErr != nil {
 					return waitErr
 				}
+				expectedID = s.currentLocalDeviceID(gameName, expectedID)
 				if _, srcErr := os.Stat(entry.sourcePath); srcErr != nil {
 					return fmt.Errorf("%w: %w: %v", ErrLocalDelivery, ErrLocalSourceLost, srcErr)
 				}
@@ -890,7 +1027,7 @@ func (s *Service) copyFileLocal(src, dst, root, gameName, message string) error 
 		if waitErr := s.waitForLocalDevice(root, expectedID, gameName); waitErr != nil {
 			return waitErr
 		}
-		deviceID = expectedID
+		deviceID = s.currentLocalDeviceID(gameName, expectedID)
 	}
 	expectedID = deviceID
 	st, err := os.Stat(src)
@@ -928,6 +1065,7 @@ func (s *Service) copyFileLocal(src, dst, root, gameName, message string) error 
 		if err := s.waitForLocalDevice(root, expectedID, gameName); err != nil {
 			return err
 		}
+		expectedID = s.currentLocalDeviceID(gameName, expectedID)
 		transientRetries = 0
 	}
 }

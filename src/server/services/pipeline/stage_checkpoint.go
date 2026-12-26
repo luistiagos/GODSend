@@ -10,7 +10,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -481,6 +483,8 @@ func (s *Service) extractContentResilient(gameName, isoPath, destDir string, inf
 	})
 }
 
+var godPartIndexRE = regexp.MustCompile(`Data(\d{4})`)
+
 func (s *Service) convertGODResilient(gameName, isoPath, godDir string) error {
 	return s.runDirectoryStageWithContext(gameName, "convert-god", isoPath, godDir, true, func(ctx context.Context) error {
 		if err := utils.RunIso2GodNativeWithContext(ctx, isoPath, godDir, Iso2GodResolveDisplayTitle); err != nil {
@@ -493,6 +497,32 @@ func (s *Service) convertGODResilient(gameName, isoPath, godDir string) error {
 		// validation prevents a filename-complete but hash-invalid GOD from being
 		// checkpointed and reported as ready.
 		_, _, err := helpers.ValidateGodStructure(godDir)
+		if err != nil && ctx.Err() == nil {
+			lower := strings.ToLower(err.Error())
+			if strings.Contains(lower, "hash sht") || strings.Contains(lower, "hash mht") {
+				var secondErr error
+				if m := godPartIndexRE.FindStringSubmatch(err.Error()); m != nil {
+					if partIdx, parseErr := strconv.ParseUint(m[1], 10, 64); parseErr == nil {
+						secondErr = helpers.RevalidateGodPart(godDir, partIdx)
+					}
+				} else {
+					_, _, secondErr = helpers.ValidateGodStructure(godDir)
+				}
+				secondText := "ok"
+				unstable := secondErr == nil
+				if secondErr != nil {
+					secondText = secondErr.Error()
+					unstable = secondErr.Error() != err.Error()
+				}
+				unstableLabel := "nao"
+				if unstable {
+					unstableLabel = "sim"
+				}
+				diag := fmt.Sprintf("god_validate: 1a_falha=%q 2a_leitura=%q instabilidade_leitura_local=%s", err.Error(), secondText, unstableLabel)
+				s.App.Logf("GOD INTEGRITY DIAG [%s]: %s", gameName, diag)
+				s.App.RecordIntegrityDiag(gameName, diag)
+			}
+		}
 		return err
 	})
 }

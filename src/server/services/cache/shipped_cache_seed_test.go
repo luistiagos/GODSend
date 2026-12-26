@@ -56,3 +56,41 @@ func TestShippedHuggingFaceCachesCarryNoBrokenGTA5Rows(t *testing.T) {
 		}
 	}
 }
+
+func TestShippedHuggingFaceCachesCarryNoKnownBadRowsAndKeepCompleteRiddick(t *testing.T) {
+	files := []string{
+		filepath.Join("..", "..", "..", "..", "cache", "hf_xbox360.json"),
+		filepath.Join("..", "..", "..", "..", "cache", "hf_.json"),
+		filepath.Join("..", "..", "..", "..", "cache", "hf_games.json"),
+		filepath.Join("..", "..", "cache", "hf_xbox360.json"),
+	}
+
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		var pc models.PlatformCache
+		if err := json.Unmarshal(data, &pc); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+
+		hasZTMRiddick := false
+		for key, entry := range pc.GameEntries {
+			if isKnownIncompleteHuggingFaceURL(entry.FileName) {
+				t.Errorf("%s: row %q still serves known-bad release %s", file, key, entry.FileName)
+			}
+			if strings.Contains(entry.FileName, "Chronicles.of.Riddick.Assault.On.Dark.Athena.USA.X360-ZTM.rar") {
+				hasZTMRiddick = true
+			}
+		}
+		for _, g := range pc.Games {
+			if strings.EqualFold(g, "Riddick - Assault on Dark Athena ( XBOX 360 RGH _ XPLOIT )") {
+				t.Errorf("%s: games list still includes broken Riddick release %q", file, g)
+			}
+		}
+		if !hasZTMRiddick {
+			t.Errorf("%s: complete ZTM Riddick release missing from shipped cache", file)
+		}
+	}
+}

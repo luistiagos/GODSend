@@ -30,6 +30,8 @@ import {
   formatFtpTestErrorForUser,
   inferFtpTestFailure,
   MISSING_XBOX_IP_MESSAGE,
+  normalizeXboxFtpHost,
+  sanitizeFtpTestLogForTelemetry,
   scrubIpAddresses,
   sortFtpScanCandidates,
   type FtpScanCandidate,
@@ -76,7 +78,7 @@ export function probeFtpHost(
     let bannerBuf = "";
     let bannerTimer: NodeJS.Timeout | null = null;
 
-    const finish = (result: FtpScanCandidate | null) => {
+    const finish = (result: FtpScanCandidate | null, politeEnd = false) => {
       if (settled) return;
       settled = true;
       if (bannerTimer) {
@@ -85,29 +87,47 @@ export function probeFtpHost(
       }
       sock.removeAllListeners();
       sock.on("error", () => {});
-      sock.destroy();
+      if (politeEnd && !sock.destroyed && sock.writable && typeof sock.end === "function") {
+        // Flush QUIT + TCP FIN cleanly so Aurora's FtpDll releases the slot
+        // immediately before /ftp/test connects, without blocking the scan.
+        const killTimer = setTimeout(() => {
+          try { sock.destroy(); } catch {}
+        }, 200);
+        killTimer.unref?.();
+        sock.once("close", () => clearTimeout(killTimer));
+        try {
+          sock.end("QUIT\r\n");
+        } catch {
+          clearTimeout(killTimer);
+          sock.destroy();
+        }
+      } else {
+        sock.destroy();
+      }
       resolve(result);
     };
 
     const finalizeConnected = (sendQuit: boolean) => {
-      const summary =
-        bannerBuf
-          .replace(/\r\n/g, "\n")
-          .replace(/\r/g, "\n")
-          .split("\n")
-          .map((line) => line.trim())
-          .filter(Boolean)
-          .join(" | ")
-          .slice(0, 256);
-      const classification = classifyFtpBanner(summary);
-      if (sendQuit && !sock.destroyed && sock.writable) {
+      const normalized = bannerBuf
+        .replace(/\r\n/g, "\n")
+        .replace(/\r/g, "\n")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .join(" | ");
+      // Classify on the full captured greeting (up to 1024 bytes) before
+      // truncating the display summary, so multi-line RFC 959 banners don't
+      // lose the server identifier on the closing "220 " line.
+      const classification = classifyFtpBanner(normalized);
+      const summary = normalized.slice(0, 256);
+      if (sendQuit && !sock.destroyed && sock.writable && typeof sock.end !== "function") {
         try {
           sock.write("QUIT\r\n");
         } catch {
           // Ignore write errors during polite disconnect.
         }
       }
-      finish({ ip, banner: summary, classification });
+      finish({ ip, banner: summary, classification }, sendQuit);
     };
 
     sock.setTimeout(connectTimeoutMs);
@@ -223,12 +243,25 @@ export function register(ipcMain: IpcMain): void {
 
   // ── FTP Test (verbose connection diagnostics — proxied to Go backend) ─────
   ipcMain.handle("xbox:ftp-test", async (_event, payload) => {
-    const p       = payload || {};
-    const xboxIp  = (typeof p.xboxIp  === "string" ? p.xboxIp.trim()  : "") || getConfiguredXboxIP();
-    const ftpUser = (typeof p.ftpUser  === "string" ? p.ftpUser.trim() : "") || getConfiguredFtpUser();
-    const ftpPass = (typeof p.ftpPassword === "string" ? p.ftpPassword  : "") || getConfiguredFtpPassword();
+    const p         = payload || {};
+    const rawXboxIp = (typeof p.xboxIp  === "string" ? p.xboxIp.trim()  : "") || getConfiguredXboxIP();
+    const ftpUser   = (typeof p.ftpUser  === "string" ? p.ftpUser.trim() : "") || getConfiguredFtpUser();
+    const ftpPass   = typeof p.ftpPassword === "string" ? p.ftpPassword : getConfiguredFtpPassword();
 
-    if (!xboxIp) return { ok: false, reason: "missing_ip", error: MISSING_IP_MSG };
+    const normalizedHost = normalizeXboxFtpHost(rawXboxIp);
+    if (!normalizedHost.ok || !normalizedHost.host) {
+      if (normalizedHost.reason === "missing_ip") {
+        return { ok: false, reason: "missing_ip", error: MISSING_IP_MSG };
+      }
+      appendAppEvent("FTP", `xbox:ftp-test rejected invalid host (${rawXboxIp})`);
+      return {
+        ok: false,
+        reason: "invalid_ip",
+        isXbox: false,
+        error: formatFtpTestErrorForUser("invalid_ip"),
+      };
+    }
+    const xboxIp = normalizedHost.host;
 
     const sendDebug = (line: string) => {
       const win = getMainWindow();
@@ -244,10 +277,12 @@ export function register(ipcMain: IpcMain): void {
       if (!r.ok) {
         const { reason, rawDetail } = inferFtpTestFailure(r);
         appendAppEvent("FTP", `xbox:ftp-test failed (${xboxIp}) [stage=${reason}]: ${rawDetail}`);
-        const telemetryMsg = `stage=${reason}: ${scrubIpAddresses(rawDetail, xboxIp)}`;
-        const extraLogs = Array.isArray(r.log) && r.log.length > 0
-          ? [scrubIpAddresses(r.log.slice(-6).join("\n"), xboxIp)]
-          : [];
+        const customUser = ftpUser.toLowerCase() !== "xboxftp" && ftpUser.length >= 3 ? ftpUser : "";
+        let scrubbedDetail = scrubIpAddresses(rawDetail, xboxIp);
+        if (customUser) scrubbedDetail = scrubbedDetail.split(customUser).join("<user>");
+        const telemetryMsg = `stage=${reason}: ${scrubbedDetail}`;
+        const sanitizedLog = sanitizeFtpTestLogForTelemetry(r.log, xboxIp, ftpUser);
+        const extraLogs = sanitizedLog ? [sanitizedLog] : [];
         reportError("electron-main", "xboxFtpHandlers.ts", "xbox:ftp-test", telemetryMsg, "", extraLogs, false);
         return {
           ok: false,
@@ -261,6 +296,7 @@ export function register(ipcMain: IpcMain): void {
       return {
         ok: true,
         isXbox: typeof r.isXbox === "boolean" ? r.isXbox : undefined,
+        listFailed: typeof r.listError === "string" && r.listError.trim().length > 0,
         drives: Array.isArray(r.drives) ? r.drives : undefined,
       };
     } catch (err: any) {

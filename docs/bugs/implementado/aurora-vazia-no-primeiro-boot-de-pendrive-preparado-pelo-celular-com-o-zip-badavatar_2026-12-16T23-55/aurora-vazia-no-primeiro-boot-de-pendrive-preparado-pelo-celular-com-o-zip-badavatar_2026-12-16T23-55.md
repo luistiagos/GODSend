@@ -154,3 +154,11 @@ No hook `v7`–`v9`, três arquivos essenciais no console dependiam da pasta ini
 
 - [x] Executar `npm run build:badavatar:zip` e republicar o novo `badavatar-1.3.zip` em `https://versions.digitalstoregames.com/XBOX360Companion/badavatar-1.3.zip` (publicado em 2026-12-21 15:31 UTC, 365.430.223 bytes, 615 entradas Deflate, SHA-256 `fefa189514948e7536a63ce8cbdfaa4a4b7d89d54a360bed2786b92dc4a7c78f`, verificado via HTTP Range com hook `v10` e `Aurora/User/ready-to-play-v10.marker`).
 - [ ] Validar em console Xbox 360 real um pendrive extraído no celular com extrator sem ZArchiver (ex.: Zip Extractor) e confirmar que Street Fighter II' HF aparece no 1º boot da Aurora. Caso o sintoma persista com o ZIP `v10`, coletar `Manage Paths`, conteúdo de `games/` e `Aurora/Data/Logs/debug.log` para investigar H2/H3.
+
+## Evidência nova do mesmo cliente (2026-12-22, chamado #624)
+
+A conversa seguiu depois da triagem de 16/12. Nada aqui valida o zip `v10`: o pendrive dele foi preparado em 16/12, com o zip antigo.
+
+- **Contra H2:** a pasta `games/Street Fighter II' HF` já estava no pendrive desde 16/12 22:13 (`[245102]`, hora local = 17/12 01:13 UTC), antes do print "0 of 0" de 01:50 UTC (`[243423]`), e o jogo abriu em 18/12 (`[245395]`).
+- **A favor do hook não ter cadastrado os caminhos (H1, ou erro dentro do hook):** os prints de `Manage Paths` (`[245385]`, `[245387]`) mostram só caminhos por jogo, com `Scan Depth` infinito, incluindo o do Street Fighter. Nenhum mostra `\games` com profundidade 3, que é o que o hook grava. A lista pode ter mais linhas fora da tela.
+- **Não decide:** a listagem da raiz (`[245289]`) não mostra `.xbox-downloader`, mas o gerenciador pode estar ocultando pastas com ponto.

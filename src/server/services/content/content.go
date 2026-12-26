@@ -852,9 +852,17 @@ func (s *Service) discoverFromIA(gameName, titleID string) []models.ContentItem 
 	s.App.IAGameCacheMu.RUnlock()
 
 	s.App.GameEntryMapMu.RLock()
-	entryMap := make(map[string]models.IAGameEntry)
+	entryMap := make(map[string]models.IAGameEntry, len(s.App.GameEntryMap))
 	for k, v := range s.App.GameEntryMap {
 		entryMap[k] = v
+	}
+	platformEntries := make(map[string]map[string]models.IAGameEntry, len(s.App.IAPlatformEntries))
+	for plat, entries := range s.App.IAPlatformEntries {
+		cp := make(map[string]models.IAGameEntry, len(entries))
+		for k, v := range entries {
+			cp[k] = v
+		}
+		platformEntries[plat] = cp
 	}
 	s.App.GameEntryMapMu.RUnlock()
 
@@ -863,12 +871,16 @@ func (s *Service) discoverFromIA(gameName, titleID string) []models.ContentItem 
 		if !ok {
 			continue
 		}
+		platMap := platformEntries[platform]
 		for _, g := range games {
 			lower := strings.ToLower(g)
 			if !s.matchesGameName(lower, searchLower, titleID) {
 				continue
 			}
-			entry, ok := entryMap[lower]
+			entry, ok := platMap[lower]
+			if !ok {
+				entry, ok = entryMap[lower]
+			}
 			if !ok {
 				continue
 			}

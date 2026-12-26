@@ -84,3 +84,49 @@ func TestHandleOneShotCLICommandEjectWindowsUSBRefusesSystemDrive(t *testing.T) 
 		t.Fatalf("expected ok=false with error, got %+v", payload)
 	}
 }
+
+func TestHandleOneShotCLICommandVerifyWindowsUSB(t *testing.T) {
+	dir := t.TempDir()
+	sample := []byte("verify-cli-test")
+	fp := dir + `\launch.ini`
+	if err := os.WriteFile(fp, sample, 0644); err != nil {
+		t.Fatal(err)
+	}
+	specPath := dir + `\spec.json`
+	specBody, _ := json.Marshal(map[string]interface{}{
+		"rootPath":      dir,
+		"flushDirPaths": []string{dir},
+		"files": []map[string]interface{}{
+			{"relativePath": "launch.ini", "fullPath": fp, "sizeBytes": len(sample), "sha256": ""},
+		},
+	})
+	if err := os.WriteFile(specPath, specBody, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	oldStdout := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	handled, code := handleOneShotCLICommand([]string{"godsend.exe", "--verify-windows-usb", "--spec=" + specPath})
+	w.Close()
+	os.Stdout = oldStdout
+
+	if !handled || code != 0 {
+		t.Fatalf("expected (true, 0), got (%v, %d)", handled, code)
+	}
+	var payload struct {
+		OK            bool `json:"ok"`
+		BypassedCache bool `json:"bypassedCache"`
+		CheckedCount  int  `json:"checkedCount"`
+	}
+	if err := json.NewDecoder(r).Decode(&payload); err != nil {
+		t.Fatalf("failed to decode CLI verify JSON output: %v", err)
+	}
+	r.Close()
+	if !payload.OK || !payload.BypassedCache || payload.CheckedCount != 1 {
+		t.Fatalf("unexpected verify CLI payload: %+v", payload)
+	}
+}

@@ -5,6 +5,7 @@ const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const { once } = require("node:events");
+const { spawnSync } = require("node:child_process");
 const { _electron: electron } = require("playwright");
 
 // End-to-end verification in real Electron + real Go backend for:
@@ -119,7 +120,7 @@ async function main() {
   let activeApp = null;
   try {
     // ── 1) Readiness gate during Temp cleanup ──────────────────────────────────
-    console.log("[E2E 1/3] Launching app with 6,000 stale Temp files...");
+    console.log("[E2E 1/4] Launching app with 6,000 stale Temp files...");
     const session1 = await launchRealApp(tempDir, fakeTarget);
     activeApp = session1.electronApp;
 
@@ -141,10 +142,10 @@ async function main() {
     const firstBackendPid = pidMatch ? parseInt(pidMatch[1], 10) : NaN;
     assert.ok(Number.isFinite(firstBackendPid) && firstBackendPid > 0, `invalid backend pid in log: ${logs1}`);
     assert.equal(isPidAlive(firstBackendPid), true, "backend should be alive while app is open");
-    console.log(`[E2E 1/3] PASS (backend pid=${firstBackendPid}, no ECONNREFUSED)`);
+    console.log(`[E2E 1/4] PASS (backend pid=${firstBackendPid}, no ECONNREFUSED)`);
 
     // ── 2) Quit stops backend before Electron exits, immediate reopen works ───
-    console.log("[E2E 2/3] Triggering app.quit() and checking immediate reopen...");
+    console.log("[E2E 2/4] Triggering app.quit() and checking immediate reopen...");
     const exitPromise1 = new Promise((resolve) => session1.electronApp.process().once("exit", resolve));
     await session1.electronApp.evaluate(({ app }) => app.quit());
     await exitPromise1;
@@ -165,10 +166,41 @@ async function main() {
 
     const logs2 = readLogs(logsDir);
     assert.doesNotMatch(logs2, /is locked by another instance of godsend/, "reopen must not hit home lock conflict");
-    console.log("[E2E 2/3] PASS (old backend dead at quit, immediate reopen succeeded)");
+    console.log("[E2E 2/4] PASS (old backend dead at quit, immediate reopen succeeded)");
 
-    // ── 3) applyUpdateAndRestart swaps executable after Electron quits ─────────
-    console.log("[E2E 3/3] Invoking applyUpdateAndRestart from real Electron renderer...");
+    // ── 3) Access denied on target dir refuses update WITHOUT quitting the app ─
+    console.log("[E2E 3/4] Testing pre-flight access-denied (must stay open and return friendly error)...");
+    const toggleDenyAcl = (dirPath, mode) => {
+      const r = spawnSync(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          `$p = '${dirPath.replace(/'/g, "''")}'; $acl = Get-Acl -LiteralPath $p; $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name; $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($me, 'Write,CreateFiles', 'Deny'); if ('${mode}' -eq 'add') { $acl.AddAccessRule($rule) } else { [void]$acl.RemoveAccessRule($rule) }; Set-Acl -LiteralPath $p -AclObject $acl`,
+        ],
+        { encoding: "utf8", timeout: 15000 }
+      );
+      assert.equal(r.status, 0, r.stderr);
+    };
+    toggleDenyAcl(tempDir, "add");
+    try {
+      const deniedRes = await session2.page.evaluate(
+        ({ src, ver }) => window.godsendApi.applyUpdateAndRestart(src, ver),
+        { src: fakeSource, ver: pkgVersion }
+      );
+      assert.equal(deniedRes.ok, false, `expected access-denied rejection, got: ${JSON.stringify(deniedRes)}`);
+      assert.match(deniedRes.error || "", /permissão/i, `expected layman permission message, got: ${deniedRes.error}`);
+      assert.doesNotMatch(deniedRes.error || "", /EPERM|EACCES|Acesso negado ao gravar/i, `technical leak in UI error: ${deniedRes.error}`);
+      assert.equal(session2.electronApp.process().exitCode, null, "app must NOT quit on access-denied");
+      assert.equal(fs.existsSync(path.join(userDataDir, "update-pending.json")), false, "must not write pending marker on pre-flight failure");
+    } finally {
+      toggleDenyAcl(tempDir, "remove");
+    }
+    console.log("[E2E 3/4] PASS (access-denied returned friendly error without closing app)");
+
+    // ── 4) applyUpdateAndRestart swaps executable after Electron quits ─────────
+    console.log("[E2E 4/4] Invoking applyUpdateAndRestart from real Electron renderer...");
     const exitPromise2 = new Promise((resolve) => session2.electronApp.process().once("exit", resolve));
     const applyRes = await session2.page.evaluate(
       ({ src, ver }) => window.godsendApi.applyUpdateAndRestart(src, ver),
@@ -189,7 +221,7 @@ async function main() {
     }, 30_000);
     assert.equal(outcome, "ok", `unexpected update-result.txt outcome: "${outcome}"`);
     assert.equal(sha256(fakeTarget), expectedHash, "target executable was not swapped with update payload");
-    console.log("[E2E 3/3] PASS (update-result.txt=ok and target binary replaced)");
+    console.log("[E2E 4/4] PASS (update-result.txt=ok and target binary replaced)");
   } finally {
     if (activeApp) {
       try {

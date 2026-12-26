@@ -446,3 +446,63 @@ func TestSanitizeHuggingFaceCacheRemovesBrokenSoccerAndPatchOnlyReleases(t *test
 		t.Errorf("expected only 1 cleanEntry, got %d", len(cleanEntries))
 	}
 }
+
+func TestSanitizeAndBuildRejectIncompleteRiddickGODAndKeepZTM(t *testing.T) {
+	const (
+		brokenRiddickURL = "https://huggingface.co/datasets/luisluis123/xboxrghgames/resolve/main/Riddick%20-%20Assault%20on%20Dark%20Athena%20%28%20XBOX%20360%20RGH%20_%20XPLOIT%20%29.zip"
+		ztmRiddickURL    = "https://archive.org/download/mx360gcxpt1-x360-ztm/Chronicles.of.Riddick.Assault.On.Dark.Athena.USA.X360-ZTM.rar"
+	)
+
+	if !IsKnownIncompleteHuggingFaceURL(brokenRiddickURL) {
+		t.Fatalf("expected truncated Riddick GOD archive to be rejected as known bad")
+	}
+	if IsKnownIncompleteHuggingFaceURL(ztmRiddickURL) {
+		t.Fatalf("complete ZTM Riddick XEX release must NOT be rejected")
+	}
+
+	games := []string{
+		"Chronicles of Riddick Assault On Dark Athena",
+		"Riddick - Assault on Dark Athena ( XBOX 360 RGH _ XPLOIT )",
+	}
+	entries := map[string]models.IAGameEntry{
+		"xbox360\x00chronicles of riddick assault on dark athena":                {CollectionID: "6.18 GiB", FileName: ztmRiddickURL},
+		"xbox360\x00riddick - assault on dark athena ( xbox 360 rgh _ xploit )": {CollectionID: "4.46 GiB", FileName: brokenRiddickURL},
+	}
+
+	cleanGames, cleanEntries, removed := sanitizeHuggingFaceCache("xbox360", games, entries)
+	if removed != 1 {
+		t.Fatalf("expected 1 removed, got %d", removed)
+	}
+	if len(cleanGames) != 1 || cleanGames[0] != "Chronicles of Riddick Assault On Dark Athena" {
+		t.Fatalf("expected only ZTM Riddick to remain, got %v", cleanGames)
+	}
+	if len(cleanEntries) != 1 || cleanEntries["xbox360\x00chronicles of riddick assault on dark athena"].FileName != ztmRiddickURL {
+		t.Fatalf("unexpected cleanEntries: %#v", cleanEntries)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[
+{"console":"Xbox 360 RGH","link":"` + brokenRiddickURL + `","path":"Riddick - Assault on Dark Athena ( XBOX 360 RGH _ XPLOIT ).zip","size":"4.46 GiB"},
+{"console":"Xbox 360 RGH","link":"` + ztmRiddickURL + `","path":"Chronicles of Riddick Assault On Dark Athena.rar","size":"6.18 GiB"}
+]`))
+	}))
+	defer server.Close()
+
+	a := app.NewApp()
+	a.ToolsDir = t.TempDir()
+	if err := os.MkdirAll(filepath.Join(a.ToolsDir, "cache"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	service := &HuggingFaceService{App: a, IA: &IAService{App: a}, CatalogURL: server.URL}
+	service.Build("xbox360")
+
+	if got := a.IAGameCache["hf_xbox360"]; len(got) != 1 || got[0] != "Chronicles of Riddick Assault On Dark Athena" {
+		t.Fatalf("Build kept broken Riddick release: %v", got)
+	}
+	for k, v := range a.GameEntryMap {
+		if v.FileName == brokenRiddickURL {
+			t.Fatalf("Build stored broken Riddick URL under %q", k)
+		}
+	}
+}

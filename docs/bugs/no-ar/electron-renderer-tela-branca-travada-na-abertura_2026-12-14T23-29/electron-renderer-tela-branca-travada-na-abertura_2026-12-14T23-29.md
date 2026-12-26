@@ -186,3 +186,30 @@ Caminho do cliente (caso 16836): abrir o app -> janela fica branca/travada -> fe
 **T3 regressao direcionada:** `forcefullyCrashRenderer()` SEM trava -> `render-process-gone reason=...`, `reloading after render-process-gone`, report `renderer gone` (comportamento de 2026-10-12 inalterado); fechar no X esconde e mostra o balao 1x; Sair da bandeja fecha; segundo `electron .` com renderer saudavel so foca (sem aviso, `unresponsive=false`); `go test -count=1 ./...` em src/server e `npm --prefix src/electron-app run test:safety` sem fail novo. T4: logs do app dev sem erro novo atribuivel ao fix. Devolver o `config.json` original no fim.
 
 **Falta para fechar (fecha_por: dono):** o proximo caso real de cliente com a versao nova, cujo report trara a etapa e a CPU da trava (separa antivirus/PC lento/GPU).
+
+## Evidência nova (triagem de 2026-12-23): travamentos e quedas com o diagnóstico da 2.12.152
+
+**Errors (serviço):** 15928, 17194, 17213, 17316, 17467, 17476, 17503, 17524, 17565, 17822, 17823, 17830 (12 abertos). A causa segue não provada; o doc fica em `no-ar/`.
+
+O diagnóstico da 2.12.152 funcionou e mostra que estes casos **não** são a trava na primeira abertura: todos os
+`unresponsive` vieram depois de `ready-to-show`.
+
+| Erro | Versão | Máquina | Evento | CPU do renderer / idade do processo | Memória |
+|---|---|---|---|---|---|
+| 17194 | 2.12.152 | A | unresponsive | 15.387,9 s / 12.237,6 s | 2,1 GB |
+| 17565 | 2.12.152 | A | unresponsive | 7.377,8 s / 9.980,2 s | 1,06 GB |
+| 17213 | 2.12.152 | A | crashed, exitCode=2 | - | - |
+| 17467 | 2.12.152 | A | crashed, exitCode=-2147483645 | - | - |
+| 15928 | 2.12.143 | A | oom | - | - |
+| 17524 | 2.12.152 | B | unresponsive | 118,7 s / 486,3 s | 454 MB |
+| 17830 | 2.12.166 | desconhecida | unresponsive | 250,8 s / 6.839,6 s | 52 MB |
+| 17822, 17823 | 2.12.166 | C | renderer e GPU caíram juntos | - | - |
+| 17316 | 2.12.152 | desconhecida | crashed, exitCode=-1073741819 | - | - |
+| 17503, 17476 | 2.12.152, 2.12.155 | desconhecida | unresponsive; GPU caiu | - | - |
+
+- O consumo alto só apareceu na máquina A, que também tem downloads corrompidos em série
+  ([[pipeline-downloads-corrompidos-em-serie-em-fontes-diferentes-investigacao_2026-12-23T13-36]]). Defeito no PC é hipótese forte, não provada.
+- **Descartado como causa principal:** o painel de log. `renderer/App.tsx` guarda as linhas sem limite
+  (`setOutputLines(prev => [...prev, line])`), enquanto `backendClient.ts` corta em 3.000. Mas o log do 17565 tem 1.570
+  linhas em 1 h 44 min, pouco para explicar 1 GB. Vale limitar, sem esperar que resolva isto.
+- **Falta:** um perfil de CPU do renderer com fila longa em andamento.
