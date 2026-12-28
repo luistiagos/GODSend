@@ -94,3 +94,13 @@ Nenhuma (destino `bloqueado`). Destrava: (a) o suporte faz as perguntas 1–5 ao
 
 - dev: não há (zero tasks).
 - teste: não há (zero tasks).
+
+## Evidência 2026-12-28 (chamado #685, outro jogo): a favor da hipótese do perfil
+
+Sessão `63780532842695@lid`, conta 1133, console com LT, Companion 2.12.166. GTA IV avisou na tela que era preciso se conectar para salvar
+(`[260001]`, `[260219]`, `[260232]`), e o progresso se perdeu (`[260213]`, `[260224]`). O cliente então entrou no próprio perfil e acha que
+passou a salvar (`[260664]`); ele não confirmou depois.
+
+Reforça a hipótese 1 (jogar sem perfil local) e mostra que a perda não é só do Minecraft. Não prova o caso do #575: lá ninguém disse qual
+perfil estava em uso. Os guias não mandam entrar no próprio perfil depois que a Aurora abre; a lacuna está no doc do
+`digitalstoregamesproject` `2026-11-19-agente-xbox360-improvisa-senha-no-controle-de-conteudo-apos-aurora-abrir-no-badavatar.md`.
