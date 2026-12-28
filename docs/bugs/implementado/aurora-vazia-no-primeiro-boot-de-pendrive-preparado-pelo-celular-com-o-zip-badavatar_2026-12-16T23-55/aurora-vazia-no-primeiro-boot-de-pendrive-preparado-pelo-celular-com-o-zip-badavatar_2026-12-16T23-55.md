@@ -162,3 +162,11 @@ A conversa seguiu depois da triagem de 16/12. Nada aqui valida o zip `v10`: o pe
 - **Contra H2:** a pasta `games/Street Fighter II' HF` já estava no pendrive desde 16/12 22:13 (`[245102]`, hora local = 17/12 01:13 UTC), antes do print "0 of 0" de 01:50 UTC (`[243423]`), e o jogo abriu em 18/12 (`[245395]`).
 - **A favor do hook não ter cadastrado os caminhos (H1, ou erro dentro do hook):** os prints de `Manage Paths` (`[245385]`, `[245387]`) mostram só caminhos por jogo, com `Scan Depth` infinito, incluindo o do Street Fighter. Nenhum mostra `\games` com profundidade 3, que é o que o hook grava. A lista pode ter mais linhas fora da tela.
 - **Não decide:** a listagem da raiz (`[245289]`) não mostra `.xbox-downloader`, mas o gerenciador pode estar ocultando pastas com ponto.
+
+## Evidência 2026-12-28: outro cliente com a lista de caminhos vazia
+
+`[189422]` (2026-11-19, sessão `105656447176945@lid`, pendrive preparado pelo celular com zip antigo): o print mostra *"There are currently
+no scan paths"*. É o estado que a H1 prevê (o script não cadastrou os caminhos). É anterior ao zip `v10` e não o valida nem o reprova.
+
+O caso em que os jogos aparecem primeiro e somem minutos depois (chamado #679, pendrive preparado no PC) tem doc próprio:
+`docs/bugs/aberto/aurora-perde-os-caminhos-de-varredura-depois-de-listar-os-jogos_2026-12-28T17-15`.
