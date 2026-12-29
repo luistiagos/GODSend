@@ -11,9 +11,12 @@ const {
   buildGuardedWindowsFat32Script,
   readDiskpartRescanRecovery,
   readFormattedPartitionBytes,
+  readLogTail,
+  readStorageCacheRecovery,
   validateWindowsFormatGuard,
   writePowerShellScript,
 } = require("../../infrastructure/fat32Format.js");
+const { formatBadAvatarPrepareErrorForUser } = require("../../infrastructure/badAvatarPrepareError.js");
 
 const validGuard = {
   expectedVolumeGuid: "\\\\?\\Volume{3dbb510f-622c-11f0-9508-bcf171ac5412}\\",
@@ -921,4 +924,152 @@ test("Invoke-DiskpartScript diagnostica queda do disco, faz rescan com revalidac
   assert.equal(otherErr.ok, false);
   assert.equal(otherErr.calls.length, 1);
   assert.equal(otherErr.diag, "");
+});
+
+// ---- o Windows monta a letra, mas nenhum MSFT_Partition a tem (chamado #687) ----
+
+const targetGuid = validGuard.expectedVolumeGuid;
+
+// Roda o trecho do script que valida o alvo, com as consultas do Windows trocadas por dubles.
+function runTargetValidation(setup) {
+  const script = bigDriveScript();
+  const start = script.indexOf("  $currentVolumeGuid = Get-ValidatedVolumeGuid");
+  const end = script.indexOf("  $script:validatedDiskNo = $diskNo");
+  assert.ok(start > 0 && end > start, "trecho de validacao do alvo existe");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fat32-part-"));
+  const logPath = path.join(dir, "fat32.log");
+  try {
+    const executed = runPowerShellCode([
+      `$log = '${logPath.replace(/'/g, "''")}'`,
+      "'=== fat32format D: ===' | Out-File -FilePath $log -Encoding utf8",
+      `$expectedVolumeGuid = '${targetGuid}'`,
+      `$expectedVolumeBytes = [int64]${bigDriveGuard.expectedVolumeBytes}`,
+      "$script:letterQueries = 0; $script:refreshes = 0; $script:guidReads = 0",
+      `$mountvol = { $script:guidReads++; '${targetGuid}' }`,
+      "$target = [pscustomobject]@{ DiskNumber = 4; DriveLetter = [char]'D'; Size = $expectedVolumeBytes; AccessPaths = @('D:\\', $expectedVolumeGuid) }",
+      "$semLetra = [pscustomobject]@{ DiskNumber = 4; DriveLetter = [char]0; Size = $expectedVolumeBytes; AccessPaths = @($expectedVolumeGuid) }",
+      "$interno = [pscustomobject]@{ DiskNumber = 0; DriveLetter = [char]'C'; Size = 1; AccessPaths = @('C:\\') }",
+      "function Start-Sleep { }",
+      "function Update-HostStorageCache { [CmdletBinding()] param() $script:refreshes++ }",
+      "function Get-Disk { [CmdletBinding()] param([int]$Number = -1)",
+      "  $usb = [pscustomobject]@{ Number = 4; BusType = 'USB'; PartitionStyle = 'MBR'; Size = 2199023255552; OperationalStatus = 'Online'; SerialNumber = 'SERIE-SECRETA'; UniqueId = 'UID-SECRETO'; IsBoot = $false; IsSystem = $false; IsOffline = $false; IsReadOnly = $false }",
+      "  if ($Number -ge 0) { return $usb }",
+      "  return @([pscustomobject]@{ Number = 0; BusType = 'NVMe'; PartitionStyle = 'GPT'; Size = 512110190592; OperationalStatus = 'Online'; SerialNumber = 'SERIE-SECRETA'; UniqueId = 'UID-SECRETO' }, $usb)",
+      "}",
+      "function Get-Volume { [CmdletBinding()] param($DriveLetter) [pscustomobject]@{ FileSystem = 'FAT32'; DriveType = 'Removable'; Size = 2199022206976; HealthStatus = 'Healthy'; OperationalStatus = 'OK' } }",
+      "function Get-Service { [CmdletBinding()] param($Name) if ($Name -ne 'vds') { [pscustomobject]@{ Status = 'Running' } } }",
+      "function Get-CimInstance { [pscustomobject]@{ FileSystem = 'FAT32'; DriveType = 2 } }",
+      "function Get-CimAssociatedInstance { [pscustomobject]@{ DiskIndex = 4; Type = 'Unknown'; Size = 2199022206976; StartingOffset = 1048576 } }",
+      "function Get-Partition { [CmdletBinding()] param($DriveLetter, [int]$DiskNumber = -1)",
+      "  if ($DriveLetter) {",
+      "    $script:letterQueries++",
+      "    if ($script:letterQueries -ge $script:foundAt) { return $target }",
+      "    Write-Error -Message \"Nenhum objeto MSFT_Partition encontrado com a propriedade 'DriveLetter' igual a 'D'.\" -ErrorId 'CmdletizationQuery_NotFound_DriveLetter' -Category ObjectNotFound",
+      "    return",
+      "  }",
+      "  if ($DiskNumber -ge 0) { return $target }",
+      "  return @($interno, $semLetra)",
+      "}",
+      setup,
+      psFunction(script, "Normalize-VolumeGuid"),
+      psFunction(script, "Get-ValidatedVolumeGuid"),
+      psFunction(script, "Write-MissingPartitionDiagnostics"),
+      psFunction(script, "Get-TargetPartition"),
+      "$ok = $false",
+      "try {",
+      script.slice(start, end),
+      "  $ok = $true",
+      "} catch { ($_ | Out-String) | Out-File -FilePath $log -Append -Encoding utf8 }",
+      "[ordered]@{ ok = $ok; diskNo = $diskNo; letterQueries = $script:letterQueries; refreshes = $script:refreshes; guidReads = $script:guidReads } | ConvertTo-Json -Compress",
+    ].join("\n"));
+    assert.equal(executed.status, 0, executed.stderr || executed.stdout);
+    return {
+      ...JSON.parse(executed.stdout.trim()),
+      log: fs.readFileSync(logPath, "utf8"),
+      // O que formatWindowsFat32 manda para a telemetria e para o tradutor da mensagem.
+      sent: readLogTail(logPath, 2500),
+    };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("particao achada na primeira consulta segue sem atualizar o cache", (t) => {
+  if (process.platform !== "win32") return t.skip("execucao PowerShell disponivel somente no Windows");
+  const r = runTargetValidation("$script:foundAt = 1");
+  assert.equal(r.ok, true, r.log);
+  assert.deepEqual([r.diskNo, r.letterQueries, r.refreshes], [4, 1, 0]);
+  assert.equal(readStorageCacheRecovery(r.log), undefined);
+});
+
+test("particao achada so na segunda consulta segue, com o GUID conferido de novo e o motivo no log", (t) => {
+  if (process.platform !== "win32") return t.skip("execucao PowerShell disponivel somente no Windows");
+  const r = runTargetValidation("$script:foundAt = 2");
+  assert.equal(r.ok, true, r.log);
+  assert.deepEqual([r.diskNo, r.letterQueries, r.refreshes, r.guidReads], [4, 2, 1, 2]);
+  assert.equal(
+    readStorageCacheRecovery(r.log),
+    "Particao da unidade D: encontrada so depois de atualizar o cache (disco 4).",
+  );
+
+  // Update-HostStorageCache recusado (sem elevacao responde MI RESULT 2) nao impede a segunda consulta.
+  const refused = runTargetValidation(
+    "$script:foundAt = 2\nfunction Update-HostStorageCache { [CmdletBinding()] param() throw 'Acesso negado' }",
+  );
+  assert.equal(refused.ok, true, refused.log);
+  assert.equal(refused.letterQueries, 2);
+  assert.match(refused.log, /Update-HostStorageCache falhou: Acesso negado/);
+});
+
+test("dispositivo trocado durante a espera da segunda consulta bloqueia a formatacao", (t) => {
+  if (process.platform !== "win32") return t.skip("execucao PowerShell disponivel somente no Windows");
+  const r = runTargetValidation([
+    "$script:foundAt = 2",
+    `$mountvol = { $script:guidReads++; if ($script:guidReads -eq 1) { '${targetGuid}' } else { '\\\\?\\Volume{ffffffff-0000-0000-0000-000000000000}\\' } }`,
+  ].join("\n"));
+  assert.equal(r.ok, false);
+  assert.equal(r.guidReads, 2);
+  assert.match(r.log, /A unidade D: mudou antes da formata/);
+});
+
+test("particao que continua faltando para antes de apagar e leva o diagnostico para a telemetria", (t) => {
+  if (process.platform !== "win32") return t.skip("execucao PowerShell disponivel somente no Windows");
+  const r = runTargetValidation("$script:foundAt = 99");
+  assert.equal(r.ok, false);
+  assert.deepEqual([r.letterQueries, r.refreshes], [2, 1], "repete estritamente uma vez");
+  assert.match(r.sent, /Servicos: smphost=Running, StorSvc=Running, vds=ausente, Winmgmt=Running/);
+  assert.match(r.sent, /Get-Disk: #0 NVMe GPT 512110190592 Online \| #4 USB MBR 2199023255552 Online/);
+  assert.match(r.sent, /Get-Partition: volume esperado no disco #4, sem letra; #0 1 particao\(oes\) letras=\[C\] \| #4 1 particao\(oes\) letras=\[\]/);
+  assert.match(r.sent, /Get-Volume: FAT32 Removable 2199022206976 Healthy\/OK/);
+  assert.match(r.sent, /Win32: disco #4 tipo=Unknown tamanho=2199022206976 offset=1048576 fs=FAT32 driveType=2/);
+  assert.match(r.sent, /CmdletizationQuery_NotFound_DriveLetter/, "o erro original continua na mensagem");
+  assert.ok(!/SERIE-SECRETA|UID-SECRETO|\0/.test(r.log), "sem numero de serie nem caractere nulo");
+  assert.match(formatBadAvatarPrepareErrorForUser(new Error(r.sent), "D:\\"), /Reinicie o computador/);
+
+  // Uma camada que nao responde nao derruba as outras, e um texto enorme nao expulsa o erro.
+  const broken = runTargetValidation([
+    "$script:foundAt = 99",
+    "function Get-Disk { throw 'Acesso negado.' }",
+    "function Get-CimInstance { throw ('x' * 5000) }",
+  ].join("\n"));
+  assert.match(broken.sent, /particao da unidade nao encontrada: diagnostico/);
+  assert.match(broken.sent, /Get-Disk: erro: Acesso negado\./);
+  assert.match(broken.sent, /Get-Volume: FAT32/);
+  assert.match(broken.sent, /CmdletizationQuery_NotFound_DriveLetter/);
+  assert.doesNotMatch(
+    formatBadAvatarPrepareErrorForUser(new Error(broken.sent), "D:\\"),
+    /antivírus/,
+    "o Acesso negado do diagnostico nao vira culpa do antivirus",
+  );
+});
+
+test("a validacao do alvo termina antes de qualquer comando que apaga", () => {
+  for (const script of [smallDriveScript(), bigDriveScript()]) {
+    const body = script.slice(script.indexOf("try {\n  Close-ExplorerWindows"));
+    const lookup = body.indexOf("$partition = Get-TargetPartition '");
+    assert.ok(lookup > 0);
+    for (const destructive of ["Format-Volume -DriveLetter", "Invoke-DiskpartScript", "Invoke-Fat32FormatTool", "format.com"]) {
+      assert.ok(body.indexOf(destructive) > lookup, `${destructive} vem depois da consulta da particao`);
+    }
+  }
 });

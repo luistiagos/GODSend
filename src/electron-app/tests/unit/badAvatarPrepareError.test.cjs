@@ -121,6 +121,27 @@ test("traduz trace do PowerShell em uso (GetLastError=32) e acesso negado (GetLa
   assert.equal(hasTechnicalErrorLeak(msgCfaBlocked), false);
 });
 
+test("particao que o Windows nao devolve manda reiniciar e isolar o dispositivo, sem falar em pasta aberta (chamado #687)", () => {
+  // Texto real dos erros 18728 a 18746, com o nome do usuario trocado.
+  const raw = [
+    "=== fat32format E: ===",
+    "Get-Partition : Nenhum objeto MSFT_Partition encontrado com a propriedade 'DriveLetter' igual a 'E'. Verifique o valor",
+    "da propriedade e tente de novo.",
+    "No C:\\Users\\cliente\\AppData\\Local\\Temp\\godsend_fat32_1798491892798.ps1:326 caractere:16",
+    "+   $partition = Get-Partition -DriveLetter 'E' -ErrorAction Stop",
+    "    + CategoryInfo          : ObjectNotFound: (E:Char) [Get-Partition], CimJobException",
+    "    + FullyQualifiedErrorId : CmdletizationQuery_NotFound_DriveLetter,Get-Partition",
+  ].join("\n");
+  const msg = formatBadAvatarPrepareErrorForUser(new Error(raw), "E:\\");
+  assert.match(msg, /pendrive ou HD \(E:\)/);
+  assert.match(msg, /não apagou nada/);
+  assert.match(msg, /Reinicie o computador/);
+  assert.match(msg, /conecte só esse pendrive ou HD/);
+  assert.match(msg, /teste com outro pendrive ou HD/);
+  assert.ok(!/pasta|antivírus|parti[cç][aã]o|MSFT|Get-Partition|godsend_fat32_/i.test(msg), msg);
+  assert.equal(hasTechnicalErrorLeak(msg), false);
+});
+
 test("traduz erros de layout, FAT32/exFAT, espaco, elevacao e container legado sem termos tecnicos", () => {
   const exfatMsg = formatBadAvatarPrepareErrorForUser(new Error("O destino precisa estar em FAT32; detectado: exFAT."), "D:\\");
   assert.match(exfatMsg, /Formatar antes/i);

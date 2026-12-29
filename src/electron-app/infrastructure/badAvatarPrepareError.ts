@@ -105,6 +105,11 @@ function formatErrnoMessage(
 }
 
 function formatPowerShellFormatError(rawMessage: string, targetPhrase: string): string {
+  // Antes dos demais: o diagnóstico que acompanha este erro pode trazer "Acesso negado" de uma
+  // consulta. Fechar pastas não resolve, e foi o que o texto genérico mandou fazer (chamado #687).
+  if (/CmdletizationQuery_NotFound_DriveLetter|particao da unidade nao encontrada: diagnostico/i.test(rawMessage)) {
+    return `O Windows mostra o seu ${targetPhrase}, mas não deixou o programa chegar até ele para formatar. Esta tentativa não apagou nada. Reinicie o computador, conecte só esse pendrive ou HD, abra o programa e tente novamente. Se continuar, teste com outro pendrive ou HD.`;
+  }
   if (/A forma(?:t|ta)[cç][aã]o terminou,\s*mas o Xbox 360 n[aã]o vai ler o disco|Set-Partition recusou|O Windows recusou corrigir o tipo da parti[cç][aã]o|particao marcada com tipo/i.test(rawMessage)) {
     return `Este ${targetPhrase} não ficou em um formato que o Xbox 360 consiga ler. Desconecte ele e teste com outro pendrive ou HD.`;
   }
