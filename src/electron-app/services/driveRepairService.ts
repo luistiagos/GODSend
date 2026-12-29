@@ -214,7 +214,7 @@ public static class XboxCompanionVolumeDirty {
 [XboxCompanionVolumeDirty]::Query('${volumePath}')
 `;
 
-  return new Promise((resolve) => {
+  return new Promise<boolean | null>((resolve) => {
     const child = spawn(
       powerShellExe(),
       ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
@@ -236,6 +236,10 @@ public static class XboxCompanionVolumeDirty {
       appendAppEvent("usb", `Bit de sujo de ${driveLetter}: não consultado (${err.message})`);
       resolve(null);
     });
+  }).catch((err: any) => {
+    // spawn throws instead of emitting "error" for codes such as EPERM (see checkChkdskFatErrors).
+    appendAppEvent("usb", `Bit de sujo de ${driveLetter}: não consultado (${err?.message || err})`);
+    return null;
   });
 }
 
@@ -347,7 +351,7 @@ export async function checkChkdskFatErrors(
 
   const codePage = await windowsAnsiCodePage();
 
-  return new Promise((resolve) => {
+  return new Promise<ChkdskFatCheckResult | null>((resolve) => {
     let stdout = "";
     let stderr = "";
     let settled = false;
@@ -429,6 +433,11 @@ export async function checkChkdskFatErrors(
       appendAppEvent("usb", `Falha ao iniciar CHKDSK somente-leitura em ${driveLetter}: ${err.message}`);
       resolve(null);
     });
+  }).catch((err: any) => {
+    // Node only emits "error" for EACCES, EAGAIN, EMFILE, ENFILE and ENOENT. Any other code, such as
+    // the EPERM of a blocked chkdsk.exe, is thrown by spawn itself and used to abort the preparation.
+    appendAppEvent("usb", `Falha ao iniciar CHKDSK somente-leitura em ${driveLetter}: ${err?.message || err} (não bloqueante)`);
+    return null;
   });
 }
 

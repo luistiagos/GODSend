@@ -291,6 +291,48 @@ test("checkChkdskFatErrors: acesso negado ou falha antes de inspecionar FAT32 re
   assert.equal(result, null);
 });
 
+// O Node só emite "error" para EACCES, EAGAIN, EMFILE, ENFILE e ENOENT; EPERM ele lança dentro do
+// spawn, antes de existir listener (chamado #687, telemetria 18751).
+function spawnThrowsEperm(t) {
+  const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform");
+  const originalSpawn = childProcess.spawn;
+  let calls = 0;
+  Object.defineProperty(process, "platform", { value: "win32" });
+  childProcess.spawn = () => {
+    calls += 1;
+    throw Object.assign(new Error("spawn EPERM"), { code: "EPERM", syscall: "spawn" });
+  };
+  t.after(() => {
+    childProcess.spawn = originalSpawn;
+    Object.defineProperty(process, "platform", originalPlatform);
+  });
+  return () => calls;
+}
+
+test("checkChkdskFatErrors: Windows nega abrir o CHKDSK (spawn lança EPERM) retorna null sem bloquear", async (t) => {
+  const { windowsAnsiCodePage } = require("../../infrastructure/windowsAnsiCodePage.js");
+  await windowsAnsiCodePage();
+  const calls = spawnThrowsEperm(t);
+  assert.equal(await checkChkdskFatErrors("E:\\"), null);
+  assert.equal(calls(), 1);
+});
+
+test("isVolumeDirty: Windows nega abrir o PowerShell (spawn lança EPERM) retorna null sem bloquear", async (t) => {
+  const { isVolumeDirty } = require("../../services/driveRepairService.js");
+  const calls = spawnThrowsEperm(t);
+  assert.equal(await isVolumeDirty("E:\\"), null);
+  assert.equal(calls(), 1);
+});
+
+test("requireCleanFileSystem: checagens negadas pelo Windows não bloqueiam o preparo", async (t) => {
+  const { windowsAnsiCodePage } = require("../../infrastructure/windowsAnsiCodePage.js");
+  await windowsAnsiCodePage();
+  const calls = spawnThrowsEperm(t);
+  const { requireCleanFileSystem: requireClean } = require("../../services/fixedBadAvatarPreparationService.js");
+  await requireClean("E:\\", { findBrokenEntries: async () => [] });
+  assert.equal(calls(), 2);
+});
+
 const {
   requireCleanFileSystem,
   requireNoLegacyXbox360Container,
