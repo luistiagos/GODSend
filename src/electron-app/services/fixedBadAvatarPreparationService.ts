@@ -16,6 +16,7 @@ import { formatVolumeFat32 } from "../infrastructure/fat32Format";
 import { checkChkdskFatErrors, findBrokenEntries, isVolumeDirty } from "./driveRepairService";
 import { hasLegacyXbox360Container } from "./preparedDeviceState";
 import { isExploitProfilePath } from "../infrastructure/exploitProfile";
+import { removeBundledDashLaunch } from "../infrastructure/bundledDashLaunch";
 import { getBundledResourcesRoot, getRepoRoot } from "../infrastructure/fileSystem";
 import { isForeignConsoleStatePath, quarantineForeignConsoleState } from "../infrastructure/foreignConsoleState";
 import { quarantineConflictingRootBootEntries } from "../infrastructure/rootBootConflicts";
@@ -1178,6 +1179,12 @@ async function runFixedPreparation(
       request.isRghOnly ? manifest.files.filter((file) => file.path.startsWith("Aurora/")) : manifest.files,
       revalidateTarget,
     );
+    if (!request.isRghOnly) {
+      const removedDashLaunch = await removeBundledDashLaunch(request.driveRoot, revalidateTarget);
+      if (removedDashLaunch.length > 0) {
+        appendAppEvent("BADAVATAR", `instalador do DashLaunch removido: ${removedDashLaunch.length} arquivo(s)`);
+      }
+    }
 
     const writeStartedAt = Date.now();
     const result = await executeTransactionalWriteToDevice(plan, request.driveRoot, {

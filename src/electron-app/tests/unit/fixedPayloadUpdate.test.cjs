@@ -109,3 +109,23 @@ test("permite reativar uma versão preservada manualmente", (t) => {
     "badavatar-1.0",
   );
 });
+
+test("recusa um pacote novo que traga o instalador do DashLaunch", (t) => {
+  for (const name of [
+    "apps/dash_launch_v3.21/Installer/default.xex",
+    "Content/0000000000000000/10102001/00007000/DashLaunch 3.21",
+  ]) {
+    const source = createPayload(t);
+    write(source, "Aurora/Plugins/WebRoot/api/templates/getDashLaunchInfo.json", "{}");
+    const assets = temp(t, "badavatar-update-assets-");
+    createOldVersion(assets);
+    write(source, name);
+    assert.throws(
+      () => updatePayload({ sourceRoot: source, version: "3.0-test", assetsRoot: assets }),
+      /instalador do DashLaunch/,
+    );
+    assert.equal(fs.existsSync(path.join(assets, "badavatar-3.0-test")), false);
+    fs.rmSync(path.join(source, ...name.split("/")));
+    updatePayload({ sourceRoot: source, version: "3.0-test", assetsRoot: assets });
+  }
+});

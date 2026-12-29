@@ -11,6 +11,7 @@ import { reportConsoleCrashesOnConnectedDevice } from "./fixedBadAvatarPreparati
 import { readConfig } from "./settingsService";
 import { xboxBuildGameNameMap } from "./auroraLibraryService";
 import { appendAppEvent } from "../infrastructure/serverLog";
+import { removeBundledDashLaunch } from "../infrastructure/bundledDashLaunch";
 
 // Every disk access here is asynchronous, and that is load-bearing: the scan runs in Electron's
 // main process and walks every file of every game to size it. With fs.*Sync, an external HD with a
@@ -790,6 +791,27 @@ export function invalidateInstalledGamesCache(): void {
   nameMapCache = null;
 }
 
+let lastDashLaunchRemovalFailure = "";
+
+/**
+ * Quem já tem o pendrive pronto quase nunca o prepara de novo; ele volta ao PC para receber jogos.
+ * É aqui que o instalador do DashLaunch sai dessas mídias. Nunca lança: a lista de jogos segue.
+ */
+async function removeDashLaunchFromConnectedDevice(driveRoot: string): Promise<void> {
+  try {
+    const removed = await removeBundledDashLaunch(path.resolve(driveRoot));
+    if (removed.length > 0) {
+      appendAppEvent("BADAVATAR", `instalador do DashLaunch removido de ${driveRoot}: ${removed.length} arquivo(s)`);
+    }
+  } catch (error: any) {
+    // A varredura repete a cada poucos segundos: a mesma falha vai ao log uma vez.
+    const message = `${driveRoot}: ${error?.message || String(error)}`;
+    if (message === lastDashLaunchRemovalFailure) return;
+    lastDashLaunchRemovalFailure = message;
+    appendAppEvent("BADAVATAR", `falha ao remover o instalador do DashLaunch de ${message}`);
+  }
+}
+
 /**
  * Scans all connected USB drives and configured local directories for installed games.
  */
@@ -838,6 +860,7 @@ export async function scanUsbAndLocalGames(forceRefresh = false): Promise<Instal
           ? `${letter} (${drive.label})`
           : letter;
 
+        await removeDashLaunchFromConnectedDevice(drive.rootPath);
         await scanDriveRoot(drive.rootPath, driveDisplay, nameMap, seenPaths, allGames);
         // O dump de uma queda no console chega ao PC aqui, não num novo preparo. Fora do caminho da
         // lista de jogos; nunca lança. [[badavatar-crashlog-do-console-so-e-coletado-no-proximo-preparo_2026-12-14T13-00]]
@@ -866,6 +889,7 @@ export async function scanUsbAndLocalGames(forceRefresh = false): Promise<Instal
           }
 
           if (hasXboxFolders) {
+            await removeDashLaunchFromConnectedDevice(r);
             await scanDriveRoot(r, letter, nameMap, seenPaths, allGames);
             // HDs externos/volumes que escaparem da enumeração USB do passo 1 ainda chegam aqui:
             // `collectConsoleCrashArtifacts` exige marcador ready-to-play ou `XboxCompanionReady.lua`

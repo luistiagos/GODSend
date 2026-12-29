@@ -34,7 +34,7 @@ export function isForeignConsoleStatePath(relativePath: string): boolean {
   return FOREIGN_CONSOLE_STATE_PATTERNS.some((pattern) => pattern.test(key));
 }
 
-interface BundledStateFile {
+export interface BundledStateFile {
   path: string;
   sizeBytes: number;
   sha256: string;
@@ -48,7 +48,7 @@ async function regularDirectory(directory: string): Promise<void> {
 }
 
 // Verifica cada ancestral antes de ler ou mover arquivos; junctions também são recusadas.
-async function checkedPath(root: string, relative: string, createParents = false): Promise<string> {
+export async function checkedPath(root: string, relative: string, createParents = false): Promise<string> {
   const segments = validateXboxTargetRelativePath(relative).split("/");
   await regularDirectory(root);
   let current = root;
@@ -66,7 +66,7 @@ async function checkedPath(root: string, relative: string, createParents = false
   return path.join(current, segments[segments.length - 1]);
 }
 
-async function matchesBundle(root: string, file: BundledStateFile): Promise<boolean> {
+export async function matchesBundle(root: string, file: BundledStateFile): Promise<boolean> {
   try {
     const candidate = await checkedPath(root, file.path);
     const stat = await fs.lstat(candidate);

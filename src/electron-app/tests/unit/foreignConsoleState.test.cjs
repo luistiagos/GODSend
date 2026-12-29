@@ -25,11 +25,6 @@ test("estado do console de origem nao e gravado no pendrive do usuario", () => {
   assert.ok(excluded.includes("Aurora/Data/Logs/20251004165013.crash.log.callstack"));
   assert.ok(excluded.includes("Aurora/Data/Logs/debug.log"));
   assert.ok(excluded.includes("apps/Aurora/Data/Logs/debug.log"));
-  assert.ok(excluded.includes("apps/FreeStyle/Data/Logs/debug.log"));
-
-  // content.db descreve 68 jogos num HD interno cujo serial nao existe no pendrive.
-  assert.ok(excluded.includes("apps/FreeStyle/Data/Databases/content.db"));
-  assert.ok(excluded.includes("apps/FreeStyle/Data/Databases/settings.db"));
 
   // Estado vinculado ao console doador dentro de Content/ e BadUpdatePayload/: ContentCache.pkg
   // (CON assinado com CDIs.bin do doador), cookies de avatar/telemetria/DRM/Kinect, save do
@@ -45,7 +40,14 @@ test("estado do console de origem nao e gravado no pendrive do usuario", () => {
   // Tripwire proposital: se o pacote for trocado por `npm run payload:update`, esta
   // contagem muda e o teste falha. Confira o que entrou de novo antes de ajustar o
   // numero — o pacote anterior trouxe 536 KB + 155 MiB de estado alheio sem ninguem notar.
-  assert.equal(excluded.length, 33);
+  assert.equal(excluded.length, 29);
+});
+
+test("o pacote ativo nao leva o FreeStyle e mantem os atalhos da Aurora e do XeXMenu", () => {
+  const paths = manifest.files.map((file) => file.path);
+  assert.deepEqual(paths.filter((relativePath) => /freestyle/i.test(relativePath)), []);
+  assert.ok(paths.includes("Content/0000000000000000/C0DE9999/00007000/Aurora"));
+  assert.ok(paths.includes("Content/0000000000000000/C0DE9999/00080000/C0DE99990F586558"));
 });
 
 test("o exploit e a dashboard continuam sendo gravados", () => {
@@ -65,7 +67,7 @@ test("o exploit e a dashboard continuam sendo gravados", () => {
   const kept = manifest.files
     .map((file) => file.path)
     .filter((relativePath) => !isForeignConsoleStatePath(relativePath));
-  assert.equal(kept.length, manifest.fileCount - 33);
+  assert.equal(kept.length, manifest.fileCount - 29);
 });
 
 test("a exclusao nao depende da caixa do caminho", () => {

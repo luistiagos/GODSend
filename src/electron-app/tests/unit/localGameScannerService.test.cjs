@@ -490,6 +490,7 @@ test("scanUsbAndLocalGames: pula somente a unidade em preparo ativo e atualiza a
 
   let activePrepRoot = tmpPrep;
   const crashChecks = [];
+  const dashLaunchChecks = [];
   const loaded = new Module(scannerFile, module);
   loaded.filename = scannerFile;
   loaded.paths = Module._nodeModulePaths(path.dirname(scannerFile));
@@ -513,6 +514,13 @@ test("scanUsbAndLocalGames: pula somente a unidade em preparo ativo e atualiza a
     "./settingsService": { readConfig: () => ({}) },
     "./auroraLibraryService": { xboxBuildGameNameMap: () => new Map() },
     "../infrastructure/serverLog": { appendAppEvent: () => {} },
+    // Falha na remocao nunca pode derrubar a lista de jogos.
+    "../infrastructure/bundledDashLaunch": {
+      removeBundledDashLaunch: async (root) => {
+        dashLaunchChecks.push(root);
+        throw new Error("somente leitura");
+      },
+    },
   };
   loaded.require = (id) => (Object.hasOwn(mocks, id) ? mocks[id] : realRequire(id));
   loaded._compile(fs.readFileSync(scannerFile, "utf8"), scannerFile);
@@ -525,6 +533,7 @@ test("scanUsbAndLocalGames: pula somente a unidade em preparo ativo e atualiza a
   const during = await loaded.exports.scanUsbAndLocalGames(false);
   assert.deepEqual(during.map((g) => g.name), ["Gears of War"]);
   assert.deepEqual(crashChecks, [tmpOther]);
+  assert.deepEqual(dashLaunchChecks, [tmpOther]);
 
   // Se outro preparo comecar imediatamente em tmpOther (sem pausa de 15 s), o cache fura e passa a listar tmpPrep.
   activePrepRoot = tmpOther;

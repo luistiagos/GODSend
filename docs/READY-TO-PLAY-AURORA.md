@@ -90,15 +90,21 @@ marcador visível e sem estado residual de outro console, execute `npm run build
 
 Os arquivos originais do payload e os jogos continuam sendo gravados pelo mesmo plano transacional. O staging usa hard links no PC quando o sistema de arquivos permite e recorre à cópia normal quando necessário.
 
+## Instalador do DashLaunch: não faz parte do pacote
+
+Desde a 2.12.168 o pacote não leva o instalador do DashLaunch, porque ele grava na memória interna do console e pode inutilizar um Xbox bloqueado/LT. `infrastructure/bundledDashLaunch.ts::removeBundledDashLaunch` apaga as cópias que versões anteriores gravaram, no preparo bloqueado/LT e quando o pendrive é ligado ao PC. `lhelper.xex` e `launch.ini` não são o instalador: são usados pelo DashLaunch em memória, que abre a Aurora, e precisam ficar.
+
+## FreeStyle: não faz parte do pacote
+
+Desde a 2.12.168 o pacote também não leva o FreeStyle (`apps/FreeStyle/` e o atalho em `Content/`). Era um segundo menu, desnecessário com a Aurora. Pendrives já preparados não são limpos: a pasta pode ter dados do usuário.
+
 ## Arquivos do pacote que não são gravados
 
-O pacote BadAvatar foi capturado de um console real e carrega o estado daquela máquina. `isForeignConsoleStatePath`, em `fixedBadAvatarPreparationService.ts`, retira 26 dos 643 arquivos do plano:
+O pacote BadAvatar foi capturado de um console real e carrega o estado daquela máquina. `isForeignConsoleStatePath`, em `fixedBadAvatarPreparationService.ts`, retira 29 dos 438 arquivos do plano, entre eles:
 
-- `Aurora/Data/Logs/**` e `apps/Aurora/Data/Logs/**`: `debug.log`, `debug.log.last` e nove crash dumps com os respectivos `.callstack`;
-- `apps/FreeStyle/Data/Logs/**`;
-- `apps/FreeStyle/Data/Databases/{content,settings}.db`: descrevem 68 jogos, 10 títulos recentes e cinco seriais de dispositivo de um HD interno (`Hdd1:`) que não existe no pendrive do usuário.
+- `Aurora/Data/Logs/**` e `apps/Aurora/Data/Logs/**`: `debug.log`, `debug.log.last` e nove crash dumps com os respectivos `.callstack`.
 
-O Aurora e o FreeStyle recriam o que precisam no primeiro boot. Os arquivos continuam versionados em `src/electron-app/assets/` — são a evidência citada no fim deste documento —, apenas não vão para o dispositivo. O perfil corrompido em `Content/E0002FF78DFBDE7B/` **é gravado**: ele é o vetor do exploit, não estado residual.
+A Aurora recria o que precisa no primeiro boot. Os arquivos continuam versionados em `src/electron-app/assets/` — são a evidência citada no fim deste documento —, apenas não vão para o dispositivo. O perfil corrompido em `Content/E0002FF78DFBDE7B/` **é gravado**: ele é o vetor do exploit, não estado residual.
 
 Desde a 2.12.74, preparar novamente um pendrive antigo também retira do local ativo as cópias
 que já haviam sido gravadas. A migração compara tamanho e SHA-256 com o manifesto validado

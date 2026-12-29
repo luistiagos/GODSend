@@ -32,6 +32,12 @@ function readCurrentIndex(assetsRoot) {
   return index;
 }
 
+// As duas formas em que o instalador já veio: pasta de aplicativo e pacote com o Title ID 10102001.
+// `lhelper.xex` e os `getDashLaunch*.json` da Aurora não são o instalador e são necessários.
+function isDashLaunchInstallerPath(relativePath) {
+  return /(^|\/)(dash_?launch[^/]*|10102001)\//i.test(relativePath);
+}
+
 function validateSourceStructure(sourceRoot) {
   for (const directory of ["BadUpdatePayload", "Content", "games"]) {
     const candidate = path.join(sourceRoot, directory);
@@ -53,7 +59,13 @@ function validateSourceStructure(sourceRoot) {
   ) {
     throw new Error("A nova versão não contém o Aurora.");
   }
-  collectFiles(sourceRoot); // Também recusa links simbólicos antes da cópia.
+  // Também recusa links simbólicos antes da cópia.
+  const dashLaunch = collectFiles(sourceRoot)
+    .map((file) => path.relative(sourceRoot, file).split(path.sep).join("/"))
+    .find(isDashLaunchInstallerPath);
+  if (dashLaunch) {
+    throw new Error(`A nova versão contém o instalador do DashLaunch, que pode inutilizar um Xbox bloqueado/LT: ${dashLaunch}.`);
+  }
 }
 
 function safeRemove(assetsRoot, targetPath) {
@@ -202,6 +214,7 @@ if (require.main === module) {
 module.exports = {
   DEFAULT_ASSETS_ROOT,
   activateExistingVersion,
+  isDashLaunchInstallerPath,
   readCurrentIndex,
   updatePayload,
   validateSourceStructure,
