@@ -1,6 +1,6 @@
 # HuggingFace
 HF_TOKEN=hf_YOUR_TOKEN_HERE
-HF_REPO=luisluis123/versions
+HF_REPO=luistiagoss/roms
 
 # R2 (Cloudflare)
 R2_ACCESS_KEY_ID=YOUR_ACCESS_KEY_ID

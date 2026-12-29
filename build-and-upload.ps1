@@ -18,12 +18,12 @@
        - ia32: npm run build:electron:win:portable:ia32 -> dist/xbox-360-companion-Portable-<VERSION>-ia32.exe
 
     2. UPLOAD PARA HUGGINGFACE (historico versionado)
-       - Repo: luisluis123/versions (dataset)
+       - Repo: luistiagoss/roms (dataset)
        - Pasta: XBOX360Companion/
        - Arquivos: xbox-360-companion-Portable-<VERSION>.exe (x64) e
                    xbox-360-companion-Portable-<VERSION>-ia32.exe (32 bits)
        - Token: lido do build.properties (HF_TOKEN)
-       - URL: https://huggingface.co/datasets/luisluis123/versions/tree/main/XBOX360Companion/
+       - URL: https://huggingface.co/datasets/luistiagoss/roms/tree/main/XBOX360Companion/
 
     3. UPLOAD PARA R2 (distribuicao - sempre sobrescreve)
        - x64 como xboxcompanion.exe, 32 bits como xboxcompanion32.exe
@@ -126,7 +126,7 @@ if (Test-Path -LiteralPath $ENV_FILE) {
 }
 
 # HuggingFace
-$HF_REPO = if ($env:HF_REPO) { $env:HF_REPO } elseif ($Script:HF_REPO) { $Script:HF_REPO } else { "luisluis123/versions" }
+$HF_REPO = if ($env:HF_REPO) { $env:HF_REPO } elseif ($Script:HF_REPO) { $Script:HF_REPO } else { "luistiagoss/roms" }
 $HF_REPO_TYPE = "dataset"
 $HF_FOLDER = "XBOX360Companion"
 $HF_TOKEN = if ($env:HF_TOKEN) { $env:HF_TOKEN } elseif ($Script:HF_TOKEN) { $Script:HF_TOKEN } else { "" }

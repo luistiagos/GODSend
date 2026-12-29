@@ -83,7 +83,7 @@ Estrutura JSON do manifesto:
   "size": 182345678,
   "notes": "Xbox 360 Companion v2.12.39",
   "portableUrl": "https://versions.digitalstoregames.com/XBOX360Companion/xboxcompanion.exe?v=2.12.39",
-  "hfUrl": "https://huggingface.co/datasets/luisluis123/versions/blob/main/XBOX360Companion/xbox-360-companion-Portable-2.12.39.exe"
+  "hfUrl": "https://huggingface.co/datasets/luistiagoss/roms/blob/main/XBOX360Companion/xbox-360-companion-Portable-2.12.39.exe"
 }
 ```
 

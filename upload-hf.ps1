@@ -28,7 +28,7 @@ $VERSION = if (Test-Path -LiteralPath $pkgJson) {
 } else {
     "2.12.43"
 }
-$REPO = "luisluis123/versions"
+$REPO = "luistiagoss/roms"
 $REPO_TYPE = "dataset"
 $FOLDER = "XBOX360Companion"
 

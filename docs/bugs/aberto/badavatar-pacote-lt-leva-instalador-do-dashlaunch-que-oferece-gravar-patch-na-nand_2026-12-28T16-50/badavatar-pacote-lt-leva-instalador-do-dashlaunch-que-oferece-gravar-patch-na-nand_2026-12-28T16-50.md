@@ -196,3 +196,21 @@ linha em `casos-candidatos-pos-venda.md` do `digitalstoregamesproject`.
 - Nao lidos: 4 `.xexp` de atualizacao da Netflix (deltas).
 - Xploid publicado: 40 arquivos de sistema extraidos do link. `launch.ini` so carrega `AuroraCrashPatcher.xex` (presente); os bancos da Aurora nao citam os
   retirados; o nucleo embutido e o mesmo do pacote. O `ContentCache.pkg` dele ainda lista os dois itens; efeito na tela do console nao medido.
+
+### Historico no Hugging Face mudou para `luistiagoss/roms` (2026-12-29; decisao do dono, `luisluis123` sem espaco)
+- Enviados e conferidos por SHA-256 e tamanho: `XBOX360Companion/xbox-360-companion-Portable-2.12.168.exe` e `...-ia32.exe`.
+- `version.json` publico (pasta e raiz): trocado so o `hfUrl` (x64 e ia32), que apontava para arquivo inexistente. Versao, hash e tamanho iguais.
+- `build-and-upload.ps1`, `upload-hf.ps1` e `build.properties.example` passam a usar `luistiagoss/roms`. O token fica so no `build.properties` local.
+- Nao apagar `luisluis123/versions`: tem as versoes antigas e o `rgs/<edicao>/latest.json` que os apps RGS instalados consultam.
+
+### `XBOX360-DESBLOQUEIO-XPLOID-SYSTEM` limpo em 2026-12-29 (pedido do dono)
+- Original: 580 arquivos. Retirados 178: `dash_launch_v3.21`, `Freestyle`, `Simple 360 NAND Flasher` e atalhos. Os 402 restantes tem o mesmo CRC do
+  original e sao iguais aos do Xploid principal ja limpo.
+- Novo: `luistiagoss/roms/XBOX360-XPLOID/XBOX360-DESBLOQUEIO-XPLOID-SYSTEM.zip`, 1.002.161.489 bytes, SHA-256 `2b303e15...5369a`.
+- Link do antigo: nenhum uso achado em arquivos versionados dos projetos, tabelas `ROM`/`SOURCE`/`Item` do romsrepository, `Product`/`Package`/`Item` da
+  loja, mensagens de WhatsApp, `wpp_learned_knowledge` e 9 Google Docs citados no backend. Google Drive nao buscado (sem conexao).
+- Pendente: o `.rar` antigo continua publico em `luistiagos/rms` (sem token dessa conta).
+
+### Guia do robo de WhatsApp (2026-12-29)
+- Bug e correcao no projeto `digitalstoregamesproject`:
+  `docs/modules/chatbot-whatsapp/areas/prompt-kb/bugs/2026-12-29-guia-xbox360-diz-que-o-pendrive-traz-dashlaunch-e-freestyle-e-nao-avisa-para-nao-abrir-em-lt.md`.
