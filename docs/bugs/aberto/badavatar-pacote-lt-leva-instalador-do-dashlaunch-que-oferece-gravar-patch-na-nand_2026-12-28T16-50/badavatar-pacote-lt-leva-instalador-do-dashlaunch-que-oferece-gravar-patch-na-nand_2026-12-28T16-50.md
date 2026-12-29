@@ -156,3 +156,43 @@ linha em `casos-candidatos-pos-venda.md` do `digitalstoregamesproject`.
   `launch.ini`, `lhelper.xex`, `UsbdSecPatch.xex` e `BadUpdatePayload` presentes.
 - `foreignConsoleState.test.cjs`: contagem de estado alheio 33 -> 29 (os 4 eram logs e bancos do FreeStyle) e teste novo do pacote sem FreeStyle.
 - Falta: o mesmo teste em console LT real.
+
+### Zip do celular publicado em 2026-12-29 (a pedido do dono; app do PC ainda nao publicado)
+- `versions.digitalstoregames.com/XBOX360Companion/badavatar-1.3.zip` e `.sha256` trocados as 04:19 UTC. Baixado do link publico: SHA-256
+  `3cd9f75bd931a43bd4c449a57799e1433f4f3068f7649d427987a2ca7de6f1cd`, 413 entradas, sem DashLaunch nem FreeStyle. O zip anterior era `fefa1895...` (615 entradas).
+- A borda da Cloudflare ainda entregou o zip antigo por ate 5 min depois da troca (sem `CF_API_TOKEN` para purgar).
+- `aurora-rgh.zip` (223 entradas, para RGH): sem instalador do DashLaunch e sem FreeStyle.
+- **Pendente, Xploid** (`huggingface.co/datasets/luistiagos/rms`, `XBOX360-XPLOID/XBOX360-DESBLOQUEIO-XPLOID.rar`, 12,2 GB, plano B que o agente
+  manda, `xbox360_fisico_fluxo.md`): pelo indice do RAR, leva `dash_launch_v3.21/Installer/default.xex`, a copia em `Content/.../10102001`, FreeStyle e
+  `Simple 360 NAND Flasher/Default.xex` (gravador da memoria interna). Nao alterado.
+
+### Xploid limpo publicado em 2026-12-29 (aprovado pelo dono; resolve o pendente acima)
+- `XBOX360-DESBLOQUEIO-XPLOID.rar` no mesmo link: 12.204.558.581 -> 12.129.816.152 bytes. Sairam 208 entradas (`dash_launch_v3.21/`, a copia em
+  `Content/.../10102001`, `Freestyle/` e o atalho, `Simple 360 NAND Flasher/`); as outras 2.798 tem tamanho, CRC e data iguais. `7z t`: Everything is Ok.
+- Dependencias: nenhum dos programas que ficam cita os removidos. O "Y para backup" e do proprio `BadUpdatePayload/default.xex` (XeUnshackle:
+  "Dump 1BL to file", grava `<serial>-1bl.bin`). A mesma tela recomenda copiar a NAND; o pacote nao leva mais programa para isso.
+- Volta atras: revisao anterior do dataset, `c1d550b0b9b1d0600f8562e31b58594f857406c3`.
+- Nao testado em console.
+- Pendente: `XBOX360-DESBLOQUEIO-XPLOID-SYSTEM.rar` (1 GB, mesma pasta) tem os mesmos tres programas; nenhum link para ele nos 5 repositorios buscados.
+
+### App 2.12.168 publicado em 2026-12-29 (a pedido do dono; tag `publicado/2.12.168` em `e4126c05`)
+- Antes de enviar: os 2 executaveis abertos por dentro (438 arquivos do pacote iguais ao manifesto, nada de DashLaunch/FreeStyle, limpeza
+  presente) e o x64 iniciado de verdade (janela e backend no ar).
+- No R2, baixados do link publico: x64 `5e16d892...` (526.323.117 bytes), ia32 `4018227a...` (509.317.128 bytes). `version.json` anuncia 2.12.168.
+- Publicado com `-SkipHF`: o Hugging Face `luisluis123/versions` recusou por falta de espaco. Falta a copia de historico; o `hfUrl` do
+  `version.json` aponta para arquivo inexistente (o app nao usa esse campo).
+- Falta: confirmar em console LT real.
+
+### Prova sem console de que os retirados nao fazem falta (2026-12-29; pedido do dono, que nao tem Xbox para testar)
+- Pacote: 644 -> 438 arquivos; os 206 retirados sao todos DashLaunch/FreeStyle, 0 dos restantes alterado (SHA-256 contra o manifesto antigo).
+- Exploit: os 7 arquivos do `BadUpdatePayload` e o perfil `E0002FF78DFBDE7B` sao byte a byte os do ABadAvatar 1.3 oficial
+  (`bibarub/Xbox360BadUpdate`, `avatar-v1.3-beta`), cujo zip so tem esses 8 arquivos.
+- Lancador: `BadUpdatePayload/default.xex` traz embutidos os mesmos `launch-*.xex` e `lhelper-*.xex` do codigo oficial
+  (`Byrom90/XeUnshackle/Media`); `Dashlaunch.cpp` carrega o nucleo da memoria. A versao oficial 1.03 nao traz instalador nem FreeStyle.
+- Nucleo embutido aberto: usa `\launch.ini`, `lhelper.xex` e `dash.xex`; nenhum caminho dos retirados.
+- Busca em todos os arquivos e nos executaveis descompactados (ASCII e UTF-16): nenhuma referencia de caminho aos retirados. As mencoes sao nomes de
+  tela da Aurora, logs do console doador, `FreeStyleDashPlugin.xex` (nome solto na Aurora; o arquivo retirado era `FreeStylePlugin.xex`, em outra
+  pasta) e o `ContentCache.pkg` do doador, que nem o app nem o zip gravam.
+- Nao lidos: 4 `.xexp` de atualizacao da Netflix (deltas).
+- Xploid publicado: 40 arquivos de sistema extraidos do link. `launch.ini` so carrega `AuroraCrashPatcher.xex` (presente); os bancos da Aurora nao citam os
+  retirados; o nucleo embutido e o mesmo do pacote. O `ContentCache.pkg` dele ainda lista os dois itens; efeito na tela do console nao medido.
