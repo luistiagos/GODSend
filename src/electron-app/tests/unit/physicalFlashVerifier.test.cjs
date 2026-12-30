@@ -2,7 +2,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
-const { spawnSync } = require("node:child_process");
+const childProcess = require("node:child_process");
+const { spawnSync } = childProcess;
 
 const appData = fs.mkdtempSync(path.join(os.tmpdir(), "physical-flash-verifier-appdata-"));
 process.env.APPDATA = appData;
@@ -16,8 +17,10 @@ const {
   collectCriticalAttributePaths,
   formatPhysicalReadbackFailureSummary,
   selectCriticalBootFiles,
+  setNativeVerifyCliEnabledForTests,
   verifyCriticalFilesPhysicalReadback,
 } = require("../../infrastructure/physicalFlashVerifier.js");
+const fileSystem = require("../../infrastructure/fileSystem.js");
 const {
   assertPostFlushVolumeNotEmpty,
   verifyWrittenBootFilesOnPhysicalFlash,
@@ -162,6 +165,26 @@ test("verifyCriticalFilesPhysicalReadback le sem cache (FILE_FLAG_NO_BUFFERING),
   const missingFail = await verifyCriticalFilesPhysicalReadback(root, [profile.entry]);
   assert.equal(missingFail.ok, false);
   assert.equal(missingFail.failures[0].reason, "missing");
+});
+
+// [[electron-main-programa-negado-pelo-windows-derruba-lista-ejecao-e-botao-de-preparar_2026-12-30T00-05]]
+test("Windows nega abrir o programa do servidor: a releitura usa o PowerShell e continua sem cache", {
+  skip: process.platform !== "win32",
+}, async (t) => {
+  setNativeVerifyCliEnabledForTests(true);
+  t.after(() => setNativeVerifyCliEnabledForTests(null));
+  t.mock.method(fileSystem, "getGodsendExePath", () => process.execPath);
+  // EPERM nao chega ao callback: o execFile lanca na hora.
+  t.mock.method(childProcess, "execFile", () => {
+    throw Object.assign(new Error("spawn EPERM"), { code: "EPERM" });
+  });
+  const root = makeTempRoot(t);
+  const launch = writeFile(root, "launch.ini", Buffer.from("[Paths]\r\n", "utf8"));
+
+  const result = await verifyCriticalFilesPhysicalReadback(root, [launch.entry]);
+  assert.equal(result.method, "powershell");
+  assert.equal(result.bypassedCache, true);
+  assert.equal(result.ok, true);
 });
 
 test("verifyWrittenBootFilesOnPhysicalFlash falha o preparo com mensagem traduzivel quando a releitura diverge", async () => {

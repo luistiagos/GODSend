@@ -256,12 +256,8 @@ test("Win32 via CLI one-shot: funciona quando o backend HTTP esta parado, com ZE
   assert.deepEqual(seenArgs[0], ["--enumerate-windows-usb", "--health"]);
 });
 
-test("degradacao graciosa: se backend HTTP falha com 500 e CLI esta indisponivel, cai para o fallback PowerShell", winOnly, async (t) => {
-  await startFakeBackend(t, (_req, res) => {
-    res.writeHead(500);
-    res.end("boom");
-  });
-  usbDevices.setNativeUsbCliEnabledForTests(false);
+/** Troca o powershell.exe por um processo que devolve um pendrive em E:; retorna os scripts pedidos, em ordem. */
+function fakePowerShellListing(t) {
   t.mock.method(fs.promises, "statfs", async () => ({ bsize: 16_384, bavail: 1, blocks: 1 }));
 
   const realSpawn = childProcess.spawn;
@@ -296,10 +292,56 @@ test("degradacao graciosa: se backend HTTP falha com 500 e CLI esta indisponivel
       { windowsHide: true },
     );
   });
+  return started;
+}
+
+test("degradacao graciosa: se backend HTTP falha com 500 e CLI esta indisponivel, cai para o fallback PowerShell", winOnly, async (t) => {
+  await startFakeBackend(t, (_req, res) => {
+    res.writeHead(500);
+    res.end("boom");
+  });
+  usbDevices.setNativeUsbCliEnabledForTests(false);
+  const started = fakePowerShellListing(t);
 
   const devices = await usbDevices.enumerateSafeWindowsUsbDevices(false);
   assert.deepEqual(devices.map((d) => d.rootPath), ["E:\\"]);
   assert.deepEqual(started, ["nativa"]);
+});
+
+// [[electron-main-programa-negado-pelo-windows-derruba-lista-ejecao-e-botao-de-preparar_2026-12-30T00-05]]
+function denyBackendExe(t) {
+  readiness.markBackendStopped();
+  usbDevices.setNativeUsbCliEnabledForTests(true);
+  t.after(() => usbDevices.setNativeUsbCliEnabledForTests(null));
+  t.mock.method(fileSystem, "getGodsendExePath", () => process.execPath);
+  // EPERM nao chega ao callback: o execFile lanca na hora.
+  t.mock.method(childProcess, "execFile", () => {
+    throw Object.assign(new Error("spawn EPERM"), { code: "EPERM" });
+  });
+}
+
+test("Windows nega abrir o programa do servidor: a lista e a revalidacao do preparo usam o PowerShell", winOnly, async (t) => {
+  denyBackendExe(t);
+  const started = fakePowerShellListing(t);
+
+  const [device] = await usbDevices.enumerateSafeWindowsUsbDevices(false);
+  assert.equal(device.rootPath, "E:\\");
+  const revalidated = await usbDevices.requireSafeWindowsUsbTarget("E:\\", device.fingerprint);
+  assert.equal(revalidated.fingerprint, device.fingerprint);
+  assert.deepEqual(started, ["nativa", "nativa"]);
+});
+
+test("Windows nega abrir tambem o PowerShell: a lista falha sem deixar o script no Temp", winOnly, async (t) => {
+  denyBackendExe(t);
+  const scripts = [];
+  t.mock.method(childProcess, "spawn", (_exe, args) => {
+    scripts.push(args[args.indexOf("-File") + 1]);
+    throw Object.assign(new Error("spawn EPERM"), { code: "EPERM" });
+  });
+
+  await assert.rejects(usbDevices.enumerateSafeWindowsUsbDevices(false), { code: "EPERM" });
+  assert.equal(scripts.length, 2);
+  assert.deepEqual(scripts.filter((script) => fs.existsSync(script)), []);
 });
 
 test("backendReadiness: isBackendListening acompanha starting -> listening -> stopped", () => {

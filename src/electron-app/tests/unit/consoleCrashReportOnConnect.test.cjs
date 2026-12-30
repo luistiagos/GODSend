@@ -238,6 +238,8 @@ test("o passo 2 de fallback do scanner tambem coleta crashlog.txt em drive com p
     "./settingsService": { readConfig: () => ({}) },
     "./auroraLibraryService": { xboxBuildGameNameMap: () => new Map() },
     "../infrastructure/serverLog": { appendAppEvent: () => {} },
+    // Usa o fs de verdade: sem isto apagaria o DashLaunch de um pendrive ligado neste computador em E: ou F:.
+    "../infrastructure/bundledDashLaunch": { removeBundledDashLaunch: async () => [] },
   });
   const platform = Object.getOwnPropertyDescriptor(process, "platform");
   Object.defineProperty(process, "platform", { ...platform, value: "win32" });

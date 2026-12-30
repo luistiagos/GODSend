@@ -151,7 +151,8 @@ function runCommand(
 
 export function isRunningAsAdmin(): Promise<boolean> {
   if (process.platform === "win32") {
-    return runCommand(system32Exe("net.exe", "net"), ["session"]).then((r) => r.code === 0);
+    // Windows may deny net.exe itself. Rejecting locked the prepare button, which does not need this answer.
+    return runCommand(system32Exe("net.exe", "net"), ["session"]).then((r) => r.code === 0, () => false);
   }
   if (process.platform === "linux") {
     return Promise.resolve(process.getuid?.() === 0);

@@ -53,6 +53,9 @@ test("summarizeChkdskExit: códigos reais do chkdsk", () => {
 test("repairDrive: sem prazo; resolve só no close, com a duração e o código real no log", async (t) => {
   const { repairDrive } = require("../../services/driveRepairService.js");
   const { windowsAnsiCodePage } = require("../../infrastructure/windowsAnsiCodePage.js");
+  // Sem isto o reparo copiava para a pasta do projeto os saves da unidade E: ligada neste computador.
+  t.mock.method(require("../../infrastructure/usbUserContentBackup.js"), "backupUsbUserProfilesAndSaves",
+    async () => ({ totalFiles: 0 }));
 
   const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform");
   if (process.platform !== "win32") Object.defineProperty(process, "platform", { value: "win32" });
@@ -382,7 +385,15 @@ test("requireCleanFileSystem: CHKDSK acusando erro bloqueia o preparo", async ()
   );
 });
 
-test("diagnoseDrive: dirty bit ativo (FSCTL_IS_VOLUME_DIRTY) marca needsRepair e Warning mesmo com volume OK", async () => {
+test("diagnoseDrive: dirty bit ativo (FSCTL_IS_VOLUME_DIRTY) marca needsRepair e Warning mesmo com volume OK", async (t) => {
+  t.mock.method(childProcess, "spawn", () => {
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter() });
+    setImmediate(() => {
+      child.stdout.emit("data", '{"FileSystem":"FAT32","HealthStatus":"Healthy","OperationalStatus":"OK"}');
+      child.emit("close", 0);
+    });
+    return child;
+  });
   const result = await diagnoseDrive("E:\\", {
     isVolumeDirty: async () => true,
     findBrokenEntries: async () => [],

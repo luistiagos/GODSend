@@ -3,6 +3,8 @@ const test = require("node:test");
 const fs = require("node:fs");
 
 const usbDevices = require("../../infrastructure/windowsUsbDeviceService.js");
+const preparedState = require("../../services/preparedDeviceState.js");
+const xboxOneSeriesState = require("../../services/xboxOneSeriesDeviceState.js");
 const {
   getActiveUsbPreparationDriveRoot,
   invalidateUsbDriveListCache,
@@ -33,6 +35,9 @@ test(
       return { dev: volume };
     });
     t.mock.method(fs.promises, "statfs", async () => ({ bavail: free, bsize: 1 }));
+    // O que ha dentro do pendrive nao importa aqui, e os dois leriam a unidade E: deste computador.
+    t.mock.method(preparedState, "detectPreparedDeviceState", async () => "sem-preparo");
+    t.mock.method(xboxOneSeriesState, "detectXboxOneSeriesDeviceState", async () => "sem-preparo");
     t.mock.method(usbDevices, "enumerateSafeWindowsUsbDevices", async () => {
       enumerations++;
       if (enumerationError) throw enumerationError;

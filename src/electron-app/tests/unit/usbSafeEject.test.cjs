@@ -7,6 +7,7 @@ const childProcess = require("node:child_process");
 const usbDevices = require("../../infrastructure/windowsUsbDeviceService.js");
 const readiness = require("../../infrastructure/backendReadiness.js");
 const settings = require("../../services/settingsService.js");
+const fileSystem = require("../../infrastructure/fileSystem.js");
 const { hasTechnicalErrorLeak } = require("../../infrastructure/userFriendlyError.js");
 
 const winOnly = { skip: process.platform !== "win32", timeout: 20_000 };
@@ -127,6 +128,23 @@ test("fallback PowerShell de ejecao em unidade sem verbo de ejecao (ex.: C:) fal
   assert.equal(result.ok, false);
   assert.ok(result.error && result.error.includes("(C:)"));
   assert.equal(hasTechnicalErrorLeak(result.error), false, `vazamento tecnico: ${result.error}`);
+});
+
+// [[electron-main-programa-negado-pelo-windows-derruba-lista-ejecao-e-botao-de-preparar_2026-12-30T00-05]]
+test("Windows nega abrir o programa do servidor: a ejecao usa o PowerShell", winOnly, async (t) => {
+  readiness.markBackendStopped();
+  usbDevices.setNativeUsbCliEnabledForTests(true);
+  t.after(() => usbDevices.setNativeUsbCliEnabledForTests(null));
+  t.mock.method(fileSystem, "getGodsendExePath", () => process.execPath);
+  // EPERM nao chega ao callback: o execFile lanca na hora.
+  t.mock.method(childProcess, "execFile", () => {
+    throw Object.assign(new Error("spawn EPERM"), { code: "EPERM" });
+  });
+  const realSpawn = childProcess.spawn;
+  t.mock.method(childProcess, "spawn", () =>
+    realSpawn(process.execPath, ["-e", "process.stdout.write('OK')"], { windowsHide: true }));
+
+  assert.deepEqual(await usbDevices.safelyEjectWindowsDrive("E:\\"), { ok: true });
 });
 
 test("safelyEjectWindowsDrive cai para PowerShell quando backend antigo devolve HTTP 404", winOnly, async (t) => {

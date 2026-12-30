@@ -182,18 +182,17 @@ function runPowerShell(
   label: string,
   learnDuration = true,
 ): Promise<string> {
-  return new Promise((resolve, reject) => {
+  let tmpDir = "";
+  return new Promise<string>((resolve, reject) => {
     // Write script to a temp file so PowerShell uses -File instead of -Command.
     // -Command has trouble parsing complex multiline scripts (hashtables, if/else
     // expressions, embedded quotes) and does not accept -ExecutionPolicy Bypass.
-    let tmpDir = "";
     let scriptPath = "";
     try {
       tmpDir = mkdtempSync(join(tmpdir(), "godsend-ps-"));
       scriptPath = join(tmpDir, "usb.ps1");
       writeFileSync(scriptPath, script, { encoding: "utf8" });
     } catch (e) {
-      if (tmpDir) try { rmSync(tmpDir, { recursive: true, force: true }); } catch {}
       reject(e);
       return;
     }
@@ -213,14 +212,10 @@ function runPowerShell(
       cancelTimeout();
       callback();
     };
-    const cleanup = () => {
-      if (tmpDir) try { rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best-effort */ }
-    };
 
     const cancelTimeout = setLoopAwareTimeout(timeoutMs, () => {
       child.kill();
       finish(() => {
-        cleanup();
         appendAppEvent("usb", `powershell (${label}) excedeu o prazo de ${timeoutMs} ms`);
         reject(usbEnumerationTimeout(timeoutMs));
       });
@@ -228,12 +223,10 @@ function runPowerShell(
     child.stdout.on("data", (data) => { stdout += data.toString(); });
     child.stderr.on("data", (data) => { stderr += data.toString(); });
     child.on("error", (error) => finish(() => {
-      cleanup();
       reject(isExecutableNotFound(error) ? new Error(powerShellMissingMessage()) : error);
     }));
     child.on("close", (code) => {
       finish(() => {
-        cleanup();
         if (code !== 0) {
           reject(new Error(stderr.trim() || "Não foi possível enumerar os dispositivos USB."));
           return;
@@ -251,6 +244,9 @@ function runPowerShell(
         resolve(stdout);
       });
     });
+  }).finally(() => {
+    // Out here so it also runs when Windows denies powershell.exe and spawn throws.
+    if (tmpDir) try { rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best-effort */ }
   });
 }
 
@@ -729,7 +725,7 @@ async function runNativeUsbViaGoCli(
     ? Math.max(NATIVE_USB_CLI_TIMEOUT_MS, perDriveTimeoutMs + 4_000)
     : NATIVE_USB_CLI_TIMEOUT_MS;
 
-  return new Promise((resolve) => {
+  return new Promise<NativeGoUsbEnumerationResponse | null>((resolve) => {
     let settled = false;
     const finish = (val: NativeGoUsbEnumerationResponse | null) => {
       if (settled) return;
@@ -785,6 +781,11 @@ async function runNativeUsbViaGoCli(
       appendAppEvent("usb", `enumeracao Win32 via CLI excedeu ${procTimeoutMs} ms`);
       finish(null);
     });
+  }).catch((err: any) => {
+    // A denied program (EPERM) makes execFile throw instead of calling back: the PowerShell fallback
+    // has to run then too.
+    appendAppEvent("usb", `enumeracao Win32 via CLI indisponivel: ${err?.message || err}`);
+    return null;
   });
 }
 
@@ -1182,7 +1183,7 @@ async function runNativeUsbEjectViaGoCli(normalizedRoot: string): Promise<Native
   }
   if (!exePath || !existsSync(exePath)) return { kind: "unavailable" };
 
-  return new Promise((resolve) => {
+  return new Promise<NativePostResult<NativeGoUsbEjectResponse>>((resolve) => {
     let settled = false;
     let stdoutPreview = "";
     const finish = (val: NativePostResult<NativeGoUsbEjectResponse>) => {
@@ -1232,6 +1233,10 @@ async function runNativeUsbEjectViaGoCli(normalizedRoot: string): Promise<Native
       appendAppEvent("usb", `ejecao Win32 via CLI excedeu ${NATIVE_USB_EJECT_TIMEOUT_MS} ms`);
       finish({ kind: "timeout" });
     });
+  }).catch((err: any) => {
+    // Same as runNativeUsbViaGoCli: a denied program throws.
+    appendAppEvent("usb", `ejecao Win32 via CLI indisponivel: ${err?.message || err}`);
+    return { kind: "unavailable" };
   });
 }
 

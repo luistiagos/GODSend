@@ -547,7 +547,7 @@ async function runNativeVerifyViaGoCli(
   }
   if (!exePath || !fs.existsSync(exePath)) return null;
 
-  return new Promise((resolve) => {
+  return new Promise<PhysicalReadbackResult | null>((resolve) => {
     let settled = false;
     let stdoutPreview = "";
     const finish = (val: PhysicalReadbackResult | null) => {
@@ -587,6 +587,11 @@ async function runNativeVerifyViaGoCli(
       appendAppEvent("BADAVATAR", `verificacao fisica Win32 via CLI excedeu ${timeoutMs} ms`);
       finish(null);
     }, timeoutMs);
+  }).catch((err: any) => {
+    // A denied program (EPERM) makes execFile throw instead of calling back. Rejecting here would skip
+    // the PowerShell reading and fall back to one that may come from the cache.
+    appendAppEvent("BADAVATAR", `verificacao fisica Win32 via CLI indisponivel: ${err?.message || err}`);
+    return null;
   });
 }
 

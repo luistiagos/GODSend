@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const Module = require("node:module");
+const childProcess = require("node:child_process");
 
 // [[electron-main-falha-no-preparo-do-pendrive-nao-chega-a-telemetria_2026-10-04T23-28]]
 function createBadAvatarHandlers(prepare, options = {}) {
@@ -17,13 +18,17 @@ function createBadAvatarHandlers(prepare, options = {}) {
     "../infrastructure/fat32Format": { resolveFat32FormatExe: () => null },
     "../services/badAvatarUsbService": {
       setUsbPreparationActive: (value) => active.push(value),
+      ...options.usbService,
     },
     "../app/window": {
       getWebContentsForPush: () => ({ isDestroyed: () => false, send: (...args) => pushed.push(args) }),
     },
-    "../services/preparationReadinessService": {},
+    "../services/preparationReadinessService": { inspectTrustedManifestReadiness: () => ({ ready: false }) },
     "../services/preparationPreviewService": {},
-    "../services/fixedBadAvatarPreparationService": { prepareFixedBadAvatarDevice: prepare },
+    "../services/fixedBadAvatarPreparationService": {
+      prepareFixedBadAvatarDevice: prepare,
+      inspectFixedPayloadReadiness: () => ({ ready: true }),
+    },
     "../infrastructure/serverLog": { appendAppEvent: (...args) => events.push(args) },
     "../infrastructure/telemetry": {
       reportError: (...args) => reports.push(args),
@@ -47,6 +52,7 @@ function createBadAvatarHandlers(prepare, options = {}) {
   return {
     prepare: (request) => handlers.get("tools:badavatar-prepare")(null, request),
     sendDiagnostics: (payload) => handlers.get("tools:send-support-diagnostics")(null, payload),
+    readiness: () => handlers.get("tools:badavatar-is-admin")(null),
     events,
     reports,
     reportsWithResult,
@@ -168,4 +174,26 @@ test("tools:send-support-diagnostics envia sem GET fallback, aplica cooldown e t
   const failed = await failH.sendDiagnostics({ area: "badavatar-usb", driveRoot: "E:\\" });
   assert.equal(failed.ok, false);
   assert.match(failed.error, /internet/i);
+});
+
+// [[electron-main-programa-negado-pelo-windows-derruba-lista-ejecao-e-botao-de-preparar_2026-12-30T00-05]]
+// A tela so libera o botao com esta resposta; sem ela dizia que o preparo "nao esta disponivel nesta versao".
+test("tools:badavatar-is-admin: Windows nega abrir o net.exe e o preparo continua liberado", {
+  skip: process.platform !== "win32",
+}, async (t) => {
+  const denied = [];
+  t.mock.method(childProcess, "spawn", (exe) => {
+    denied.push(path.win32.basename(exe));
+    throw Object.assign(new Error("spawn EPERM"), { code: "EPERM" });
+  });
+  const { formatRequiresElevation, isBadAvatarPreparationEnabled, isRunningAsAdmin } =
+    require("../../services/badAvatarUsbService.js");
+  const h = createBadAvatarHandlers(async () => {}, {
+    usbService: { formatRequiresElevation, isBadAvatarPreparationEnabled, isRunningAsAdmin },
+  });
+
+  const answer = await h.readiness();
+  assert.deepEqual(denied, ["net.exe"]);
+  assert.equal(answer.isAdmin, false);
+  assert.equal(answer.preparationEnabled, true);
 });

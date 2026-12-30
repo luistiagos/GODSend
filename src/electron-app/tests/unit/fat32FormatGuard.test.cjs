@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
+const childProcess = require("node:child_process");
+const { spawnSync } = childProcess;
 
 const fs = require("node:fs");
 const os = require("node:os");
@@ -9,6 +10,7 @@ const path = require("node:path");
 const {
   buildElevationScript,
   buildGuardedWindowsFat32Script,
+  formatVolumeFat32,
   readDiskpartRescanRecovery,
   readFormattedPartitionBytes,
   readLogTail,
@@ -1129,6 +1131,27 @@ test("Invoke-StorageQuery com jobs de verdade: devolve a resposta, repassa o err
     erro: "CmdletizationQuery_NotFound_InterfaceAlias,Get-DnsClient",
     preso: "sem resposta do Windows em 30 s",
   });
+});
+
+// [[electron-main-programa-negado-pelo-windows-derruba-lista-ejecao-e-botao-de-preparar_2026-12-30T00-05]]
+test("formatacao concluida nao vira erro quando o Windows nega o PowerShell que so fecha as janelas do Explorer", {
+  skip: process.platform !== "win32",
+}, async (t) => {
+  const realSpawn = childProcess.spawn;
+  let opened = 0;
+  t.mock.method(childProcess, "spawn", (_exe, args) => {
+    if (++opened === 2) throw Object.assign(new Error("spawn EPERM"), { code: "EPERM" });
+    // A janela de permissao foi aceita e o script elevado terminou bem: log gravado e codigo 0.
+    const ps1Path = args.at(-1).match(/'-File','([^']+)'/)[1];
+    fs.writeFileSync(`${ps1Path}.log`, "Particao final: 62518624256 bytes\r\n");
+    return realSpawn(process.execPath, ["-e", "console.log(0)"], { windowsHide: true });
+  });
+
+  assert.deepEqual(
+    await formatVolumeFat32("Q:\\", () => {}, "BADAVATAR", validGuard),
+    { partitionBytes: 62_518_624_256 },
+  );
+  assert.equal(opened, 2);
 });
 
 test("a validacao do alvo termina antes de qualquer comando que apaga", () => {

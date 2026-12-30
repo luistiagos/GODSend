@@ -1168,12 +1168,13 @@ async function formatWindowsFat32(
     `  }`,
     `} catch {}`,
   ].join("\r\n");
+  // Best effort: the drive is already formatted, so failing to close windows is not a failure.
   await runCommand(powerShellExe(), [
     "-NoProfile",
     "-NonInteractive",
     "-Command",
     closeScript,
-  ]);
+  ]).catch(() => {});
   return { partitionBytes };
 }
 
