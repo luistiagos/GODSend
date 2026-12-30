@@ -388,6 +388,18 @@ Utilize as respostas prontas abaixo para enviar diretamente ao cliente quando el
 
 ---
 
+#### ❓ 13. "Já coloquei o jogo no pendrive, como copio ele para o HD interno do Xbox 360 (sem PC e sem celular)?"
+
+> **⚠️ Atenção do atendente:** **nunca** oriente copiar um jogo de `Usb0` para `Hdd1` pelo **File Manager Plus via FTP no celular** (pelo Wi-Fi é lento e costuma cair em jogos grandes). O caminho oficial é pelo **File Manager nativo da própria Aurora na TV**, 100% offline.
+
+> **Resposta Pronta:**
+> *"Dá para copiar direto na TV pela própria Aurora usando só o controle — sem PC, sem celular e sem internet! Fizemos esse vídeo passo a passo mostrando cada botão na tela:*
+> *https://emulators.digitalstoregames.com/guias/xbox360/videos/tutorial-xbox360-aurora-copiar-pendrive-hd.mp4*
+>
+> *Resumo rápido no controle: na Aurora aperte **Back** ➔ **File Manager** ➔ **Usb0** ➔ **games** (ou `Content\0000000000000000`), marque a pasta do jogo com **X**, aperte a **seta para a esquerda** ➔ ícone de **Copiar** (duas folhas) ➔ **A**; depois aperte **RB**, abra **Hdd1** ➔ **Games** (ou crie com o 1º ícone **Nova Pasta +**), **seta para a esquerda** ➔ ícone de **Colar** (prancheta) ➔ **A** ➔ **Yes** e aguarde 100%. No fim, volte à Aurora (**B**), aperte **Start** ➔ **Content** ➔ **Manage Paths** (adicione `Hdd1\Games` com **Y** em Select e **Save**, se ainda não estiver) ➔ **Scan Now**!"*
+
+---
+
 ## 📌 MÓDULO 6: Resumo de Decisão Rápida para o Atendente (Cheat Sheet)
 
 ```
