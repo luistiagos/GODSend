@@ -3,7 +3,7 @@
 
 Gerado em 2026-12-30. O estado de cada demanda é a pasta dela (`docs/<tipo>/<estado>/<id>/`). A **idade** conta os dias desde o primeiro commit do doc da demanda, seguindo as mudanças de pasta, ou desde a data com que o id começa ou termina, se for mais antiga. As tasks de cada demanda estão no `README.md` dela.
 
-153 demandas: 5 em aberto, 6 em implementado, 8 em testado, 84 em no-ar, 43 em concluido, 6 em bloqueado, 1 em descartado. 59 tasks: 59 em no-ar.
+155 demandas: 5 em aberto, 6 em implementado, 2 em testado, 92 em no-ar, 43 em concluido, 6 em bloqueado, 1 em descartado. 59 tasks: 59 em no-ar.
 
 ## aberto (5)
 
@@ -30,22 +30,16 @@ _toda task de implementação concluída e integrada no ramo principal; falta a 
 | 14d | bug | [publicacao-build-and-upload-republica-o-mesmo-numero-de-versao_2026-12-16T16-33](bugs/implementado/publicacao-build-and-upload-republica-o-mesmo-numero-de-versao_2026-12-16T16-33/README.md) | 0 tasks: pasta escolhida à mão (movido_por: pipeline - 2026-12-18 - "fix feito fora do motor: 39ef2e78") |
 | 12d | bug | [aurora-vazia-no-primeiro-boot-de-pendrive-preparado-pelo-celular-com-o-zip-badavatar_2026-12-16T23-55](bugs/implementado/aurora-vazia-no-primeiro-boot-de-pendrive-preparado-pelo-celular-com-o-zip-badavatar_2026-12-16T23-55/README.md) | 0 tasks: pasta escolhida à mão (movido_por: agente - 2026-12-21 - "Correcao implementada para H1 (ready-to-play-v10 sem dependencia da pasta oculta .xbox-downloader/ no console + gerador npm run build:badavatar:zip); resta republicar badavatar-1.3.zip e validar em console real") |
 
-## testado (8)
+## testado (2)
 
 _a Aceitação passou; falta publicar._
 
 | idade | tipo | demanda | tasks |
 |---:|---|---|---|
-| 4d | bug | [backend-testes-go-enviam-erros-falsos-para-a-telemetria-de-producao_2026-12-23T13-36](bugs/testado/backend-testes-go-enviam-erros-falsos-para-a-telemetria-de-producao_2026-12-23T13-36/README.md) | 0 tasks: nenhuma evidência no git sustenta a pasta `testado/` (o `validar` reprova) |
-| 4d | bug | [badavatar-diskpart-responde-disco-invalido-ao-recriar-a-particao-investigacao_2026-12-23T13-36](bugs/testado/badavatar-diskpart-responde-disco-invalido-ao-recriar-a-particao-investigacao_2026-12-23T13-36/README.md) | 0 tasks: nenhuma evidência no git sustenta a pasta `testado/` (o `validar` reprova) |
-| 4d | bug | [catalogo-riddick-assault-on-dark-athena-sem-cabecalho-god-nunca-instala_2026-12-23T13-36](bugs/testado/catalogo-riddick-assault-on-dark-athena-sem-cabecalho-god-nunca-instala_2026-12-23T13-36/README.md) | 0 tasks: nenhuma evidência no git sustenta a pasta `testado/` (o `validar` reprova) |
-| 4d | bug | [pipeline-downloads-corrompidos-em-serie-em-fontes-diferentes-investigacao_2026-12-23T13-36](bugs/testado/pipeline-downloads-corrompidos-em-serie-em-fontes-diferentes-investigacao_2026-12-23T13-36/README.md) | 0 tasks: nenhuma evidência no git sustenta a pasta `testado/` (o `validar` reprova) |
-| 4d | bug | [pipeline-fila-baixa-o-jogo-inteiro-sem-conferir-se-o-destino-esta-ligado_2026-12-23T13-36](bugs/testado/pipeline-fila-baixa-o-jogo-inteiro-sem-conferir-se-o-destino-esta-ligado_2026-12-23T13-36/README.md) | 0 tasks: nenhuma evidência no git sustenta a pasta `testado/` (o `validar` reprova) |
-| 4d | bug | [pipeline-ia-baixa-pacote-xbla-ou-pasta-e-falha-com-no-iso-found_2026-12-23T13-36](bugs/testado/pipeline-ia-baixa-pacote-xbla-ou-pasta-e-falha-com-no-iso-found_2026-12-23T13-36/README.md) | 0 tasks: nenhuma evidência no git sustenta a pasta `testado/` (o `validar` reprova) |
-| 4d | bug | [renderer-preparo-escolhe-primeiro-usb-sem-avisar-que-ha-dois_2026-12-23T11-45](bugs/testado/renderer-preparo-escolhe-primeiro-usb-sem-avisar-que-ha-dois_2026-12-23T11-45/README.md) | 0 tasks: nenhuma evidência no git sustenta a pasta `testado/` (o `validar` reprova) |
-| 1d | bug | [xbox-one-series-preparo-para-quando-o-windows-nao-devolve-a-particao-da-letra_2026-12-29T17-20](bugs/testado/xbox-one-series-preparo-para-quando-o-windows-nao-devolve-a-particao-da-letra_2026-12-29T17-20/README.md) | 0 tasks: nenhuma evidência no git sustenta a pasta `testado/` (o `validar` reprova) |
+| 0d | bug | [electron-main-programa-negado-pelo-windows-derruba-lista-ejecao-e-botao-de-preparar_2026-12-30T00-05](bugs/testado/electron-main-programa-negado-pelo-windows-derruba-lista-ejecao-e-botao-de-preparar_2026-12-30T00-05/README.md) | 0 tasks: pasta escolhida à mão (movido_por: agente - 2026-12-30 - "corrigido e testado fora do motor na 2.12.171; falta publicar") |
+| 0d | bug | [testes-reparo-de-unidade-le-e-copia-saves-de-um-pendrive-real-em-e_2026-12-29T22-05](bugs/testado/testes-reparo-de-unidade-le-e-copia-saves-de-um-pendrive-real-em-e_2026-12-29T22-05/README.md) | 0 tasks: pasta escolhida à mão (movido_por: agente - 2026-12-30 - "corrigido e testado fora do motor na 2.12.171; falta publicar") |
 
-## no-ar (84)
+## no-ar (92)
 
 _a versão publicada contém a solução; espera o fechamento (a medida do caso ou o dono)._
 
@@ -132,9 +126,17 @@ _a versão publicada contém a solução; espera o fechamento (a medida do caso 
 | 15d | bug | [electron-renderer-tela-branca-travada-na-abertura_2026-12-14T23-29](bugs/no-ar/electron-renderer-tela-branca-travada-na-abertura_2026-12-14T23-29/README.md) | 3/3 |
 | 9d | bug | [electron-renderer-busca-automatica-diz-que-o-ftp-recusou-as-credenciais-para-qualquer-falha_2026-12-21T16-19](bugs/no-ar/electron-renderer-busca-automatica-diz-que-o-ftp-recusou-as-credenciais-para-qualquer-falha_2026-12-21T16-19/README.md) | 0 tasks: levada pelo gerador (movido_por: gerador - 2026-12-30 - "publicado/2.12.168 contem o movimento para testado/ e os commits que citam a demanda") |
 | 8d | manutenção | [confiabilidade-preparo-usb-verificacao-fisica-e-abertura_2026-12-22](manutencao/no-ar/confiabilidade-preparo-usb-verificacao-fisica-e-abertura_2026-12-22/README.md) | 0 tasks: levada pelo gerador (movido_por: gerador - 2026-12-30 - "publicado/2.12.168 contem o movimento para testado/ e os commits que citam a demanda") |
+| 4d | bug | [backend-testes-go-enviam-erros-falsos-para-a-telemetria-de-producao_2026-12-23T13-36](bugs/no-ar/backend-testes-go-enviam-erros-falsos-para-a-telemetria-de-producao_2026-12-23T13-36/README.md) | 0 tasks: pasta escolhida à mão (movido_por: agente - 2026-12-30 - "publicado/2.12.168 contem a correcao (7d17a08d); movido com a autorizacao do dono") |
+| 4d | bug | [badavatar-diskpart-responde-disco-invalido-ao-recriar-a-particao-investigacao_2026-12-23T13-36](bugs/no-ar/badavatar-diskpart-responde-disco-invalido-ao-recriar-a-particao-investigacao_2026-12-23T13-36/README.md) | 0 tasks: pasta escolhida à mão (movido_por: agente - 2026-12-30 - "publicado/2.12.168 contem a correcao (7d17a08d); movido com a autorizacao do dono") |
+| 4d | bug | [catalogo-riddick-assault-on-dark-athena-sem-cabecalho-god-nunca-instala_2026-12-23T13-36](bugs/no-ar/catalogo-riddick-assault-on-dark-athena-sem-cabecalho-god-nunca-instala_2026-12-23T13-36/README.md) | 0 tasks: pasta escolhida à mão (movido_por: agente - 2026-12-30 - "publicado/2.12.168 contem a correcao (7d17a08d); movido com a autorizacao do dono") |
+| 4d | bug | [pipeline-downloads-corrompidos-em-serie-em-fontes-diferentes-investigacao_2026-12-23T13-36](bugs/no-ar/pipeline-downloads-corrompidos-em-serie-em-fontes-diferentes-investigacao_2026-12-23T13-36/README.md) | 0 tasks: pasta escolhida à mão (movido_por: agente - 2026-12-30 - "publicado/2.12.168 contem a correcao (7d17a08d); movido com a autorizacao do dono") |
+| 4d | bug | [pipeline-fila-baixa-o-jogo-inteiro-sem-conferir-se-o-destino-esta-ligado_2026-12-23T13-36](bugs/no-ar/pipeline-fila-baixa-o-jogo-inteiro-sem-conferir-se-o-destino-esta-ligado_2026-12-23T13-36/README.md) | 0 tasks: pasta escolhida à mão (movido_por: agente - 2026-12-30 - "publicado/2.12.168 contem a correcao (7d17a08d); movido com a autorizacao do dono") |
+| 4d | bug | [pipeline-ia-baixa-pacote-xbla-ou-pasta-e-falha-com-no-iso-found_2026-12-23T13-36](bugs/no-ar/pipeline-ia-baixa-pacote-xbla-ou-pasta-e-falha-com-no-iso-found_2026-12-23T13-36/README.md) | 0 tasks: pasta escolhida à mão (movido_por: agente - 2026-12-30 - "publicado/2.12.168 contem a correcao (7d17a08d); movido com a autorizacao do dono") |
+| 4d | bug | [renderer-preparo-escolhe-primeiro-usb-sem-avisar-que-ha-dois_2026-12-23T11-45](bugs/no-ar/renderer-preparo-escolhe-primeiro-usb-sem-avisar-que-ha-dois_2026-12-23T11-45/README.md) | 0 tasks: pasta escolhida à mão (movido_por: agente - 2026-12-30 - "publicado/2.12.168 contem a correcao (7d17a08d); movido com a autorizacao do dono") |
 | 1d | bug | [badavatar-formatar-antes-falha-porque-o-windows-nao-devolve-a-particao-da-letra_2026-12-29T02-00](bugs/no-ar/badavatar-formatar-antes-falha-porque-o-windows-nao-devolve-a-particao-da-letra_2026-12-29T02-00/README.md) | 0 tasks: levada pelo gerador (movido_por: gerador - 2026-12-30 - "publicado/2.12.170 contem o movimento para testado/ e os commits que citam a demanda") |
 | 1d | bug | [badavatar-preparo-para-em-spawn-eperm-quando-o-windows-nega-abrir-o-chkdsk_2026-12-29T11-04](bugs/no-ar/badavatar-preparo-para-em-spawn-eperm-quando-o-windows-nega-abrir-o-chkdsk_2026-12-29T11-04/README.md) | 0 tasks: levada pelo gerador (movido_por: gerador - 2026-12-30 - "publicado/2.12.170 contem o movimento para testado/ e os commits que citam a demanda") |
 | 1d | bug | [xbox-one-series-oferece-disco-montado-como-sem-letra-e-deixa-formatar_2026-12-29T18-06](bugs/no-ar/xbox-one-series-oferece-disco-montado-como-sem-letra-e-deixa-formatar_2026-12-29T18-06/README.md) | 0 tasks: pasta escolhida à mão (movido_por: agente - 2026-12-30 - "publicado/2.12.170 contem a correcao (2700f4b9); falta a prova com um HD formatado pelo proprio Xbox") |
+| 1d | bug | [xbox-one-series-preparo-para-quando-o-windows-nao-devolve-a-particao-da-letra_2026-12-29T17-20](bugs/no-ar/xbox-one-series-preparo-para-quando-o-windows-nao-devolve-a-particao-da-letra_2026-12-29T17-20/README.md) | 0 tasks: pasta escolhida à mão (movido_por: agente - 2026-12-30 - "publicado/2.12.170 contem a correcao (4052b0e6); movido com a autorizacao do dono") |
 
 ## concluido (43)
 

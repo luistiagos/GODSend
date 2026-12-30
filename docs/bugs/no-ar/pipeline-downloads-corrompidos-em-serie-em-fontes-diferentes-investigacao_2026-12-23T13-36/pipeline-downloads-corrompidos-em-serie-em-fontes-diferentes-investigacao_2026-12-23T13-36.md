@@ -1,3 +1,7 @@
+---
+movido_por: agente - 2026-12-30 - "publicado/2.12.168 contem a correcao (7d17a08d); movido com a autorizacao do dono"
+versao_minima: 2.12.168
+---
 # Bug: downloads chegam corrompidos em série, em fontes e formatos diferentes (investigação)
 
 - **Detectado em:** 2026-12-23 13:36 (UTC-3) (telemetria de produção)

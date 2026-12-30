@@ -1,5 +1,7 @@
 ---
 fecha_por: dono
+movido_por: agente - 2026-12-30 - "publicado/2.12.168 contem a correcao (7d17a08d); movido com a autorizacao do dono"
+versao_minima: 2.12.168
 ---
 # Bug: com dois dispositivos USB no PC, a tela de preparo escolhe sozinha o primeiro permitido e não avisa; o cliente prepara um e leva o outro ao Xbox
 

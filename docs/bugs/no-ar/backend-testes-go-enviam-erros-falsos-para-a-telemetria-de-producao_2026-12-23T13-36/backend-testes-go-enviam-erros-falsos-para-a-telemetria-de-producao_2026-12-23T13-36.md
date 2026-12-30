@@ -1,5 +1,7 @@
 ---
 casador: {texto: "IA service not initialized", componente: "xbox-360-companion/pipeline"}
+movido_por: agente - 2026-12-30 - "publicado/2.12.168 contem a correcao (7d17a08d); movido com a autorizacao do dono"
+versao_minima: 2.12.168
 ---
 
 # Bug: os testes Go do backend enviam erros falsos para a telemetria de produção

@@ -1,5 +1,7 @@
 ---
 fecha_por: dono
+movido_por: agente - 2026-12-30 - "publicado/2.12.170 contem a correcao (4052b0e6); movido com a autorizacao do dono"
+versao_minima: 2.12.170
 ---
 # Bug: o preparo do pendrive/HD para Xbox One/Series para quando o Windows não devolve a partição da letra, sem nova tentativa e com orientação errada na tela
 
@@ -135,7 +137,7 @@ Cuidados ao reaproveitar:
 **O que fazer:** tarefas 1 a 4. Testes em `ntfsXboxFormat.test.cjs`, com o script gerado inteiro rodando no PowerShell 5.1 e todas as chamadas externas
 trocadas por dublês; texto da tela em `userFriendlyError.test.cjs`.
 
-## Correção (2026-12-29, 2.12.169, sem publicação)
+## Correção (2026-12-29, 2.12.169, publicada na 2.12.170)
 
 - `fat32Format.ts::TARGET_PARTITION_LOOKUP_PS`: `Get-TargetPartition` e `Write-MissingPartitionDiagnostics` saíram do script FAT32 para este trecho, que os dois
   scripts usam. `Get-TargetPartition` também busca pelo número do disco. Sem GUID, o diagnóstico diz "sem GUID para procurar".

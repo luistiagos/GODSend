@@ -1,3 +1,7 @@
+---
+movido_por: agente - 2026-12-30 - "publicado/2.12.168 contem a correcao (7d17a08d); movido com a autorizacao do dono"
+versao_minima: 2.12.168
+---
 # Bug: diskpart responde "O disco especificado não é válido" para um disco que o app acabou de validar (investigação)
 
 - **Detectado em:** 2026-12-23 13:36 (UTC-3) (telemetria de produção)

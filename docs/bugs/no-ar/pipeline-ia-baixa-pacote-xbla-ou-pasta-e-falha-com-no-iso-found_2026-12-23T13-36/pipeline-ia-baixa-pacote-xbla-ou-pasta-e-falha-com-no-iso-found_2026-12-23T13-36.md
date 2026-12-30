@@ -1,5 +1,7 @@
 ---
 casador: {texto: "Extract failed: no .iso found in archive", componente: "xbox-360-companion/pipeline"}
+movido_por: agente - 2026-12-30 - "publicado/2.12.168 contem a correcao (7d17a08d); movido com a autorizacao do dono"
+versao_minima: 2.12.168
 ---
 
 # Bug: o Internet Archive entrega um pacote XBLA ou uma pasta de jogo, o app só procura ISO e falha com "no .iso found in archive"

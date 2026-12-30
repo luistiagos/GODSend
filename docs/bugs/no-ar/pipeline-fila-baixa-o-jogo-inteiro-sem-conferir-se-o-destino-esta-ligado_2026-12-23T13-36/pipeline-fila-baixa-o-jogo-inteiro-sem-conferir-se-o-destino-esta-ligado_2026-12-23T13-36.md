@@ -1,3 +1,7 @@
+---
+movido_por: agente - 2026-12-30 - "publicado/2.12.168 contem a correcao (7d17a08d); movido com a autorizacao do dono"
+versao_minima: 2.12.168
+---
 # Bug: com o pendrive/HD desligado ou trocado, a fila baixa cada jogo inteiro e só então falha, um atrás do outro
 
 - **Detectado em:** 2026-12-23 13:36 (UTC-3) (telemetria de produção)
