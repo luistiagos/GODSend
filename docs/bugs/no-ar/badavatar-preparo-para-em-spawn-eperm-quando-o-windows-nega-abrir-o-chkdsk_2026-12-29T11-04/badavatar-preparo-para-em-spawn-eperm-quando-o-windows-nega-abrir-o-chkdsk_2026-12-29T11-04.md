@@ -1,7 +1,8 @@
 ---
 fecha_por: prova
 casador: {texto: "spawn EPERM", componente: "xbox-360-companion/electron-main"}
-movido_por: agente - 2026-12-29 - "Correcao da 2.12.169 completada na 2.12.170 (reg.exe negado); testes verdes, falta publicar"
+movido_por: gerador - 2026-12-30 - "publicado/2.12.170 contem o movimento para testado/ e os commits que citam a demanda"
+versao_minima: 2.12.170
 ---
 # Bug: o preparo sem formatar para em "spawn EPERM" quando o Windows nega abrir o CHKDSK, uma checagem que deveria ser ignorada
 

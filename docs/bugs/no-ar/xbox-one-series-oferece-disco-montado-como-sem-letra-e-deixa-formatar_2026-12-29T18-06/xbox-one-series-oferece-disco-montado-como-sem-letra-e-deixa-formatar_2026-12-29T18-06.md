@@ -1,5 +1,7 @@
 ---
 fecha_por: dono
+movido_por: agente - 2026-12-30 - "publicado/2.12.170 contem a correcao (2700f4b9); falta a prova com um HD formatado pelo proprio Xbox"
+versao_minima: 2.12.170
 ---
 # Bug: quando o Windows não devolve a partição, o Xbox One/Series pode oferecer um disco montado como "sem letra" e deixa formatar
 
@@ -97,7 +99,7 @@ Cuidado: um disco novo ou formatado pelo Xbox não tem partição visível, e "n
 2. `xboxOneSeriesUsbService.ts`: a lista consulta o Win32 e tira os discos das unidades montadas; a revalidação do preparo faz o mesmo com enumeração nova. Testes em
    `xboxOneSeriesUsbService.test.cjs` (novo).
 
-## Correção (2026-12-29, 2.12.170, sem publicação)
+## Correção (2026-12-29, 2.12.170, publicada em 2026-12-29)
 
 - `ntfsXboxFormat.ts::WIN32_DISK_LETTERS_PS`: função `Get-Win32DiskLetters`, que busca as letras de um disco pelo Win32. O script elevado e a lista usam a mesma.
 - **Script elevado:** atualiza o cache antes do `Get-Disk`. Se o `Get-Partition` não achar letra, pergunta ao Win32. Letra achada ou consulta com erro param antes do

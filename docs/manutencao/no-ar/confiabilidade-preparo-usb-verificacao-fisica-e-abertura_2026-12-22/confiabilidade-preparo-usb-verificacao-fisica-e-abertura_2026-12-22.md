@@ -1,6 +1,7 @@
 ---
 fecha_por: dono
-movido_por: agente - 2026-12-24 - "Movido do backlog a pedido do dono: 3 blocos (A+B+C) implementados e validados localmente na v2.12.167 (Go, builds x64/ia32, test:safety e Electron E2E verdes); aguarda commit e publicacao"
+movido_por: gerador - 2026-12-30 - "publicado/2.12.168 contem o movimento para testado/ e os commits que citam a demanda"
+versao_minima: 2.12.168
 ---
 # Confiabilidade do preparo USB, verificação física nativa, `Testar Capacidade` real e abertura limpa
 

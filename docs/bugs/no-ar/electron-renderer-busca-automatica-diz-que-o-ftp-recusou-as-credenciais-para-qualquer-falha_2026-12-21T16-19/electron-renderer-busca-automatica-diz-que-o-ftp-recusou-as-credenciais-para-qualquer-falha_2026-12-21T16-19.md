@@ -1,6 +1,7 @@
 ---
 fecha_por: dono
-movido_por: agente - 2026-12-23 - "Correcao T1-T4 da v2.12.163 revisada e endurecida na v2.12.167 (credenciais/scriptsPath salvos preservados sem restart, telemetria sem vazar DIR/FILE ou usuario customizado, list_failed x not_xbox, QUIT+FIN polido, banner multi-linha >256 bytes, normalizacao IP:21); Go, 695 unit e 2 suites Electron E2E verdes"
+movido_por: gerador - 2026-12-30 - "publicado/2.12.168 contem o movimento para testado/ e os commits que citam a demanda"
+versao_minima: 2.12.168
 ---
 # Bug: "Conexão Automática de Rede" diz que o FTP "recusou as credenciais padrão" para qualquer falha do teste, sem o motivo real, e conecta no primeiro IP com a porta 21 aberta sem conferir se é o Xbox
 

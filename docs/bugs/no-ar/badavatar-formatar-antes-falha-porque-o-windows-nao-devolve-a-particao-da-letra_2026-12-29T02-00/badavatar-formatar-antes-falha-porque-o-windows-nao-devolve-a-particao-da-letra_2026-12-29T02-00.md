@@ -1,6 +1,7 @@
 ---
 fecha_por: dono
-movido_por: agente - 2026-12-29 - "Correcao da 2.12.169 revisada e ajustada na 2.12.170 (prazo nas consultas de armazenamento); testes verdes, falta publicar"
+movido_por: gerador - 2026-12-30 - "publicado/2.12.170 contem o movimento para testado/ e os commits que citam a demanda"
+versao_minima: 2.12.170
 ---
 # Bug: "Formatar antes" para antes de começar porque o Windows mostra a unidade E: mas não devolve a partição dela
 

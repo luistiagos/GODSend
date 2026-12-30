@@ -1,5 +1,6 @@
 ---
-movido_por: triagem - 2026-12-23 - "Bug corrigido que volta: conferir a versao do cliente e reabrir"
+movido_por: gerador - 2026-12-30 - "publicado/2.12.168 contem o movimento para testado/ e os commits que citam a demanda"
+versao_minima: 2.12.168
 ---
 # Bug: a atualização in-app nunca chega à versão nova — o script desiste de sobrescrever o `.exe` e reabre a versão antiga, sem log nem aviso
 
