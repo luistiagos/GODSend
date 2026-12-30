@@ -130,6 +130,18 @@ export function readNtfsFinalPartitionStyle(log: string): string | undefined {
 }
 
 /**
+ * Letras montadas num disco pelo provedor CIMWin32, que não passa pelo Storage Management. O Get-Partition
+ * responde vazio tanto para um disco sem letra (HD formatado pelo Xbox) quanto para um disco montado que ele
+ * não está enxergando (chamado #687); esta segunda via separa os dois. Lança quando a consulta falha: sem
+ * resposta não há prova de que o disco está sem letra.
+ */
+export const WIN32_DISK_LETTERS_PS = String.raw`function Get-Win32DiskLetters([int]$diskNumber, [int]$timeoutSec = 20) {
+  foreach ($part in @(Get-CimInstance -ClassName Win32_DiskPartition -Filter "DiskIndex=$diskNumber" -OperationTimeoutSec $timeoutSec -ErrorAction Stop)) {
+    Get-CimAssociatedInstance -InputObject $part -ResultClassName Win32_LogicalDisk -OperationTimeoutSec $timeoutSec -ErrorAction Stop | ForEach-Object { $_.DeviceID }
+  }
+}`;
+
+/**
  * Constrói o script PowerShell elevado de preparo NTFS + ACLs para Xbox One / Series (Xenia).
  * Exportado puro para testes unitários auditarem guardas de segurança, SIDs e MBR/GPT.
  */
@@ -189,6 +201,16 @@ export function buildGuardedWindowsNtfsXeniaScript(options: NtfsXeniaScriptOptio
   $expectedDiskBytes = [int64]${guard.expectedDiskBytes}
   $expectedUid = '${escapedUid}'
   $expectedSerial = '${escapedSerial}'
+  # Antes do Get-Disk: identidade, tamanho e partições saem todos do mesmo cache. Com prazo, porque o Storage
+  # Management pode travar depois de uma queda de USB e ninguém encerra este script de fora.
+  try {
+    $refresh = Update-HostStorageCache -AsJob -ErrorAction Stop
+    if (-not (Wait-Job $refresh -Timeout 30)) { throw 'sem resposta do Windows em 30 s' }
+    Receive-Job $refresh -ErrorAction Stop
+  } catch {
+    "Update-HostStorageCache falhou: $($_.Exception.Message)" | Out-File -FilePath $log -Append -Encoding utf8
+  }
+  Start-Sleep -Seconds 2
   $disk = Get-Disk -Number $diskNo -ErrorAction Stop
   if ($diskNo -eq 0 -or $disk.BusType -ne 'USB' -or $disk.IsBoot -or $disk.IsSystem) {
     throw "O destino não é um disco USB externo seguro (disco=$diskNo, barramento=$($disk.BusType))."
@@ -204,9 +226,12 @@ export function buildGuardedWindowsNtfsXeniaScript(options: NtfsXeniaScriptOptio
   if ([Math]::Abs([double]$disk.Size - [double]$expectedDiskBytes) -gt $tolerance) {
     throw "A capacidade do disco USB #$diskNo mudou antes da formatação."
   }
-  $existingMounted = @(Get-Partition -DiskNumber $diskNo -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter })
+  $existingMounted = @(Get-Partition -DiskNumber $diskNo -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter } | ForEach-Object { "$($_.DriveLetter):" })
+  if ($existingMounted.Count -eq 0) {
+    $existingMounted = @(Get-Win32DiskLetters $diskNo | ForEach-Object { "$_ (so o Win32 devolveu)" })
+  }
   if ($existingMounted.Count -gt 0) {
-    throw "O disco USB #$diskNo já possui letra montada; atualize a lista e selecione-o pela letra."
+    throw "O disco USB #$diskNo já possui letra montada: $($existingMounted -join ', '). Atualize a lista e selecione-o pela letra."
   }
   "Disco USB sem letra validado: $diskNo ($($disk.FriendlyName), $($disk.Size) bytes)" | Out-File -FilePath $log -Append -Encoding utf8
 `;
@@ -235,6 +260,8 @@ function Get-ValidatedVolumeGuid() {
 }
 
 ${TARGET_PARTITION_LOOKUP_PS}
+
+${WIN32_DISK_LETTERS_PS}
 
 function Close-ExplorerWindows([string]$drvLetter) {
   if (-not $drvLetter) { return }

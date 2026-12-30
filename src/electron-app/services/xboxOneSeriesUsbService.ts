@@ -3,6 +3,7 @@ import { spawn } from "child_process";
 import fs from "fs";
 import {
   executeWindowsNtfsXeniaSetup,
+  WIN32_DISK_LETTERS_PS,
   type NtfsXeniaTarget,
 } from "../infrastructure/ntfsXboxFormat";
 import {
@@ -19,6 +20,7 @@ import {
   type XeniaPreparationReceipt,
 } from "../infrastructure/xeniaPreparationReceipt";
 import {
+  enumerateSafeWindowsUsbDevices,
   readWindowsUsbDiskLayout,
   requireSafeWindowsUsbTarget,
 } from "../infrastructure/windowsUsbDeviceService";
@@ -127,6 +129,7 @@ function runPowerShell(script: string, timeoutMs = 12_000): Promise<{ code: numb
 export async function listUnassignedXboxUsbDisks(): Promise<UnassignedXboxUsbDisk[]> {
   if (process.platform !== "win32") return [];
   const script = String.raw`$ErrorActionPreference = 'SilentlyContinue'
+${WIN32_DISK_LETTERS_PS}
 $rows = @()
 $disks = @(Get-Disk | Where-Object {
   $_.BusType -eq 'USB' -and $_.Number -ne 0 -and -not $_.IsBoot -and -not $_.IsSystem -and $_.Size -ge 1073741824
@@ -135,6 +138,8 @@ foreach ($d in $disks) {
   $parts = @(Get-Partition -DiskNumber $d.Number -ErrorAction SilentlyContinue)
   $mounted = @($parts | Where-Object { $_.DriveLetter })
   if ($mounted.Count -gt 0) { continue }
+  # 5 s: um disco que trava a consulta sai sozinho da lista, antes que o prazo dela derrube todos.
+  $win32Letters = try { @(Get-Win32DiskLetters $d.Number 5) -join ', ' } catch { "erro: $($_.Exception.Message)" }
   $rows += [PSCustomObject]@{
     diskNumber = [int]$d.Number
     friendlyName = [string]$d.FriendlyName
@@ -146,18 +151,31 @@ foreach ($d in $disks) {
     operationalStatus = [string]$d.OperationalStatus
     isOffline = [bool]$d.IsOffline
     isReadOnly = [bool]$d.IsReadOnly
+    win32Letters = [string]$win32Letters
   }
 }
 ConvertTo-Json -InputObject @($rows) -Compress -Depth 3`;
 
   try {
     const res = await runPowerShell(script, 12_000);
-    if (res.code !== 0 || !res.stdout.trim()) return [];
+    if (res.code !== 0 || !res.stdout.trim()) {
+      appendAppEvent("xenia-usb", `lista de discos USB sem letra indisponivel (codigo ${res.code}): ${res.stderr.trim().slice(0, 300)}`);
+      return [];
+    }
     const parsed = JSON.parse(res.stdout.trim());
     const list = Array.isArray(parsed) ? parsed : [parsed];
     return list
       .filter((item) => item && Number.isInteger(Number(item.diskNumber)) && Number(item.diskNumber) > 0)
       .filter((item) => Boolean(String(item.diskUniqueId || "").trim() || String(item.serialNumber || "").trim()))
+      .filter((item) => {
+        // Sem a confirmação do Win32 o disco não é oferecido: aqui ele seria apagado.
+        if (!item.win32Letters) return true;
+        appendAppEvent(
+          "xenia-usb",
+          `disco #${item.diskNumber} fora da lista dos sem letra: o Get-Partition nao devolveu letra e o Win32 respondeu ${item.win32Letters}`,
+        );
+        return false;
+      })
       .map((item) => ({
         diskNumber: Number(item.diskNumber),
         friendlyName: String(item.friendlyName || "HD/Pendrive USB sem letra").trim(),
@@ -176,6 +194,23 @@ ConvertTo-Json -InputObject @($rows) -Compress -Depth 3`;
   }
 }
 
+/**
+ * Tira dos "sem letra" os discos que têm unidade montada. O número vem da enumeração em Go, por IOCTL, que
+ * não depende do Get-Partition; nas linhas do PowerShell ele pode ser -1 e não casa com nada.
+ */
+function excludeMountedDisks(
+  disks: UnassignedXboxUsbDisk[],
+  mounted: ReadonlyArray<{ rootPath: string; diskNumber?: number }>,
+): UnassignedXboxUsbDisk[] {
+  return disks.filter((disk) => {
+    const drive = mounted.find((item) => item.diskNumber === disk.diskNumber);
+    if (drive) {
+      appendAppEvent("xenia-usb", `disco #${disk.diskNumber} fora da lista dos sem letra: montado em ${drive.rootPath}`);
+    }
+    return !drive;
+  });
+}
+
 export async function listXboxOneSeriesDevices(fresh = false): Promise<{
   drives: UsbDriveInfo[];
   unassignedDisks: UnassignedXboxUsbDisk[];
@@ -184,7 +219,7 @@ export async function listXboxOneSeriesDevices(fresh = false): Promise<{
     listFat32UsbDrives(fresh),
     listUnassignedXboxUsbDisks(),
   ]);
-  return { drives, unassignedDisks };
+  return { drives, unassignedDisks: excludeMountedDisks(unassignedDisks, drives) };
 }
 
 async function waitForDriveAccessible(driveRoot: string, timeoutMs = 12_000): Promise<void> {
@@ -254,7 +289,12 @@ export async function prepareXboxOneSeriesDevice(
       },
     };
   } else {
-    const disks = await listUnassignedXboxUsbDisks();
+    // Enumeração nova: durante o preparo, listFat32UsbDrives() devolve a última lista, sem olhar o Windows.
+    const [unassignedDisks, mountedDrives] = await Promise.all([
+      listUnassignedXboxUsbDisks(),
+      enumerateSafeWindowsUsbDevices(),
+    ]);
+    const disks = excludeMountedDisks(unassignedDisks, mountedDrives);
     const match = disks.find((d) => d.diskNumber === Number(request.diskNumber));
     if (!match) {
       throw new Error("O HD/pendrive sem letra selecionado não foi encontrado. Clique em Atualizar e selecione novamente.");

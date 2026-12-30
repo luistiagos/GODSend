@@ -224,9 +224,13 @@ async function runXeniaScript({ target = VOLUME_E, formatDrive = true, misses = 
     "function Get-Item { }",
     "function Start-Sleep { }",
     "function Update-Disk { }",
-    "function Update-HostStorageCache { [CmdletBinding()] param() Trace 'refresh' }",
+    "function Update-HostStorageCache { [CmdletBinding()] param([switch]$AsJob) Trace 'refresh'; if ($AsJob) { 'job' } }",
     // O prazo das consultas e testado em fat32FormatGuard.test.cjs; aqui a funcao so chama o duble.
     "function Invoke-StorageQuery([string]$command, [hashtable]$params = @{}) { & $command @params -ErrorAction Stop }",
+    // $null e a resposta do Wait-Job quando o prazo acaba.
+    "$script:waitJob = 'job'",
+    "function Wait-Job { param($Job, [int]$Timeout) if (-not $Timeout) { throw 'espera sem prazo' } $script:waitJob }",
+    "function Receive-Job { [CmdletBinding()] param($Job) }",
     "$usb = [pscustomobject]@{ Number = 4; FriendlyName = 'USB'; BusType = 'USB'; PartitionStyle = 'MBR'; Size = 68719476736; OperationalStatus = 'Online'; SerialNumber = 'SERIE-SECRETA'; UniqueId = 'UID-SECRETO'; IsBoot = $false; IsSystem = $false; IsOffline = $false; IsReadOnly = $false }",
     "$nova = [pscustomobject]@{ DiskNumber = 4; PartitionNumber = 1; DriveLetter = [char]'E'; Type = 'IFS'; Size = [int64]68719476736; AccessPaths = @('E:\\', $guid) }",
     // Sem AccessPaths: com GUID vazio, nao pode ser apontada como dona do volume.
@@ -234,8 +238,18 @@ async function runXeniaScript({ target = VOLUME_E, formatDrive = true, misses = 
     "function Get-Disk { [CmdletBinding()] param([int]$Number = -1) $usb }",
     "function Get-Volume { [CmdletBinding()] param($DriveLetter) [pscustomobject]@{ FileSystem = 'NTFS'; DriveType = 'Removable'; Size = 68719476736; HealthStatus = 'Healthy'; OperationalStatus = 'OK' } }",
     "function Get-Service { [CmdletBinding()] param($Name) [pscustomobject]@{ Status = 'Running' } }",
-    "function Get-CimInstance { [pscustomobject]@{ FileSystem = 'NTFS'; DriveType = 2 } }",
-    "function Get-CimAssociatedInstance { [pscustomobject]@{ DiskIndex = 4; Type = 'Unknown'; Size = 68719476736; StartingOffset = 1048576 } }",
+    // Particoes do disco pelo Win32, a segunda via do disco sem letra. Vazio: nao ha letra nenhuma.
+    "$script:win32Parts = @()",
+    "function Get-CimInstance { [CmdletBinding()] param($ClassName, $Filter, $OperationTimeoutSec)",
+    "  if ($ClassName -ne 'Win32_DiskPartition') { return [pscustomobject]@{ FileSystem = 'NTFS'; DriveType = 2 } }",
+    "  Trace 'win32'",
+    "  if ($Filter -ne 'DiskIndex=4') { throw \"disco errado: $Filter\" }",
+    "  return $script:win32Parts",
+    "}",
+    "function Get-CimAssociatedInstance { [CmdletBinding()] param($InputObject, $ResultClassName, $OperationTimeoutSec)",
+    "  if ($ResultClassName -eq 'Win32_LogicalDisk') { return [pscustomobject]@{ DeviceID = 'E:' } }",
+    "  [pscustomobject]@{ DiskIndex = 4; Type = 'Unknown'; Size = 68719476736; StartingOffset = 1048576 }",
+    "}",
     "function Get-Partition { [CmdletBinding()] param($DriveLetter, [int]$DiskNumber = -1)",
     "  $by = if ($PSBoundParameters.ContainsKey('DriveLetter')) { 'DriveLetter' } elseif ($DiskNumber -ge 0) { 'DiskNumber' } else { '' }",
     "  if (-not $by) { return $semLetra }",
@@ -245,8 +259,8 @@ async function runXeniaScript({ target = VOLUME_E, formatDrive = true, misses = 
     "    Write-Error -Message \"Nenhum objeto MSFT_Partition encontrado com a propriedade '$by'.\" -ErrorId \"CmdletizationQuery_NotFound_$by\" -Category ObjectNotFound",
     "    return",
     "  }",
-    // Disco sem letra: antes do diskpart nao ha particao montada nele.
-    "  if ($by -eq 'DiskNumber' -and $script:phase -eq 'validacao' -and -not $targetLetter) { return }",
+    // Disco sem letra: antes do diskpart so ha nele o que o teste puser em $script:arrival.
+    "  if ($by -eq 'DiskNumber' -and $script:phase -eq 'validacao' -and -not $targetLetter) { if ($script:arrival) { return $script:arrival } return }",
     "  return $nova",
     "}",
     setup,
@@ -375,6 +389,69 @@ test("particao que o Windows nao devolve no preparo do Xbox One/Series", onWindo
       assert.equal(r.status, 1);
       assert.doesNotMatch(r.trace, /diskpart/);
       assert.match(r.screen, /não apagou nada/);
+    }),
+  ]);
+});
+
+test("disco escolhido como sem letra: so chega ao diskpart quando nenhuma das duas vias acha letra", onWindows, async (t) => {
+  const blocked = (r, letters) => {
+    assert.equal(r.status, 1, r.log);
+    assert.doesNotMatch(r.trace, /diskpart/);
+    assert.ok(r.sent.includes(letters), r.sent);
+    assert.match(r.sent, /Formatacao iniciada nesta tentativa: nao$/);
+  };
+  await Promise.all([
+    t.test("HD formatado pelo Xbox: nenhuma particao nas duas vias, segue para a formatacao", async () => {
+      const r = await runXeniaScript({ target: DISK_4 });
+      assert.equal(r.status, 0, r.log);
+      assert.equal(r.trace, "refresh DiskNumber win32 diskpart DiskNumber DriveLetter");
+      assert.equal(readNtfsFinalDriveLetter(r.log), "E");
+    }),
+
+    t.test("montado em E: e o Get-Partition nao responde: o Win32 bloqueia", async () => {
+      const r = await runXeniaScript({ target: DISK_4, setup: "$script:win32Parts = @([pscustomobject]@{ DiskIndex = 4 })" });
+      blocked(r, "possui letra montada: E: (so o Win32 devolveu)");
+      assert.equal(r.trace, "refresh DiskNumber win32");
+    }),
+
+    t.test("a particao vem sem a letra associada: o Win32 bloqueia", async () => {
+      const r = await runXeniaScript({
+        target: DISK_4,
+        setup: "$script:arrival = $semLetra\n$script:win32Parts = @([pscustomobject]@{ DiskIndex = 4 })",
+      });
+      blocked(r, "possui letra montada: E: (so o Win32 devolveu)");
+    }),
+
+    t.test("a letra so aparece com o cache atualizado: bloqueia sem precisar do Win32", async () => {
+      const r = await runXeniaScript({
+        target: DISK_4,
+        setup: "function Update-HostStorageCache { [CmdletBinding()] param([switch]$AsJob) Trace 'refresh'; $script:arrival = $nova; 'job' }",
+      });
+      blocked(r, "possui letra montada: E:.");
+      assert.equal(r.trace, "refresh DiskNumber");
+    }),
+
+    t.test("o Win32 nao responde: sem prova de que nao ha letra, bloqueia", async () => {
+      const r = await runXeniaScript({
+        target: DISK_4,
+        setup: "function Get-CimInstance { [CmdletBinding()] param($ClassName, $Filter, $OperationTimeoutSec) Write-Error 'WMI fora do ar' }",
+      });
+      blocked(r, "WMI fora do ar");
+    }),
+
+    t.test("atualizar o cache falha ou nao responde: a segunda via ainda decide", async () => {
+      for (const [setup, reason] of [
+        ["function Receive-Job { [CmdletBinding()] param($Job) Write-Error 'cache indisponivel' }", /Update-HostStorageCache falhou: cache indisponivel/],
+        ["$script:waitJob = $null", /Update-HostStorageCache falhou: sem resposta do Windows em 30 s/],
+      ]) {
+        const [free, mounted] = await Promise.all([
+          runXeniaScript({ target: DISK_4, setup }),
+          runXeniaScript({ target: DISK_4, setup: `${setup}\n$script:win32Parts = @([pscustomobject]@{ DiskIndex = 4 })` }),
+        ]);
+        assert.equal(free.status, 0, free.log);
+        assert.match(free.log, reason);
+        blocked(mounted, "possui letra montada: E: (so o Win32 devolveu)");
+      }
     }),
   ]);
 });
