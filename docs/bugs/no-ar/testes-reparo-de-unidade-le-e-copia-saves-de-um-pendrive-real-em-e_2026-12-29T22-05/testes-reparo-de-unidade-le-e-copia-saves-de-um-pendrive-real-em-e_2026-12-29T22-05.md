@@ -1,6 +1,7 @@
 ---
 fecha_por: dono
-movido_por: agente - 2026-12-30 - "corrigido e testado fora do motor na 2.12.171; falta publicar"
+movido_por: gerador - 2026-12-30 - "publicado/2.12.171 contem o movimento para testado/ e os commits que citam a demanda"
+versao_minima: 2.12.171
 ---
 # Bug: quatro testes mexem na unidade `E:` ligada ao computador, e um deles copia os saves dela para a pasta do projeto
 

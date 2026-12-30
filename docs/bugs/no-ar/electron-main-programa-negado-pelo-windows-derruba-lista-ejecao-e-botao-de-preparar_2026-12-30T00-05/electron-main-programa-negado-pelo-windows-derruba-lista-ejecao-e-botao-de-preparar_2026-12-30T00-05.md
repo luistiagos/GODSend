@@ -1,6 +1,7 @@
 ---
 fecha_por: dono
-movido_por: agente - 2026-12-30 - "corrigido e testado fora do motor na 2.12.171; falta publicar"
+movido_por: gerador - 2026-12-30 - "publicado/2.12.171 contem o movimento para testado/ e os commits que citam a demanda"
+versao_minima: 2.12.171
 ---
 # Bug: quando o Windows nega abrir um programa auxiliar, a lista de pendrives, a ejeção e o botão de preparar param, em vez de seguir sem ele
 
