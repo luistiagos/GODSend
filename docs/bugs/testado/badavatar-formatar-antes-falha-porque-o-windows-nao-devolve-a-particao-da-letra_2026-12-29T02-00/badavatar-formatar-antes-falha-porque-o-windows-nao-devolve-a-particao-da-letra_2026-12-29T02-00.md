@@ -208,6 +208,20 @@ As cinco chamadas passam por `Invoke-StorageQuery`. Se tudo travar depois da pri
 - O preparo do Xbox One/Series usa a mesma consulta desde `4052b0e6` (`TARGET_PARTITION_LOOKUP_PS`), então o prazo vale lá também.
 - **Não verificado:** o armazenamento do Windows travado de verdade. O prazo foi provado com consultas presas de outro tipo.
 
+## Prova num HD USB real (2026-12-30, código da 2.12.170 publicada, autorizada pelo dono)
+
+HD USB de 500 GB (disco 2, `E:`), que chegou em NTFS com uma partição. A formatação foi chamada pela função que o "Formatar antes" usa (`formatVolumeFat32`), sem dublê:
+
+- terminou em 26,2 s: tabela recriada, FAT32, MBR, uma partição de tipo 12;
+- o dispositivo voltou e passou na conferência de layout do app (`requireXboxReadableLayout`: o Xbox 360 lê); 8 MB gravados e lidos iguais;
+- a "Detecção de Hardware do Shell", suspensa durante a formatação, voltou a rodar.
+
+Antes, no mesmo HD e só leitura, a conferência do script (cortada antes da primeira escrita) passou no caso normal. Com a primeira consulta falhando (simulada), achou a
+partição depois de atualizar o cache; com a consulta por letra sempre falhando, gravou o diagnóstico completo e parou.
+
+**O que esta prova não cobre:** o defeito do cliente, porque neste PC o Windows devolve a partição; um pendrive de até 32 GB, que usa outros formatadores; e o resto do preparo
+BadAvatar (cópia dos arquivos), que não foi rodado.
+
 ## Critérios para fechar
 
 - [ ] Causa identificada com o diagnóstico da tarefa 2 ou com o teste do cliente
