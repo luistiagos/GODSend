@@ -42,7 +42,9 @@ let cachedCodePage: Promise<number> | null = null;
 export function windowsAnsiCodePage(): Promise<number> {
   if (process.platform !== "win32") return Promise.resolve(DEFAULT_ANSI_CODE_PAGE);
   if (!cachedCodePage) {
-    cachedCodePage = new Promise((resolve) => {
+    // When Windows denies reg.exe, execFile throws EPERM instead of calling back. Without the catch the
+    // rejection stayed cached and every drive check failed until the app was closed.
+    cachedCodePage = new Promise<number>((resolve) => {
       execFile(
         system32Exe("reg.exe", "reg.exe"),
         ["query", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Nls\\CodePage", "/v", "ACP"],
@@ -51,7 +53,7 @@ export function windowsAnsiCodePage(): Promise<number> {
           resolve((!error && parseAnsiCodePage(String(stdout))) || DEFAULT_ANSI_CODE_PAGE);
         },
       );
-    });
+    }).catch(() => DEFAULT_ANSI_CODE_PAGE);
   }
   return cachedCodePage;
 }

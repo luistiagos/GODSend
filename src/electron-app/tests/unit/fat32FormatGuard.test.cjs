@@ -950,17 +950,30 @@ function runTargetValidation(setup) {
       "$semLetra = [pscustomobject]@{ DiskNumber = 4; DriveLetter = [char]0; Size = $expectedVolumeBytes; AccessPaths = @($expectedVolumeGuid) }",
       "$interno = [pscustomobject]@{ DiskNumber = 0; DriveLetter = [char]'C'; Size = 1; AccessPaths = @('C:\\') }",
       "function Start-Sleep { }",
-      "function Update-HostStorageCache { [CmdletBinding()] param() $script:refreshes++ }",
-      "function Get-Disk { [CmdletBinding()] param([int]$Number = -1)",
+      // Com -AsJob a resposta e o erro so chegam no Receive-Job; $script:hung lista quem nunca responde.
+      "$script:hung = @(); $script:waited = @()",
+      "function New-FakeJob($command, $bound) { [void]$bound.Remove('AsJob'); [pscustomobject]@{ Command = $command; Params = $bound } }",
+      "function Wait-Job { param($Job, [int]$Timeout) $script:waited += \"$($Job.Command)=$Timeout\"; if ($script:hung -notcontains $Job.Command) { $Job } }",
+      "function Receive-Job { [CmdletBinding()] param($Job) $bound = $Job.Params; & $Job.Command @bound }",
+      "function Update-HostStorageCache { [CmdletBinding()] param([switch]$AsJob)",
+      "  if ($AsJob) { return New-FakeJob 'Update-HostStorageCache' $PSBoundParameters }",
+      "  $script:refreshes++",
+      "}",
+      "function Get-Disk { [CmdletBinding()] param([int]$Number = -1, [switch]$AsJob)",
+      "  if ($AsJob) { return New-FakeJob 'Get-Disk' $PSBoundParameters }",
       "  $usb = [pscustomobject]@{ Number = 4; BusType = 'USB'; PartitionStyle = 'MBR'; Size = 2199023255552; OperationalStatus = 'Online'; SerialNumber = 'SERIE-SECRETA'; UniqueId = 'UID-SECRETO'; IsBoot = $false; IsSystem = $false; IsOffline = $false; IsReadOnly = $false }",
       "  if ($Number -ge 0) { return $usb }",
       "  return @([pscustomobject]@{ Number = 0; BusType = 'NVMe'; PartitionStyle = 'GPT'; Size = 512110190592; OperationalStatus = 'Online'; SerialNumber = 'SERIE-SECRETA'; UniqueId = 'UID-SECRETO' }, $usb)",
       "}",
-      "function Get-Volume { [CmdletBinding()] param($DriveLetter) [pscustomobject]@{ FileSystem = 'FAT32'; DriveType = 'Removable'; Size = 2199022206976; HealthStatus = 'Healthy'; OperationalStatus = 'OK' } }",
+      "function Get-Volume { [CmdletBinding()] param($DriveLetter, [switch]$AsJob)",
+      "  if ($AsJob) { return New-FakeJob 'Get-Volume' $PSBoundParameters }",
+      "  [pscustomobject]@{ FileSystem = 'FAT32'; DriveType = 'Removable'; Size = 2199022206976; HealthStatus = 'Healthy'; OperationalStatus = 'OK' }",
+      "}",
       "function Get-Service { [CmdletBinding()] param($Name) if ($Name -ne 'vds') { [pscustomobject]@{ Status = 'Running' } } }",
       "function Get-CimInstance { [pscustomobject]@{ FileSystem = 'FAT32'; DriveType = 2 } }",
       "function Get-CimAssociatedInstance { [pscustomobject]@{ DiskIndex = 4; Type = 'Unknown'; Size = 2199022206976; StartingOffset = 1048576 } }",
-      "function Get-Partition { [CmdletBinding()] param($DriveLetter, [int]$DiskNumber = -1)",
+      "function Get-Partition { [CmdletBinding()] param($DriveLetter, [int]$DiskNumber = -1, [switch]$AsJob)",
+      "  if ($AsJob) { return New-FakeJob 'Get-Partition' $PSBoundParameters }",
       "  if ($DriveLetter) {",
       "    $script:letterQueries++",
       "    if ($script:letterQueries -ge $script:foundAt) { return $target }",
@@ -973,6 +986,7 @@ function runTargetValidation(setup) {
       setup,
       psFunction(script, "Normalize-VolumeGuid"),
       psFunction(script, "Get-ValidatedVolumeGuid"),
+      psFunction(script, "Invoke-StorageQuery"),
       psFunction(script, "Write-MissingPartitionDiagnostics"),
       psFunction(script, "Get-TargetPartition"),
       "$ok = $false",
@@ -980,7 +994,7 @@ function runTargetValidation(setup) {
       script.slice(start, end),
       "  $ok = $true",
       "} catch { ($_ | Out-String) | Out-File -FilePath $log -Append -Encoding utf8 }",
-      "[ordered]@{ ok = $ok; diskNo = $diskNo; letterQueries = $script:letterQueries; refreshes = $script:refreshes; guidReads = $script:guidReads } | ConvertTo-Json -Compress",
+      "[ordered]@{ ok = $ok; diskNo = $diskNo; letterQueries = $script:letterQueries; refreshes = $script:refreshes; guidReads = $script:guidReads; waited = @($script:waited) } | ConvertTo-Json -Compress",
     ].join("\n"));
     assert.equal(executed.status, 0, executed.stderr || executed.stdout);
     return {
@@ -999,6 +1013,7 @@ test("particao achada na primeira consulta segue sem atualizar o cache", (t) => 
   const r = runTargetValidation("$script:foundAt = 1");
   assert.equal(r.ok, true, r.log);
   assert.deepEqual([r.diskNo, r.letterQueries, r.refreshes], [4, 1, 0]);
+  assert.deepEqual(r.waited, [], "quem acha de primeira nao ganha prazo novo");
   assert.equal(readStorageCacheRecovery(r.log), undefined);
 });
 
@@ -1014,7 +1029,7 @@ test("particao achada so na segunda consulta segue, com o GUID conferido de novo
 
   // Update-HostStorageCache recusado (sem elevacao responde MI RESULT 2) nao impede a segunda consulta.
   const refused = runTargetValidation(
-    "$script:foundAt = 2\nfunction Update-HostStorageCache { [CmdletBinding()] param() throw 'Acesso negado' }",
+    "$script:foundAt = 2\nfunction Update-HostStorageCache { throw 'Acesso negado' }",
   );
   assert.equal(refused.ok, true, refused.log);
   assert.equal(refused.letterQueries, 2);
@@ -1061,6 +1076,59 @@ test("particao que continua faltando para antes de apagar e leva o diagnostico p
     /antivírus/,
     "o Acesso negado do diagnostico nao vira culpa do antivirus",
   );
+});
+
+// O Storage Management pode travar de vez depois de uma queda de USB, e de fora nada encerra o script
+// elevado: sem prazo, a tela ficava em "Formatando" ate fechar o app.
+test("Windows que para de responder depois da primeira falha encerra o preparo com erro e diagnostico", (t) => {
+  if (process.platform !== "win32") return t.skip("execucao PowerShell disponivel somente no Windows");
+  const r = runTargetValidation([
+    "$script:foundAt = 99",
+    "$script:hung = @('Update-HostStorageCache', 'Get-Partition', 'Get-Disk', 'Get-Volume')",
+  ].join("\n"));
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.waited, [
+    "Update-HostStorageCache=30", "Get-Partition=30", "Get-Disk=30", "Get-Partition=30", "Get-Volume=30",
+  ], "toda consulta depois da primeira falha tem prazo");
+  assert.match(r.log, /Update-HostStorageCache falhou: sem resposta do Windows em 30 s/);
+  assert.match(r.log, /Segunda consulta falhou: sem resposta do Windows em 30 s/);
+  assert.match(r.sent, /Get-Disk: erro: sem resposta do Windows em 30 s/);
+  assert.match(r.sent, /Servicos: smphost=Running/, "as outras camadas continuam sendo consultadas");
+  assert.match(r.sent, /Win32: disco #4 tipo=Unknown/);
+  assert.match(r.sent, /CmdletizationQuery_NotFound_DriveLetter/, "o erro enviado e o da primeira consulta, nao o prazo");
+  assert.match(
+    formatBadAvatarPrepareErrorForUser(new Error(r.sent), "D:\\"),
+    /Esta tentativa não apagou nada\. Reinicie o computador/,
+  );
+
+  // So a atualizacao do cache trava: a segunda consulta ainda decide.
+  const slowRefresh = runTargetValidation("$script:foundAt = 2\n$script:hung = @('Update-HostStorageCache')");
+  assert.equal(slowRefresh.ok, true, slowRefresh.log);
+  assert.match(slowRefresh.log, /Update-HostStorageCache falhou: sem resposta do Windows em 30 s/);
+  assert.ok(readStorageCacheRecovery(slowRefresh.log));
+});
+
+test("Invoke-StorageQuery com jobs de verdade: devolve a resposta, repassa o erro e desiste no prazo", (t) => {
+  if (process.platform !== "win32") return t.skip("execucao PowerShell disponivel somente no Windows");
+  const query = psFunction(bigDriveScript(), "Invoke-StorageQuery");
+  assert.match(query, /-Timeout 30\b/);
+  const executed = runPowerShellCode([
+    query,
+    "$r = [ordered]@{}",
+    // Get-DnsClient e gerado do mesmo jeito que os cmdlets do modulo Storage (CDXML) e nao toca em disco.
+    "$r.achou = @(Invoke-StorageQuery 'Get-DnsClient')[0].GetType().Name",
+    "try { Invoke-StorageQuery 'Get-DnsClient' @{ InterfaceAlias = 'nao-existe' } } catch { $r.erro = $_.FullyQualifiedErrorId }",
+    query.replace("-Timeout 30", "-Timeout 1"),
+    "function Get-Preso([switch]$AsJob) { Register-ObjectEvent (New-Object Timers.Timer) Elapsed -Action { } }",
+    "try { Invoke-StorageQuery 'Get-Preso' } catch { $r.preso = $_.Exception.Message }",
+    "$r | ConvertTo-Json -Compress",
+  ].join("\n"));
+  assert.equal(executed.status, 0, executed.stderr || executed.stdout);
+  assert.deepEqual(JSON.parse(executed.stdout.trim()), {
+    achou: "CimInstance",
+    erro: "CmdletizationQuery_NotFound_InterfaceAlias,Get-DnsClient",
+    preso: "sem resposta do Windows em 30 s",
+  });
 });
 
 test("a validacao do alvo termina antes de qualquer comando que apaga", () => {

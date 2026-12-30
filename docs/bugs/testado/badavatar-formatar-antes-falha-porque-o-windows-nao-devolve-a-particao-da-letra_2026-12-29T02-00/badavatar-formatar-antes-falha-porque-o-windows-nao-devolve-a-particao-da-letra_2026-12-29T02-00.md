@@ -1,5 +1,6 @@
 ---
 fecha_por: dono
+movido_por: agente - 2026-12-29 - "Correcao da 2.12.169 revisada e ajustada na 2.12.170 (prazo nas consultas de armazenamento); testes verdes, falta publicar"
 ---
 # Bug: "Formatar antes" para antes de começar porque o Windows mostra a unidade E: mas não devolve a partição dela
 
@@ -113,7 +114,7 @@ barramento, disco de sistema e tamanho, e a conferência final do layout, depend
 **O que fazer:** as três tarefas acima, mais: conferir o GUID **de novo** depois da consulta, porque a espera abre uma janela para trocarem o
 dispositivo; e gravar no log do app quando a segunda consulta resolver, senão a hipótese 1 nunca se confirma.
 
-## Correção (2026-12-29, 2.12.169, sem commit nem publicação)
+## Correção (2026-12-29, 2.12.169, commit `2647a68b`, não publicada)
 
 **A causa no Windows/pendrive do cliente continua não provada.** A mudança cobre a hipótese 1 e faz a próxima falha dizer qual é.
 
@@ -147,6 +148,65 @@ dispositivo; e gravar no log do app quando a segunda consulta resolver, senão a
   administrador e um pendrive (ou `scripts/vhd-format-test`).
 
 **Mesmo padrão em outro lugar, não corrigido aqui:** `ntfsXboxFormat.ts:161` (preparo NTFS do Xbox One/Series) faz a mesma consulta sem repetir.
+
+## Ajuste antes de publicar (2026-12-29, v2.12.170)
+
+A 2.12.169 não foi publicada. A revisão dela achou um risco criado pela própria correção: **o preparo podia ficar parado para sempre**. É risco lido no
+código, não foi observado em cliente.
+
+### Análise
+
+- Depois da primeira falha, o script faz cinco chamadas novas ao Storage Management, todas sem prazo: `Update-HostStorageCache`, a segunda
+  `Get-Partition` e, no diagnóstico, `Get-Disk`, `Get-Partition` e `Get-Volume`.
+- `windowsUsbDeviceService.ts:257` registra que essa camada pode travar sem prazo depois de uma queda de USB.
+- `fat32Format.ts::runCommand` e `::runPs1Elevated` esperam o script sem limite. A tela não tem cancelar, e
+  `badAvatarHandlers.ts::preparationInProgress` só volta a `false` quando a chamada termina. O usuário teria de fechar o app.
+
+Medido com PowerShell 5.1, sem elevação e sem tocar em disco:
+
+| Pergunta | Como medi | Resultado |
+|---|---|---|
+| Os quatro comandos aceitam `-AsJob`? | `(Get-Command <nome>).Parameters.ContainsKey('AsJob')` | sim |
+| O prazo dispara com a consulta presa? | job CIM real sobre `Win32_PingStatus` (`Address='192.0.2.1'`, `Timeout=120000`) e `Wait-Job -Timeout 4` | sim, aos 4 s |
+| O PowerShell encerra com a consulta presa deixada para trás? | o mesmo script, com `exit 1` no `catch` | sim: código 1, `finally` executado, 5,1 s no total |
+| E se quem não responde é o outro lado da conexão? | `Get-Disk -CimSession` para um servidor local que aceita e nunca responde | sim: código 1, 7,1 s no total |
+| O `-OperationTimeoutSec` que o diagnóstico já usa vale para consulta presa? | `Get-CimInstance` na consulta de 120 s, com 5 s | sim, erro em 5,6 s |
+| Relançar o erro da primeira consulta mantém o código que a tela reconhece? | `throw` do `ErrorRecord` guardado, com `$ErrorActionPreference` em `Continue` e em `Stop` | sim, `CmdletizationQuery_NotFound_...` fica no texto |
+
+**Descartado**
+
+- Prazo do lado de fora, em `runPs1Elevated`: o app não elevado não encerra um processo elevado, e desistir de esperar no meio da formatação deixaria o
+  disco sendo apagado sem ninguém acompanhar.
+- Um temporizador que mata o script: perderia as respostas das outras camadas, que são o que separa as hipóteses 1, 2 e 3.
+- `Start-Job`: abriria outro PowerShell por consulta.
+- Prazo também na primeira `Get-Partition` e nas consultas depois dela: já eram assim antes do #123, e um PC lento que hoje conclui poderia passar a
+  falhar.
+
+**O que fazer**
+
+1. `fat32Format.ts`, função nova `Invoke-StorageQuery` no script: roda o comando com `-AsJob`, espera 30 s e lança "sem resposta do Windows em 30 s". É o
+   teto que o app já usa para PC lento (`ENUMERATION_TIMEOUT_CEILING_MS`).
+2. `Get-TargetPartition` e `Write-MissingPartitionDiagnostics`: as cinco chamadas passam por ela. Se a segunda consulta falhar, o script relança o erro da
+   **primeira**, que é o que as mensagens da tela reconhecem.
+3. Testes em `tests/unit/fat32FormatGuard.test.cjs`: nada responde -> para com erro, com o texto certo na tela e as respostas das outras camadas no log;
+   só a atualização do cache trava -> segue se a segunda consulta achar a partição.
+
+### Correção e verificação
+
+As cinco chamadas passam por `Invoke-StorageQuery`. Se tudo travar depois da primeira falha, o preparo termina com erro em cerca de 3 minutos (cinco prazos de
+30 s, 2 s de espera e duas consultas `Win32` de 20 s).
+
+- `fat32FormatGuard.test.cjs`: antes da correção, 6 dos 7 testes desta consulta falham; depois, 38 de 38 no arquivo inteiro. Um dos testes novos usa
+  pedidos reais do Windows, fora da camada de discos.
+- Os testes acusam o erro de propósito: relançar o erro da segunda consulta, ou deixar uma única chamada sem prazo, faz o teste novo falhar.
+- Comandos reais na letra inexistente `Q:`: mesmo erro do cliente, texto certo na tela e diagnóstico completo em 1.348 caracteres (limite 2.500), 9,5 s
+  no total.
+- `Update-HostStorageCache` sem elevação respondeu sem erro às 21:57, direto e com prazo: o `MI RESULT 2` da tabela da análise não é constante. Com uma
+  conexão que não abre, o erro chega ao log igual, com e sem prazo.
+- Suíte unitária completa numa cópia do commit `4052b0e6` com esta mudança: 758 de 759. A que falhou procura os programas do servidor já compilados, que
+  ficam fora do git, e passa na pasta do projeto. `tsc`, `renderer:typecheck` e o teste de versão do Go: sem erro.
+- O preparo do Xbox One/Series usa a mesma consulta desde `4052b0e6` (`TARGET_PARTITION_LOOKUP_PS`), então o prazo vale lá também.
+- **Não verificado:** o armazenamento do Windows travado de verdade. O prazo foi provado com consultas presas de outro tipo.
 
 ## Critérios para fechar
 

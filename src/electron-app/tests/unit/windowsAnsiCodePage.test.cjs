@@ -58,3 +58,28 @@ test("windowsAnsiCodePage devolve um número de página válido", { skip: proces
   assert.ok(cp > 0);
   assert.strictEqual(await windowsAnsiCodePage(), cp);
 });
+
+// O execFile usa o mesmo spawn: com o programa negado ele lança EPERM na hora, em vez de chamar o callback.
+test("windowsAnsiCodePage: Windows nega abrir o reg.exe (spawn lança EPERM) devolve 1252 em vez de rejeitar", async (t) => {
+  const { ChildProcess } = require("node:child_process");
+  const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform");
+  const modulePath = require.resolve("../../infrastructure/windowsAnsiCodePage.js");
+  Object.defineProperty(process, "platform", { value: "win32" });
+  t.after(() => {
+    Object.defineProperty(process, "platform", originalPlatform);
+    delete require.cache[modulePath];
+  });
+  const denied = [];
+  t.mock.method(ChildProcess.prototype, "spawn", (options) => {
+    denied.push(options.file);
+    throw Object.assign(new Error("spawn EPERM"), { code: "EPERM", syscall: "spawn" });
+  });
+
+  // Módulo carregado de novo: o valor lido pelo teste anterior esconderia a falha.
+  delete require.cache[modulePath];
+  const fresh = require(modulePath);
+  assert.equal(await fresh.windowsAnsiCodePage(), 1252);
+  assert.equal(await fresh.windowsAnsiCodePage(), 1252);
+  assert.equal(denied.length, 1, "a recusa vale até fechar o app; não tenta abrir de novo");
+  assert.match(denied[0], /reg\.exe$/i);
+});

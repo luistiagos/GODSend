@@ -225,6 +225,8 @@ async function runXeniaScript({ target = VOLUME_E, formatDrive = true, misses = 
     "function Start-Sleep { }",
     "function Update-Disk { }",
     "function Update-HostStorageCache { [CmdletBinding()] param() Trace 'refresh' }",
+    // O prazo das consultas e testado em fat32FormatGuard.test.cjs; aqui a funcao so chama o duble.
+    "function Invoke-StorageQuery([string]$command, [hashtable]$params = @{}) { & $command @params -ErrorAction Stop }",
     "$usb = [pscustomobject]@{ Number = 4; FriendlyName = 'USB'; BusType = 'USB'; PartitionStyle = 'MBR'; Size = 68719476736; OperationalStatus = 'Online'; SerialNumber = 'SERIE-SECRETA'; UniqueId = 'UID-SECRETO'; IsBoot = $false; IsSystem = $false; IsOffline = $false; IsReadOnly = $false }",
     "$nova = [pscustomobject]@{ DiskNumber = 4; PartitionNumber = 1; DriveLetter = [char]'E'; Type = 'IFS'; Size = [int64]68719476736; AccessPaths = @('E:\\', $guid) }",
     // Sem AccessPaths: com GUID vazio, nao pode ser apontada como dona do volume.

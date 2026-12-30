@@ -1,6 +1,7 @@
 ---
 fecha_por: prova
 casador: {texto: "spawn EPERM", componente: "xbox-360-companion/electron-main"}
+movido_por: agente - 2026-12-29 - "Correcao da 2.12.169 completada na 2.12.170 (reg.exe negado); testes verdes, falta publicar"
 ---
 # Bug: o preparo sem formatar para em "spawn EPERM" quando o Windows nega abrir o CHKDSK, uma checagem que deveria ser ignorada
 
@@ -11,7 +12,8 @@ casador: {texto: "spawn EPERM", componente: "xbox-360-companion/electron-main"}
 - **Classe:** falha funcional, causa provada
 - **Severidade:** P2. Impede o preparo sem formatar de um pendrive já em FAT32; 4 ocorrências em 3 computadores
 - **Complexidade:** baixa (um `try/catch` por ponto de `spawn`)
-- **Versões:** 2.12.145, 2.12.151 e 2.12.166. A 2.12.168 é igual neste ponto; corrigido na 2.12.169
+- **Versões:** 2.12.145, 2.12.151 e 2.12.166. A 2.12.168 é igual neste ponto; corrigido na 2.12.169, que não foi
+  publicada, e completado na 2.12.170
 - **Reincidência:** primeiro registro. Os 3 erros antigos foram fechados na triagem de 2026-12-23 como "acesso bloqueado pelo Windows ou
   antivírus (hipótese)", sem ver que o app deveria seguir adiante
 
@@ -103,6 +105,48 @@ Cópia isolada do commit `9e83718a`, porque havia outra sessão editando a árvo
   restaram 2, ambas em `autoUpdate.test.cjs` (39 s e 50 s, máquina com CPU em 100%). Esse teste não carrega `driveRepairService`. Não foi medido se
   elas passam com a máquina livre.
 - Não testado: um Windows real negando o `chkdsk.exe`. A negação foi simulada no `spawn`.
+
+## Ajuste antes de publicar (2026-12-29, v2.12.170)
+
+A 2.12.169 não foi publicada. A revisão dela mostrou que a correção acima estava incompleta: faltava o `reg.exe`.
+
+### Análise
+
+- `driveRepairService.ts::checkChkdskFatErrors` espera `windowsAnsiCodePage.ts::windowsAnsiCodePage` (linha 352) **antes** da Promise protegida pelo
+  `.catch`.
+- `windowsAnsiCodePage` abre o `reg.exe` com `execFile` dentro de um `new Promise` sem `.catch`. O `execFile` do Node usa o mesmo `spawn`: `EPERM` é
+  lançado na hora e a espera rejeita.
+- A Promise fica guardada em `cachedCodePage`. Rejeitada uma vez, toda tentativa seguinte falha até o app ser fechado.
+- `::repairDrive` (linha 483) espera a mesma função antes de abrir o CHKDSK e tem a mesma falha.
+
+Reproduzido com `ChildProcess.prototype.spawn` lançando `EPERM` só para os programas escolhidos, com os módulos recarregados a cada caso e a letra `Q:`,
+que não existe:
+
+| O Windows nega | `checkChkdskFatErrors` na 2.12.169 |
+|---|---|
+| `chkdsk.exe` | `null`, o preparo segue |
+| `reg.exe` | rejeita com `spawn EPERM`; a segunda chamada rejeita sem nem tentar abrir o `reg.exe` |
+| os dois | rejeita com `spawn EPERM` |
+
+- **Por que os testes não pegavam:** os três chamavam `windowsAnsiCodePage()` antes de simular a negação, e o valor já estava guardado.
+- **Produção:** nenhuma das 4 ocorrências é este caso. A pilha das 4 sai de dentro de `checkChkdskFatErrors`, sem `windowsAnsiCodePage`.
+- **Descartado:** tratar o erro nos dois chamadores (o próximo chamador esqueceria); não guardar o valor quando a leitura falha (abriria o programa negado
+  a cada chamada, e a função já documenta 1252 para "não deu para ler").
+
+**O que fazer**
+
+1. `windowsAnsiCodePage.ts::windowsAnsiCodePage`: `.catch` que devolve `DEFAULT_ANSI_CODE_PAGE`. Teste em `tests/unit/windowsAnsiCodePage.test.cjs`:
+   `reg.exe` negado devolve 1252; hoje rejeita.
+2. `tests/unit/driveRepairService.test.cjs`: os testes deste bug passam a negar todos os programas, sem ler o valor antes.
+
+### Correção e verificação
+
+- `windowsAnsiCodePage` devolve 1252 quando o `reg.exe` não abre, e guarda essa resposta. Vale também para o "Reparar (CHKDSK)".
+- Antes da correção: `windowsAnsiCodePage.test.cjs` 5 de 6, e os três testes deste bug 1 de 3, com `spawn EPERM`. Depois: 6 de 6 e 3 de 3.
+- `driveRepairService.test.cjs` inteiro: 23 de 23.
+- Suíte unitária completa numa cópia do commit `4052b0e6` com esta mudança: 758 de 759. A que falhou procura os programas do servidor já compilados, que
+  ficam fora do git, e passa na pasta do projeto. `tsc`, `renderer:typecheck` e o teste de versão do Go: sem erro.
+- Continua sem teste um Windows real negando os programas. A negação foi simulada no `spawn`.
 
 ## Critérios para fechar
 

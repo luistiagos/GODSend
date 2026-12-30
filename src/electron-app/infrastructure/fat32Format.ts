@@ -87,7 +87,16 @@ export function validateWindowsFormatGuard(guard?: WindowsFormatGuard): WindowsF
  * in ntfsXboxFormat.ts. The host script has to define `$log`, `$expectedVolumeGuid` (empty when there is
  * no volume to look for) and `Normalize-VolumeGuid`.
  */
-export const TARGET_PARTITION_LOOKUP_PS = String.raw`# A unidade esta montada e mesmo assim nenhum MSFT_Partition a devolve. Compara o que cada camada do
+export const TARGET_PARTITION_LOOKUP_PS = String.raw`# Depois de uma queda de USB o Storage Management pode nunca mais responder, e de fora nada encerra este
+# script elevado: sem prazo, o preparo ficaria parado na tela. Toda consulta feita depois que a primeira
+# falhou passa por aqui. A que estoura o prazo fica para tras e nao segura o fim do processo.
+function Invoke-StorageQuery([string]$command, [hashtable]$params = @{}) {
+  $job = & $command @params -AsJob
+  if (-not (Wait-Job -Job $job -Timeout 30)) { throw 'sem resposta do Windows em 30 s' }
+  return Receive-Job -Job $job -ErrorAction Stop
+}
+
+# A unidade esta montada e mesmo assim nenhum MSFT_Partition a devolve. Compara o que cada camada do
 # Windows responde, sem numero de serie. Cada consulta e cortada para o conjunto caber, junto com o
 # erro, nos 2500 caracteres que vao para a telemetria.
 function Write-MissingPartitionDiagnostics([string]$drvLetter) {
@@ -101,12 +110,12 @@ function Write-MissingPartitionDiagnostics([string]$drvLetter) {
       }) -join ', '
     }
     'Get-Disk' = {
-      @(Get-Disk -ErrorAction Stop | ForEach-Object {
+      @(Invoke-StorageQuery 'Get-Disk' | ForEach-Object {
         "#$($_.Number) $($_.BusType) $($_.PartitionStyle) $($_.Size) $(@($_.OperationalStatus) -join '/')"
       }) -join ' | '
     }
     'Get-Partition' = {
-      $all = @(Get-Partition -ErrorAction Stop)
+      $all = @(Invoke-StorageQuery 'Get-Partition')
       $rows = @($all | Group-Object DiskNumber | ForEach-Object {
         # Sem letra o DriveLetter e o caractere 0, que nao pode ir para o log.
         $letters = @($_.Group | Where-Object { $_.DriveLetter } | ForEach-Object { $_.DriveLetter }) -join ','
@@ -119,7 +128,7 @@ function Write-MissingPartitionDiagnostics([string]$drvLetter) {
       "volume esperado $ownerText; $rows"
     }
     'Get-Volume' = {
-      $volume = Get-Volume -DriveLetter $drvLetter -ErrorAction Stop
+      $volume = Invoke-StorageQuery 'Get-Volume' @{ DriveLetter = $drvLetter }
       "$($volume.FileSystem) $($volume.DriveType) $($volume.Size) $($volume.HealthStatus)/$(@($volume.OperationalStatus) -join ',')"
     }
     'Win32' = {
@@ -152,19 +161,22 @@ function Get-TargetPartition([string]$drvLetter, [int]$diskNumber = -1) {
   try {
     return Get-Partition @query -ErrorAction Stop
   } catch {
+    $notFound = $_
     "Particao $what nao encontrada; atualizando o cache de armazenamento do Windows e repetindo uma vez..." | Out-File -FilePath $log -Append -Encoding utf8
   }
   try {
-    Update-HostStorageCache -ErrorAction Stop
+    Invoke-StorageQuery 'Update-HostStorageCache' | Out-Null
   } catch {
     "Update-HostStorageCache falhou: $($_.Exception.Message)" | Out-File -FilePath $log -Append -Encoding utf8
   }
   Start-Sleep -Seconds 2
   try {
-    $found = @(Get-Partition @query -ErrorAction Stop)
+    $found = @(Invoke-StorageQuery 'Get-Partition' $query)
   } catch {
+    "Segunda consulta falhou: $($_.Exception.Message)" | Out-File -FilePath $log -Append -Encoding utf8
     Write-MissingPartitionDiagnostics $drvLetter
-    throw
+    # O erro desta consulta pode ser so o prazo; as mensagens da tela reconhecem o da primeira.
+    throw $notFound
   }
   # Lida por readStorageCacheRecovery().
   "Particao $what encontrada so depois de atualizar o cache (disco $($found[0].DiskNumber))." | Out-File -FilePath $log -Append -Encoding utf8

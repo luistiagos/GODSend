@@ -292,45 +292,47 @@ test("checkChkdskFatErrors: acesso negado ou falha antes de inspecionar FAT32 re
 });
 
 // O Node só emite "error" para EACCES, EAGAIN, EMFILE, ENFILE e ENOENT; EPERM ele lança dentro do
-// spawn, antes de existir listener (chamado #687, telemetria 18751).
-function spawnThrowsEperm(t) {
+// spawn, antes de existir listener (chamado #687, telemetria 18751). Aqui nenhum programa abre, nem o
+// reg.exe que lê a página de código; os módulos são carregados de novo porque a página já lida por
+// outro teste esconderia a falha.
+function denyEveryProgram(t) {
   const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform");
-  const originalSpawn = childProcess.spawn;
-  let calls = 0;
-  Object.defineProperty(process, "platform", { value: "win32" });
-  childProcess.spawn = () => {
-    calls += 1;
-    throw Object.assign(new Error("spawn EPERM"), { code: "EPERM", syscall: "spawn" });
-  };
-  t.after(() => {
-    childProcess.spawn = originalSpawn;
-    Object.defineProperty(process, "platform", originalPlatform);
+  const [, service, preparation] = [
+    "../../infrastructure/windowsAnsiCodePage.js",
+    "../../services/driveRepairService.js",
+    "../../services/fixedBadAvatarPreparationService.js",
+  ].map((file) => {
+    const resolved = require.resolve(file);
+    delete require.cache[resolved];
+    t.after(() => { delete require.cache[resolved]; });
+    return resolved;
   });
-  return () => calls;
+  const denied = [];
+  t.mock.method(childProcess.ChildProcess.prototype, "spawn", (options) => {
+    denied.push(path.win32.basename(options.file, ".exe"));
+    throw Object.assign(new Error("spawn EPERM"), { code: "EPERM", syscall: "spawn" });
+  });
+  Object.defineProperty(process, "platform", { value: "win32" });
+  t.after(() => Object.defineProperty(process, "platform", originalPlatform));
+  return { denied, ...require(service), requireCleanFileSystem: require(preparation).requireCleanFileSystem };
 }
 
-test("checkChkdskFatErrors: Windows nega abrir o CHKDSK (spawn lança EPERM) retorna null sem bloquear", async (t) => {
-  const { windowsAnsiCodePage } = require("../../infrastructure/windowsAnsiCodePage.js");
-  await windowsAnsiCodePage();
-  const calls = spawnThrowsEperm(t);
-  assert.equal(await checkChkdskFatErrors("E:\\"), null);
-  assert.equal(calls(), 1);
+test("checkChkdskFatErrors: Windows nega abrir o reg.exe e o CHKDSK (spawn lança EPERM) retorna null sem bloquear", async (t) => {
+  const { checkChkdskFatErrors: check, denied } = denyEveryProgram(t);
+  assert.equal(await check("Q:\\"), null);
+  assert.deepEqual(denied, ["reg", "chkdsk"]);
 });
 
 test("isVolumeDirty: Windows nega abrir o PowerShell (spawn lança EPERM) retorna null sem bloquear", async (t) => {
-  const { isVolumeDirty } = require("../../services/driveRepairService.js");
-  const calls = spawnThrowsEperm(t);
-  assert.equal(await isVolumeDirty("E:\\"), null);
-  assert.equal(calls(), 1);
+  const { isVolumeDirty, denied } = denyEveryProgram(t);
+  assert.equal(await isVolumeDirty("Q:\\"), null);
+  assert.deepEqual(denied, ["powershell"]);
 });
 
 test("requireCleanFileSystem: checagens negadas pelo Windows não bloqueiam o preparo", async (t) => {
-  const { windowsAnsiCodePage } = require("../../infrastructure/windowsAnsiCodePage.js");
-  await windowsAnsiCodePage();
-  const calls = spawnThrowsEperm(t);
-  const { requireCleanFileSystem: requireClean } = require("../../services/fixedBadAvatarPreparationService.js");
-  await requireClean("E:\\", { findBrokenEntries: async () => [] });
-  assert.equal(calls(), 2);
+  const { requireCleanFileSystem: requireClean, denied } = denyEveryProgram(t);
+  await requireClean("Q:\\", { findBrokenEntries: async () => [] });
+  assert.deepEqual(denied, ["powershell", "reg", "chkdsk"]);
 });
 
 const {
