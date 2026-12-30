@@ -115,7 +115,7 @@ Cuidado: um disco novo ou formatado pelo Xbox não tem partição visível, e "n
 - Outra sessão formatou esse HD pela letra com esta mudança no código, e o preparo concluiu; montado, ele não apareceu como "sem letra" nas 3 rodadas.
 - Resto da suíte unitária: 738 de 739. A falha ("rename-aside troca o .exe", `autoUpdate.test.cjs`) passou isolada (28/28). `tsc` do processo principal e do renderer sem erro.
 - Tempo da lista: 2,2 s com o Win32 fora do caminho; 2,3 e 3,1 s com ele (limite de 12 s). O script elevado ganha uns 6 s (cache e espera) no caminho "sem letra", com teto de 32 s.
-- **Não verificado:** a recuperação de um HD realmente formatado pelo Xbox (só com dublês) e o que o Win32 responde num computador no estado do #687.
+- **Não verificado:** a recuperação de um HD formatado pelo próprio Xbox (só com dublês) e o que o Win32 responde num computador no estado do #687.
 
 **Texto da tela:** o bloqueio na revalidação aparece certo ("não foi encontrado. Clique em Atualizar e selecione novamente"). O do script elevado ainda vira "Feche todas as
 pastas"; é o [[xbox-one-series-mensagens-proprias-do-preparo-nunca-chegam-a-tela_2026-12-29T17-55]], onde o caso foi anotado.
@@ -144,8 +144,21 @@ unidade `E:` real, em uso por outra sessão.
 **Limites que continuam:** `Get-Disk` e `Get-Partition` do script seguem sem prazo, como antes desta correção. Não sei se o Win32 lista a partição de um pendrive sem tabela de
 partições; nesse caso, a proteção confirmada é a do número vindo do Go, na lista e na revalidação.
 
+## Prova com o HD sem letra (2026-12-29 22:30, autorizada pelo dono)
+
+HD USB real (disco 2, 500 GB) com a letra retirada por `Remove-PartitionAccessPath`; código do commit `2700f4b9`. O pedido foi o mesmo que a tela monta, enviado direto ao serviço
+(`listXboxOneSeriesDevices` e `prepareXboxOneSeriesDevice`), sem dublê:
+
+- o disco apareceu como "sem letra", passou pela revalidação e pela validação do script elevado, sem falha na atualização do cache, e foi formatado;
+- terminou em 34,7 s: `E:`, NTFS, MBR, uma partição, permissão do Xbox (`S-1-15-2-1`) na raiz, em `Games` e em `Content`;
+- depois do preparo, ele aparece só como `E:` preparado, e não mais como "sem letra".
+
+**O que esta prova não cobre:** o disco tinha uma partição NTFS sem letra. Um HD formatado pelo próprio Xbox tem outra tabela e outras partições, e não foi testado. A tela do
+app também não foi usada nesta rodada.
+
 ## Critérios para fechar
 
 - [x] Disco com letra montada nunca aparece como "sem letra", mesmo com o `Get-Partition` sem responder
 - [x] O script não chama o `diskpart` nesse estado
-- [ ] Um HD formatado pelo Xbox (sem letra de verdade) continua sendo recuperado: passa nos testes com dublês, falta a prova com um HD
+- [x] Um HD sem letra de verdade continua sendo recuperado (provado com o HD USB real)
+- [ ] O mesmo com um HD formatado pelo próprio Xbox: só nos testes com dublês
