@@ -1,9 +1,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 
 const {
   XBOX_ONE_SERIES_NTFS_SIDS,
   buildGuardedWindowsNtfsXeniaScript,
+  executeWindowsNtfsXeniaSetup,
   readNtfsFinalDriveLetter,
   readNtfsFinalPartitionBytes,
   readNtfsFinalPartitionStyle,
@@ -14,6 +19,11 @@ const {
   evaluateNtfsAclAudits,
   parseNtfsAclAuditJson,
 } = require("../../infrastructure/ntfsAclVerifier.js");
+
+const fat32Format = require("../../infrastructure/fat32Format.js");
+const serverLog = require("../../infrastructure/serverLog.js");
+const { formatErrorForUser } = require("../../infrastructure/userFriendlyError.js");
+const { powerShellExe } = require("../../infrastructure/windowsSystemExecutables.js");
 
 const VALID_VOLUME_GUARD = {
   expectedVolumeGuid: "\\\\?\\Volume{12345678-1234-1234-1234-1234567890ab}\\",
@@ -170,4 +180,214 @@ test("auditoria de ACL reprova Deny, heranca bloqueada, S-1-15-2-1 ausente ou pr
   // Parser JSON lida tanto com objeto unico quanto array
   assert.equal(parseNtfsAclAuditJson(JSON.stringify(baseOk[0])).length, 1);
   assert.equal(parseNtfsAclAuditJson(JSON.stringify(baseOk)).length, 4);
+});
+
+// ---- o Windows monta a letra, mas o Get-Partition nao devolve a particao (mesmo erro do chamado #687) ----
+
+const VOLUME_E = { kind: "volume", driveLetter: "E", guard: VALID_VOLUME_GUARD };
+const DISK_4 = {
+  kind: "unassigned-disk",
+  guard: { diskNumber: 4, expectedDiskBytes: 64 * 1024 ** 3, expectedDiskUniqueId: "UID-SECRETO" },
+};
+
+/**
+ * Roda o script gerado INTEIRO no PowerShell, com tudo que toca o Windows trocado por dubles. Eles entram
+ * depois das funcoes do script e antes do corpo, entao valem no lugar delas; e o %SystemRoot% aponta para
+ * uma pasta vazia, para que nem um comando esquecido chegue ao diskpart de verdade.
+ * `misses`: quantas consultas de particao falham em cada fase (validacao, formatado, final).
+ */
+async function runXeniaScript({ target = VOLUME_E, formatDrive = true, misses = {}, setup = "" }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "xenia-part-"));
+  const q = (value) => `'${value.replace(/'/g, "''")}'`;
+  const logPath = path.join(dir, "xenia.log");
+  const tracePath = path.join(dir, "trace.txt");
+  const ps1Path = path.join(dir, "xenia.ps1");
+  const script = buildGuardedWindowsNtfsXeniaScript({ target, formatDrive, logPath });
+  const main = script.indexOf("\ntry {\n") + 1;
+  assert.ok(main > 0, "corpo do script encontrado");
+  const body = script.slice(main);
+  assert.ok(!/&\s*\$|\.exe'\s*$/m.test(body), "o corpo so chama executaveis pelas funcoes trocadas");
+  const stubs = [
+    `$env:SystemRoot = ${q(dir)}`,
+    `function Trace([string]$what) { [System.IO.File]::AppendAllText(${q(tracePath)}, $what + ' ') }`,
+    "$script:phase = 'validacao'",
+    `$script:misses = @{ validacao = ${misses.validacao || 0}; formatado = ${misses.formatado || 0}; final = ${misses.final || 0} }`,
+    `$guid = ${q(VALID_VOLUME_GUARD.expectedVolumeGuid)}`,
+    "$mountvol = { Trace 'mountvol'; $guid }",
+    "function Close-ExplorerWindows { }",
+    "function Invoke-DiskpartScript([string[]]$commands) { Trace 'diskpart'; $script:phase = 'formatado'; return $true }",
+    "function Invoke-SystemTool { $script:phase = 'final'; return 0 }",
+    "function Join-Path($Path, $ChildPath) { \"$Path\\$ChildPath\" }",
+    "function Test-Path { $true }",
+    "function New-Item { throw 'nada pode ser criado em disco' }",
+    "function Get-ChildItem { }",
+    "function Get-Item { }",
+    "function Start-Sleep { }",
+    "function Update-Disk { }",
+    "function Update-HostStorageCache { [CmdletBinding()] param() Trace 'refresh' }",
+    "$usb = [pscustomobject]@{ Number = 4; FriendlyName = 'USB'; BusType = 'USB'; PartitionStyle = 'MBR'; Size = 68719476736; OperationalStatus = 'Online'; SerialNumber = 'SERIE-SECRETA'; UniqueId = 'UID-SECRETO'; IsBoot = $false; IsSystem = $false; IsOffline = $false; IsReadOnly = $false }",
+    "$nova = [pscustomobject]@{ DiskNumber = 4; PartitionNumber = 1; DriveLetter = [char]'E'; Type = 'IFS'; Size = [int64]68719476736; AccessPaths = @('E:\\', $guid) }",
+    // Sem AccessPaths: com GUID vazio, nao pode ser apontada como dona do volume.
+    "$semLetra = [pscustomobject]@{ DiskNumber = 4; DriveLetter = [char]0; Size = [int64]68719476736; AccessPaths = $null }",
+    "function Get-Disk { [CmdletBinding()] param([int]$Number = -1) $usb }",
+    "function Get-Volume { [CmdletBinding()] param($DriveLetter) [pscustomobject]@{ FileSystem = 'NTFS'; DriveType = 'Removable'; Size = 68719476736; HealthStatus = 'Healthy'; OperationalStatus = 'OK' } }",
+    "function Get-Service { [CmdletBinding()] param($Name) [pscustomobject]@{ Status = 'Running' } }",
+    "function Get-CimInstance { [pscustomobject]@{ FileSystem = 'NTFS'; DriveType = 2 } }",
+    "function Get-CimAssociatedInstance { [pscustomobject]@{ DiskIndex = 4; Type = 'Unknown'; Size = 68719476736; StartingOffset = 1048576 } }",
+    "function Get-Partition { [CmdletBinding()] param($DriveLetter, [int]$DiskNumber = -1)",
+    "  $by = if ($PSBoundParameters.ContainsKey('DriveLetter')) { 'DriveLetter' } elseif ($DiskNumber -ge 0) { 'DiskNumber' } else { '' }",
+    "  if (-not $by) { return $semLetra }",
+    "  Trace $by",
+    "  if ($script:misses[$script:phase] -gt 0) {",
+    "    $script:misses[$script:phase]--",
+    "    Write-Error -Message \"Nenhum objeto MSFT_Partition encontrado com a propriedade '$by'.\" -ErrorId \"CmdletizationQuery_NotFound_$by\" -Category ObjectNotFound",
+    "    return",
+    "  }",
+    // Disco sem letra: antes do diskpart nao ha particao montada nele.
+    "  if ($by -eq 'DiskNumber' -and $script:phase -eq 'validacao' -and -not $targetLetter) { return }",
+    "  return $nova",
+    "}",
+    setup,
+    "",
+  ].join("\n");
+  try {
+    fat32Format.writePowerShellScript(ps1Path, script.slice(0, main) + stubs + body);
+    const status = await new Promise((resolve, reject) => {
+      const child = spawn(powerShellExe(), [
+        "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", ps1Path,
+      ], { windowsHide: true, stdio: "ignore", timeout: 120_000 });
+      child.on("error", reject);
+      child.on("close", resolve);
+    });
+    // O que executeWindowsNtfsXeniaSetup manda para a telemetria e para a tela.
+    const sent = fat32Format.readLogTail(logPath, 2500);
+    return {
+      status,
+      log: fs.readFileSync(logPath, "utf8"),
+      sent,
+      screen: formatErrorForUser(new Error(sent), { area: "drive-maintenance", driveRoot: "E:\\" }),
+      trace: fs.readFileSync(tracePath, "utf8").trim(),
+    };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const isWindows = process.platform === "win32";
+const onWindows = { skip: isWindows ? false : "execucao PowerShell disponivel somente no Windows", concurrency: 3 };
+
+test("particao que o Windows nao devolve no preparo do Xbox One/Series", onWindows, async (t) => {
+  await Promise.all([
+    t.test("achada de primeira: segue sem atualizar o cache", async () => {
+      const r = await runXeniaScript({});
+      assert.equal(r.status, 0, r.log);
+      assert.equal(r.trace, "mountvol DriveLetter mountvol DiskNumber diskpart DiskNumber DriveLetter");
+      assert.equal(fat32Format.readStorageCacheRecovery(r.log), undefined);
+      assert.equal(readNtfsFinalDriveLetter(r.log), "E");
+    }),
+
+    t.test("validacao acha na segunda consulta: segue, com o GUID conferido de novo antes do diskpart", async () => {
+      const r = await runXeniaScript({ misses: { validacao: 1 } });
+      assert.equal(r.status, 0, r.log);
+      assert.equal(r.trace, "mountvol DriveLetter refresh DriveLetter mountvol DiskNumber diskpart DiskNumber DriveLetter");
+      assert.equal(
+        fat32Format.readStorageCacheRecovery(r.log),
+        "Particao da unidade E: encontrada so depois de atualizar o cache (disco 4).",
+      );
+    }),
+
+    t.test("dispositivo trocado durante a espera da validacao bloqueia o preparo", async () => {
+      const r = await runXeniaScript({
+        misses: { validacao: 1 },
+        setup: "$script:reads = 0\n$mountvol = { Trace 'mountvol'; $script:reads++; if ($script:reads -eq 1) { $guid } else { '\\\\?\\Volume{ffffffff-0000-0000-0000-000000000000}\\' } }",
+      });
+      assert.equal(r.status, 1);
+      assert.equal(r.trace, "mountvol DriveLetter refresh DriveLetter mountvol");
+      assert.match(r.log, /A unidade E: mudou antes do preparo/);
+    }),
+
+    t.test("validacao nunca acha: para sem apagar, com diagnostico no log e texto proprio na tela", async () => {
+      const r = await runXeniaScript({ misses: { validacao: 99 } });
+      assert.equal(r.status, 1);
+      assert.equal(r.trace, "mountvol DriveLetter refresh DriveLetter", "repete uma vez e nao chega ao diskpart");
+      assert.match(r.sent, /Get-Partition: volume esperado em nenhuma particao; #4 1 particao\(oes\) letras=\[\]/);
+      assert.match(r.sent, /Win32: disco #4 tipo=Unknown/);
+      assert.match(r.sent, /CmdletizationQuery_NotFound_DriveLetter/, "o erro original continua na mensagem");
+      assert.match(r.sent, /Formatacao iniciada nesta tentativa: nao$/);
+      assert.ok(!/SERIE-SECRETA|UID-SECRETO|\0/.test(r.log), "sem numero de serie nem caractere nulo");
+      assert.match(r.screen, /pendrive ou HD \(E:\).*não apagou nada.*Reinicie o computador/);
+    }),
+
+    t.test("diagnostico no tamanho maximo nao expulsa o erro nem a linha que a tela le", async () => {
+      const r = await runXeniaScript({
+        misses: { validacao: 99 },
+        setup: ["Get-Disk", "Get-Volume", "Get-CimInstance", "Get-Service"]
+          .map((name) => `function ${name} { throw ('530 Acesso negado 4 GB ' + 'x' * 5000) }`).join("\n"),
+      });
+      assert.equal(r.sent.length <= 2500, true);
+      assert.match(r.sent, /particao da unidade nao encontrada: diagnostico/, "o diagnostico coube inteiro");
+      assert.match(r.sent, /CmdletizationQuery_NotFound_DriveLetter/);
+      assert.match(r.screen, /não apagou nada/, "numeros e Acesso negado do diagnostico nao mudam a mensagem");
+    }),
+
+    t.test("depois do diskpart, a particao nova so aparece com o cache atualizado: segue sem formatar outra vez", async () => {
+      for (const target of [VOLUME_E, DISK_4]) {
+        const r = await runXeniaScript({ target, misses: { formatado: 1 } });
+        assert.equal(r.status, 0, r.log);
+        assert.match(r.trace, /diskpart DiskNumber refresh DiskNumber DriveLetter$/);
+        assert.equal(r.trace.match(/diskpart/g).length, 1);
+        assert.equal(
+          fat32Format.readStorageCacheRecovery(r.log),
+          "Particao do disco 4 encontrada so depois de atualizar o cache (disco 4).",
+        );
+      }
+    }),
+
+    t.test("depois do diskpart, a particao nova nunca aparece: a tela nao diz que nada foi apagado", async () => {
+      const r = await runXeniaScript({ target: DISK_4, misses: { formatado: 99 } });
+      assert.equal(r.status, 1);
+      assert.match(r.sent, /CmdletizationQuery_NotFound_DiskNumber/);
+      assert.match(r.sent, /volume esperado sem GUID para procurar/);
+      assert.match(r.sent, /Formatacao iniciada nesta tentativa: sim$/);
+      assert.match(r.screen, /já foi formatado.*Reinicie o computador/);
+      assert.doesNotMatch(r.screen, /não apagou|past/i);
+    }),
+
+    t.test("conferencia final acha na segunda consulta: o preparo conclui", async () => {
+      const r = await runXeniaScript({ misses: { final: 1 } });
+      assert.equal(r.status, 0, r.log);
+      assert.match(r.trace, /DriveLetter refresh DriveLetter$/);
+      assert.equal(readNtfsFinalPartitionBytes(r.log), 68719476736);
+    }),
+
+    t.test("conferencia final nunca acha, com formatacao: diz que ja foi formatado", async () => {
+      const r = await runXeniaScript({ misses: { final: 99 } });
+      assert.equal(r.status, 1);
+      assert.match(r.sent, /volume esperado sem GUID para procurar/, "o GUID de antes do clean nao vale mais");
+      assert.match(r.screen, /já foi formatado/);
+      assert.doesNotMatch(r.screen, /não apagou|past/i);
+    }),
+
+    t.test("corrigir permissoes: conferencia final falha sem nunca ter chamado o diskpart", async () => {
+      const r = await runXeniaScript({ formatDrive: false, misses: { final: 99 } });
+      assert.equal(r.status, 1);
+      assert.doesNotMatch(r.trace, /diskpart/);
+      assert.match(r.screen, /não apagou nada/);
+    }),
+  ]);
+});
+
+test("a recuperacao do cache vai para o log do app e o erro leva 2500 caracteres do log", onWindows, async (t) => {
+  const events = [];
+  t.mock.method(serverLog, "appendAppEvent", (tag, message) => events.push([tag, message]));
+  const recovery = "Particao da unidade E: encontrada so depois de atualizar o cache (disco 4).";
+  t.mock.method(fat32Format, "runPs1Elevated", async (ps1Path) => {
+    fs.writeFileSync(`${ps1Path}.log`, `${recovery}\n${"x".repeat(5000)}\nFormatacao iniciada nesta tentativa: sim\n`);
+    return { code: 1, stdout: "1", stderr: "", cancelled: false };
+  });
+  await assert.rejects(
+    executeWindowsNtfsXeniaSetup({ target: VOLUME_E, formatDrive: true }),
+    (err) => err.message.length === 2500 && err.message.endsWith("Formatacao iniciada nesta tentativa: sim"),
+  );
+  assert.deepEqual(events, [["xenia-usb", recovery]]);
 });

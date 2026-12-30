@@ -23,11 +23,14 @@ import path from "path";
 import { spawn } from "child_process";
 import {
   readLogTail,
+  readStorageCacheRecovery,
   runPs1Elevated,
+  TARGET_PARTITION_LOOKUP_PS,
   validateWindowsFormatGuard,
   writePowerShellScript,
   type WindowsFormatGuard,
 } from "./fat32Format";
+import { appendAppEvent } from "./serverLog";
 import { powerShellExe } from "./windowsSystemExecutables";
 import { XBOX_ONE_SERIES_MBR_MAX_BYTES } from "./xboxOneSeriesDiskLayoutPolicy";
 
@@ -153,12 +156,10 @@ export function buildGuardedWindowsNtfsXeniaScript(options: NtfsXeniaScriptOptio
   $expectedVolumeGuid = '${escapedGuid}'
   $expectedVolumeBytes = [int64]${expectedVolumeBytes}
   Close-ExplorerWindows $targetLetter
-  $mountvol = Join-Path $env:SystemRoot 'System32\mountvol.exe'
-  $currentVolumeGuid = ((& $mountvol "$($targetLetter):\" '/L' 2>$null) -join '').Trim()
-  if ((Normalize-VolumeGuid $currentVolumeGuid) -ne (Normalize-VolumeGuid $expectedVolumeGuid)) {
-    throw "A unidade $($targetLetter): mudou antes do preparo. Esperado: $expectedVolumeGuid; atual: $currentVolumeGuid"
-  }
-  $partition = Get-Partition -DriveLetter $targetLetter -ErrorAction Stop
+  $currentVolumeGuid = Get-ValidatedVolumeGuid
+  $partition = Get-TargetPartition $targetLetter
+  # A segunda consulta espera o Windows, e nesse tempo a letra pode ter passado para outro dispositivo.
+  $currentVolumeGuid = Get-ValidatedVolumeGuid
   $diskNo = [int]$partition.DiskNumber
   $disk = Get-Disk -Number $diskNo -ErrorAction Stop
   $arrivalPartitions = @(Get-Partition -DiskNumber $diskNo -ErrorAction Stop)
@@ -183,6 +184,7 @@ export function buildGuardedWindowsNtfsXeniaScript(options: NtfsXeniaScriptOptio
     headerTitle = `=== xenia-ntfs disk #${guard.diskNumber} (unassigned-recovery) ===`;
     validationBlock = String.raw`
   $targetLetter = ''
+  $expectedVolumeGuid = ''
   $diskNo = [int]${guard.diskNumber}
   $expectedDiskBytes = [int64]${guard.expectedDiskBytes}
   $expectedUid = '${escapedUid}'
@@ -215,12 +217,24 @@ $log = '${escapedLog}'
 $targetLabel = '${escapedLabel}'
 $doFormat = $${formatDrive ? "true" : "false"}
 $mbrMaxBytes = [int64]${XBOX_ONE_SERIES_MBR_MAX_BYTES}
+$mountvol = Join-Path $env:SystemRoot 'System32\mountvol.exe'
+$formatStarted = $false
 '${headerTitle}' | Out-File -FilePath $log -Encoding utf8
 
 function Normalize-VolumeGuid([string]$value) {
   if (-not $value) { return '' }
   return $value.Trim().TrimEnd('\').ToLowerInvariant()
 }
+
+function Get-ValidatedVolumeGuid() {
+  $currentVolumeGuid = ((& $mountvol "$($targetLetter):\" '/L' 2>$null) -join '').Trim()
+  if ((Normalize-VolumeGuid $currentVolumeGuid) -ne (Normalize-VolumeGuid $expectedVolumeGuid)) {
+    throw "A unidade $($targetLetter): mudou antes do preparo. Esperado: $expectedVolumeGuid; atual: $currentVolumeGuid"
+  }
+  return $currentVolumeGuid
+}
+
+${TARGET_PARTITION_LOOKUP_PS}
 
 function Close-ExplorerWindows([string]$drvLetter) {
   if (-not $drvLetter) { return }
@@ -285,6 +299,7 @@ ${validationBlock}
     }
 
     $formattedOk = $false
+    $formatStarted = $true
     for ($attempt = 1; $attempt -le 3; $attempt++) {
       if ($targetLetter) { Close-ExplorerWindows $targetLetter }
       Start-Sleep -Milliseconds (350 * $attempt)
@@ -300,9 +315,12 @@ ${validationBlock}
 
     Update-Disk -Number $diskNo -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 1200
+    # O clean criou outro volume: o GUID que chegou não vale mais.
+    $expectedVolumeGuid = ''
 
-    # Descobre a letra final da partição de dados recém-criada
-    $dataPart = @(Get-Partition -DiskNumber $diskNo -ErrorAction Stop | Where-Object { $_.DriveLetter }) | Select-Object -First 1
+    # Descobre a letra final da partição de dados recém-criada. O diskpart trabalha por fora do Storage
+    # Management, que pode ainda não ver a partição nova (erros 9913 e 11024, no fluxo do Xbox 360).
+    $dataPart = @(Get-TargetPartition $targetLetter $diskNo | Where-Object { $_.DriveLetter }) | Select-Object -First 1
     if ($null -eq $dataPart -and $targetLetter) {
       $dataPart = Get-Partition -DriveLetter $targetLetter -ErrorAction SilentlyContinue
     }
@@ -424,7 +442,7 @@ ${validationBlock}
 
   Update-Disk -Number $diskNo -ErrorAction SilentlyContinue
   $finalDisk = Get-Disk -Number $diskNo -ErrorAction Stop
-  $finalPartition = Get-Partition -DriveLetter $targetLetter -ErrorAction Stop
+  $finalPartition = Get-TargetPartition $targetLetter
   $finalVol = Get-Volume -DriveLetter $targetLetter -ErrorAction Stop
   if (([string]$finalVol.FileSystem).ToUpperInvariant() -ne 'NTFS') {
     throw "Sistema de arquivos final inesperado: $($finalVol.FileSystem) (esperado NTFS)."
@@ -437,6 +455,8 @@ ${validationBlock}
   "Preparo NTFS + permissoes Xbox One/Series concluido com sucesso." | Out-File -FilePath $log -Append -Encoding utf8
 } catch {
   ($_ | Out-String) | Out-File -FilePath $log -Append -Encoding utf8
+  # Lida por formatErrorForUser(). Fica por último para nunca ser cortada do trecho do log que vira a mensagem.
+  "Formatacao iniciada nesta tentativa: $(if ($formatStarted) { 'sim' } else { 'nao' })" | Out-File -FilePath $log -Append -Encoding utf8
   if ($targetLetter) { Close-ExplorerWindows $targetLetter }
   exit 1
 }
@@ -484,7 +504,13 @@ export async function executeWindowsNtfsXeniaSetup(options: {
 
     const { code, cancelled } = await runPs1Elevated(ps1Path);
     const fullLog = readLogTail(logPath, Number.POSITIVE_INFINITY);
-    const tail = readLogTail(logPath, 2000);
+    // O diagnóstico de Write-MissingPartitionDiagnostics foi dimensionado para caber em 2500 com o erro.
+    const tail = readLogTail(logPath, 2500);
+
+    const cacheRecovery = readStorageCacheRecovery(fullLog);
+    if (cacheRecovery) {
+      appendAppEvent("xenia-usb", cacheRecovery);
+    }
 
     if (cancelled) {
       throw new Error("Preparação cancelada (a permissão de Administrador do Windows foi negada).");

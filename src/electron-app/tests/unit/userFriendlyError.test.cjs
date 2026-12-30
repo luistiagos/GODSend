@@ -227,3 +227,33 @@ test("preserva mensagens amigaveis de pausa da fila por destino ausente ou troca
     assert.equal(formatErrorForUser(msg, { area: "queue" }), msg);
   }
 });
+
+test("particao que o Windows nao devolve: manda reiniciar e so diz que nada foi apagado com prova do script", () => {
+  // Texto real do PowerShell 5.1 em portugues, com o nome do usuario trocado. O "530" no nome do arquivo
+  // casaria com o padrao de senha de FTP se este caso nao viesse antes.
+  const raw = (last) => [
+    "=== xenia-ntfs E: (format=true) ===",
+    "Get-Partition : Nenhum objeto MSFT_Partition encontrado com a propriedade 'DriveLetter' igual a 'E'. Verifique o valor ",
+    "da propriedade e tente de novo.",
+    "No C:\\Users\\cliente\\AppData\\Local\\Temp\\godsend_xenia_ntfs_1798530892798.ps1:161 caractere:16",
+    "    + CategoryInfo          : ObjectNotFound: (E:Char) [Get-Partition], CimJobException",
+    "    + FullyQualifiedErrorId : CmdletizationQuery_NotFound_DriveLetter,Get-Partition",
+    ...last,
+  ].join("\n");
+  const ctx = { area: "drive-maintenance", driveRoot: "E:\\" };
+  const intact = formatErrorForUser(new Error(raw(["Formatacao iniciada nesta tentativa: nao"])), ctx);
+  const formatted = formatErrorForUser(new Error(raw(["Formatacao iniciada nesta tentativa: sim"])), ctx);
+  const unknown = formatErrorForUser(new Error(raw([])), ctx);
+
+  assert.match(intact, /Esta tentativa não apagou nada\./);
+  assert.match(formatted, /já foi formatado/);
+  for (const msg of [formatted, unknown]) assert.doesNotMatch(msg, /não apagou/, msg);
+  for (const msg of [intact, formatted, unknown]) {
+    assert.match(msg, /pendrive ou HD \(E:\)/);
+    assert.match(msg, /Reinicie o computador, conecte só esse pendrive ou HD/);
+    assert.match(msg, /teste com outro pendrive ou HD/);
+    assert.doesNotMatch(msg, /pasta|antivírus|parti[cç][aã]o|MSFT|senha/i);
+    assert.equal(hasTechnicalErrorLeak(msg), false, msg);
+    assert.equal(formatErrorForUser(msg, ctx), msg, "a tela traduz de novo o que o IPC ja traduziu");
+  }
+});

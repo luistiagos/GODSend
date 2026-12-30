@@ -52,12 +52,13 @@ export function readDiskpartRescanRecovery(log: string): string | undefined {
 }
 
 /**
- * Extracts the line logged when the partition of the drive letter only showed up after the Windows
- * storage cache was refreshed: the one proof that a stale cache was what blocked the format.
+ * Extracts the line logged when the partition of the drive letter (or of the disk just formatted) only
+ * showed up after the Windows storage cache was refreshed: the one proof that a stale cache was what
+ * blocked the preparation.
  */
 export function readStorageCacheRecovery(log: string): string | undefined {
   const match = String(log || "").match(
-    /^\uFEFF?(Particao da unidade [A-Z]: encontrada so depois de atualizar o cache.*)$/m,
+    /^\uFEFF?(Particao (?:da unidade [A-Z]:|do disco \d+) encontrada so depois de atualizar o cache.*)$/m,
   );
   return match ? match[1].trim() : undefined;
 }
@@ -80,6 +81,95 @@ export function validateWindowsFormatGuard(guard?: WindowsFormatGuard): WindowsF
   }
   return { expectedVolumeGuid, expectedVolumeBytes };
 }
+
+/**
+ * PowerShell shared by the two elevated scripts that touch a disk: the FAT32 one below and the NTFS one
+ * in ntfsXboxFormat.ts. The host script has to define `$log`, `$expectedVolumeGuid` (empty when there is
+ * no volume to look for) and `Normalize-VolumeGuid`.
+ */
+export const TARGET_PARTITION_LOOKUP_PS = String.raw`# A unidade esta montada e mesmo assim nenhum MSFT_Partition a devolve. Compara o que cada camada do
+# Windows responde, sem numero de serie. Cada consulta e cortada para o conjunto caber, junto com o
+# erro, nos 2500 caracteres que vao para a telemetria.
+function Write-MissingPartitionDiagnostics([string]$drvLetter) {
+  '--- particao da unidade nao encontrada: diagnostico ---' | Out-File -FilePath $log -Append -Encoding utf8
+  $wanted = Normalize-VolumeGuid $expectedVolumeGuid
+  $probes = [ordered]@{
+    'Servicos' = {
+      @('smphost', 'StorSvc', 'vds', 'Winmgmt' | ForEach-Object {
+        $svc = Get-Service -Name $_ -ErrorAction SilentlyContinue
+        if ($svc) { "$_=$($svc.Status)" } else { "$_=ausente" }
+      }) -join ', '
+    }
+    'Get-Disk' = {
+      @(Get-Disk -ErrorAction Stop | ForEach-Object {
+        "#$($_.Number) $($_.BusType) $($_.PartitionStyle) $($_.Size) $(@($_.OperationalStatus) -join '/')"
+      }) -join ' | '
+    }
+    'Get-Partition' = {
+      $all = @(Get-Partition -ErrorAction Stop)
+      $rows = @($all | Group-Object DiskNumber | ForEach-Object {
+        # Sem letra o DriveLetter e o caractere 0, que nao pode ir para o log.
+        $letters = @($_.Group | Where-Object { $_.DriveLetter } | ForEach-Object { $_.DriveLetter }) -join ','
+        "#$($_.Name) $($_.Count) particao(oes) letras=[$letters]"
+      }) -join ' | '
+      $owner = @($all | Where-Object { @($_.AccessPaths | Where-Object { (Normalize-VolumeGuid $_) -eq $wanted }).Count -gt 0 })
+      $ownerLetter = if ($owner.Count -gt 0 -and $owner[0].DriveLetter) { "letra $($owner[0].DriveLetter)" } else { 'sem letra' }
+      # Sem GUID (disco sem letra, ou recem-formatado) uma particao sem AccessPaths casaria com o vazio.
+      $ownerText = if (-not $wanted) { 'sem GUID para procurar' } elseif ($owner.Count -gt 0) { "no disco #$($owner[0].DiskNumber), $ownerLetter" } else { 'em nenhuma particao' }
+      "volume esperado $ownerText; $rows"
+    }
+    'Get-Volume' = {
+      $volume = Get-Volume -DriveLetter $drvLetter -ErrorAction Stop
+      "$($volume.FileSystem) $($volume.DriveType) $($volume.Size) $($volume.HealthStatus)/$(@($volume.OperationalStatus) -join ',')"
+    }
+    'Win32' = {
+      $logical = Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DeviceID='$($drvLetter):'" -OperationTimeoutSec 20 -ErrorAction Stop
+      if (-not $logical) { return 'unidade ausente' }
+      $part = Get-CimAssociatedInstance -InputObject $logical -ResultClassName Win32_DiskPartition -OperationTimeoutSec 20 -ErrorAction Stop | Select-Object -First 1
+      $partText = if ($part) { "disco #$($part.DiskIndex) tipo=$($part.Type) tamanho=$($part.Size) offset=$($part.StartingOffset)" } else { 'sem particao associada' }
+      "$partText fs=$($logical.FileSystem) driveType=$($logical.DriveType)"
+    }
+  }
+  foreach ($probe in $probes.GetEnumerator()) {
+    $text = try { [string](& $probe.Value) } catch { "erro: $($_.Exception.Message)" }
+    if ($text.Length -gt 300) { $text = $text.Substring(0, 300) + '...' }
+    "$($probe.Key): $text" | Out-File -FilePath $log -Append -Encoding utf8
+  }
+}
+
+# Chamado #687: 14 tentativas pararam aqui com o volume montado e listado pelo app. O app le o
+# dispositivo por IOCTL e este script pelo Storage Management, que guarda cache proprio; atualiza-lo e
+# repetir UMA vez cobre o cache velho. Se ainda faltar, para antes de apagar: as conferencias de
+# barramento, disco de sistema e tamanho dependem desta particao e nao podem ser puladas.
+# Com $diskNumber a busca e pelas particoes do disco, para quando a letra ainda pode nao existir.
+function Get-TargetPartition([string]$drvLetter, [int]$diskNumber = -1) {
+  $query = @{ DriveLetter = $drvLetter }
+  $what = "da unidade $($drvLetter):"
+  if ($diskNumber -ge 0) {
+    $query = @{ DiskNumber = $diskNumber }
+    $what = "do disco $diskNumber"
+  }
+  try {
+    return Get-Partition @query -ErrorAction Stop
+  } catch {
+    "Particao $what nao encontrada; atualizando o cache de armazenamento do Windows e repetindo uma vez..." | Out-File -FilePath $log -Append -Encoding utf8
+  }
+  try {
+    Update-HostStorageCache -ErrorAction Stop
+  } catch {
+    "Update-HostStorageCache falhou: $($_.Exception.Message)" | Out-File -FilePath $log -Append -Encoding utf8
+  }
+  Start-Sleep -Seconds 2
+  try {
+    $found = @(Get-Partition @query -ErrorAction Stop)
+  } catch {
+    Write-MissingPartitionDiagnostics $drvLetter
+    throw
+  }
+  # Lida por readStorageCacheRecovery().
+  "Particao $what encontrada so depois de atualizar o cache (disco $($found[0].DiskNumber))." | Out-File -FilePath $log -Append -Encoding utf8
+  return $found
+}`;
 
 export function buildGuardedWindowsFat32Script(
   driveLetter: string,
@@ -323,81 +413,7 @@ function Get-ValidatedVolumeGuid() {
   return $current
 }
 
-# A unidade esta montada (o mountvol acabou de confirmar o GUID) e mesmo assim nenhum MSFT_Partition
-# tem a letra dela. Compara o que cada camada do Windows responde, sem numero de serie. Cada consulta
-# e cortada para o conjunto caber, junto com o erro, nos 2500 caracteres que vao para a telemetria.
-function Write-MissingPartitionDiagnostics([string]$drvLetter) {
-  '--- particao da unidade nao encontrada: diagnostico ---' | Out-File -FilePath $log -Append -Encoding utf8
-  $wanted = Normalize-VolumeGuid $expectedVolumeGuid
-  $probes = [ordered]@{
-    'Servicos' = {
-      @('smphost', 'StorSvc', 'vds', 'Winmgmt' | ForEach-Object {
-        $svc = Get-Service -Name $_ -ErrorAction SilentlyContinue
-        if ($svc) { "$_=$($svc.Status)" } else { "$_=ausente" }
-      }) -join ', '
-    }
-    'Get-Disk' = {
-      @(Get-Disk -ErrorAction Stop | ForEach-Object {
-        "#$($_.Number) $($_.BusType) $($_.PartitionStyle) $($_.Size) $(@($_.OperationalStatus) -join '/')"
-      }) -join ' | '
-    }
-    'Get-Partition' = {
-      $all = @(Get-Partition -ErrorAction Stop)
-      $rows = @($all | Group-Object DiskNumber | ForEach-Object {
-        # Sem letra o DriveLetter e o caractere 0, que nao pode ir para o log.
-        $letters = @($_.Group | Where-Object { $_.DriveLetter } | ForEach-Object { $_.DriveLetter }) -join ','
-        "#$($_.Name) $($_.Count) particao(oes) letras=[$letters]"
-      }) -join ' | '
-      $owner = @($all | Where-Object { @($_.AccessPaths | Where-Object { (Normalize-VolumeGuid $_) -eq $wanted }).Count -gt 0 })
-      $ownerLetter = if ($owner.Count -gt 0 -and $owner[0].DriveLetter) { "letra $($owner[0].DriveLetter)" } else { 'sem letra' }
-      $ownerText = if ($owner.Count -gt 0) { "no disco #$($owner[0].DiskNumber), $ownerLetter" } else { 'em nenhuma particao' }
-      "volume esperado $ownerText; $rows"
-    }
-    'Get-Volume' = {
-      $volume = Get-Volume -DriveLetter $drvLetter -ErrorAction Stop
-      "$($volume.FileSystem) $($volume.DriveType) $($volume.Size) $($volume.HealthStatus)/$(@($volume.OperationalStatus) -join ',')"
-    }
-    'Win32' = {
-      $logical = Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DeviceID='$($drvLetter):'" -OperationTimeoutSec 20 -ErrorAction Stop
-      if (-not $logical) { return 'unidade ausente' }
-      $part = Get-CimAssociatedInstance -InputObject $logical -ResultClassName Win32_DiskPartition -OperationTimeoutSec 20 -ErrorAction Stop | Select-Object -First 1
-      $partText = if ($part) { "disco #$($part.DiskIndex) tipo=$($part.Type) tamanho=$($part.Size) offset=$($part.StartingOffset)" } else { 'sem particao associada' }
-      "$partText fs=$($logical.FileSystem) driveType=$($logical.DriveType)"
-    }
-  }
-  foreach ($probe in $probes.GetEnumerator()) {
-    $text = try { [string](& $probe.Value) } catch { "erro: $($_.Exception.Message)" }
-    if ($text.Length -gt 300) { $text = $text.Substring(0, 300) + '...' }
-    "$($probe.Key): $text" | Out-File -FilePath $log -Append -Encoding utf8
-  }
-}
-
-# Chamado #687: 14 tentativas pararam aqui com o volume montado e listado pelo app. O app le o
-# dispositivo por IOCTL e este script pelo Storage Management, que guarda cache proprio; atualiza-lo e
-# repetir UMA vez cobre o cache velho. Se ainda faltar, para antes de apagar: as conferencias de
-# barramento, disco de sistema e tamanho dependem desta particao e nao podem ser puladas.
-function Get-TargetPartition([string]$drvLetter) {
-  try {
-    return Get-Partition -DriveLetter $drvLetter -ErrorAction Stop
-  } catch {
-    "Particao da unidade $($drvLetter): nao encontrada; atualizando o cache de armazenamento do Windows e repetindo uma vez..." | Out-File -FilePath $log -Append -Encoding utf8
-  }
-  try {
-    Update-HostStorageCache -ErrorAction Stop
-  } catch {
-    "Update-HostStorageCache falhou: $($_.Exception.Message)" | Out-File -FilePath $log -Append -Encoding utf8
-  }
-  Start-Sleep -Seconds 2
-  try {
-    $found = Get-Partition -DriveLetter $drvLetter -ErrorAction Stop
-  } catch {
-    Write-MissingPartitionDiagnostics $drvLetter
-    throw
-  }
-  # Lida por readStorageCacheRecovery().
-  "Particao da unidade $($drvLetter): encontrada so depois de atualizar o cache (disco $($found.DiskNumber))." | Out-File -FilePath $log -Append -Encoding utf8
-  return $found
-}
+${TARGET_PARTITION_LOOKUP_PS}
 
 # O Xbox 360 so le FAT32 em disco MBR com particao unica: em GPT, ou com uma segunda particao
 # mesmo sem letra, o console lista o dispositivo como "Nao Formatado". Format-Volume, fat32format

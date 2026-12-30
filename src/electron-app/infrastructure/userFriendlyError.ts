@@ -268,6 +268,18 @@ export function formatErrorForUser(error: unknown, ctx: UserErrorContext = {}): 
     }
   }
 
+  // O Windows lista a unidade, mas não devolve a partição dela. Vem antes dos padrões genéricos porque o
+  // diagnóstico anexado traz tamanhos e respostas do Windows que casariam com eles. Fechar pastas não resolve.
+  // Só afirma que nada foi apagado quando o script elevado escreveu isso (ntfsXboxFormat.ts).
+  if (area === "drive-maintenance" && /CmdletizationQuery_NotFound_(?:DriveLetter|DiskNumber)/i.test(raw)) {
+    const nextSteps = "Reinicie o computador, conecte só esse pendrive ou HD, abra o programa e tente novamente. Se continuar, teste com outro pendrive ou HD.";
+    if (/Formatacao iniciada nesta tentativa: sim/i.test(raw)) {
+      return `O seu pendrive ou HD${drive} já foi formatado, mas o Windows não deixou o programa conferir se ele ficou pronto. ${nextSteps}`;
+    }
+    const untouched = /Formatacao iniciada nesta tentativa: nao/i.test(raw) ? " Esta tentativa não apagou nada." : "";
+    return `O Windows mostra o seu pendrive ou HD${drive}, mas não deixou o programa chegar até ele.${untouched} ${nextSteps}`;
+  }
+
   // 6. Xbox 360 FTP / Network errors
   if (
     /Xbox FTP busy/i.test(raw)
