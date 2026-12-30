@@ -213,3 +213,22 @@ O diagnóstico da 2.12.152 funcionou e mostra que estes casos **não** são a tr
   (`setOutputLines(prev => [...prev, line])`), enquanto `backendClient.ts` corta em 3.000. Mas o log do 17565 tem 1.570
   linhas em 1 h 44 min, pouco para explicar 1 GB. Vale limitar, sem esperar que resolva isto.
 - **Falta:** um perfil de CPU do renderer com fila longa em andamento.
+
+## Evidência nova (triagem de 2026-12-30): mais um caso de consumo alto, agora na 2.12.166
+
+**Errors (serviço):** 18215, 18216, 18359, 18502, 18503, 18626, 18627, 18768, 18769 (abertos). A causa segue não provada; o doc fica em
+`no-ar/`. Nenhum caso em versão igual ou posterior à 2.12.168 até 2026-12-30.
+
+| Erro | Versão | Evento | CPU do renderer / idade do processo | Memória |
+|---|---|---|---|---|
+| 18502, 18503 | 2.12.166 | unresponsive e, 2 s depois, `oom` | 1.250,2 s / 1.794,5 s | 1,26 GB |
+| 18215, 18216 | 2.12.129 | `oom`, recarregou e travou de novo | sem diagnóstico nessa versão | - |
+| 18359 | 2.12.152 | unresponsive | 9,9 s / 255,4 s | 277 MB |
+| 18768, 18769 | 2.12.166 | unresponsive | 141,8 s / 8.782,2 s | 132 MB |
+| 18626, 18627 | 2.12.150 | GPU e renderer caíram juntos | - | - |
+
+- 18502/18503 repete o padrão da máquina A (CPU perto de 70% da vida do processo e mais de 1 GB). Se é a mesma máquina, não foi conferido.
+- Nos dois `oom`, o cliente trocava de aba no catálogo durante um download. O 18215 abriu "digital" (14.303 jogos) e "dlc" (11.730) no
+  minuto e meio antes da queda; o 18503 abriu as mesmas abas. **Hipótese, não provada:** a lista inteira na tela consome a memória. Falta medir
+  o renderer nessas abas.
+- 18359 é outro quadro: CPU quase parada, e a busca de USB do Windows estourando o prazo. O PC inteiro parecia lento.

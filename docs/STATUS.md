@@ -3,9 +3,9 @@
 
 Gerado em 2026-12-30. O estado de cada demanda é a pasta dela (`docs/<tipo>/<estado>/<id>/`). A **idade** conta os dias desde o primeiro commit do doc da demanda, seguindo as mudanças de pasta, ou desde a data com que o id começa ou termina, se for mais antiga. As tasks de cada demanda estão no `README.md` dela.
 
-155 demandas: 5 em aberto, 6 em implementado, 94 em no-ar, 43 em concluido, 6 em bloqueado, 1 em descartado. 59 tasks: 59 em no-ar.
+159 demandas: 9 em aberto, 6 em implementado, 94 em no-ar, 43 em concluido, 6 em bloqueado, 1 em descartado. 59 tasks: 59 em no-ar.
 
-## aberto (5)
+## aberto (9)
 
 _registrada; inclui as demandas com tasks em execução._
 
@@ -16,6 +16,10 @@ _registrada; inclui as demandas com tasks em execução._
 | 1d | bug | [badavatar-pacote-lt-leva-instalador-do-dashlaunch-que-oferece-gravar-patch-na-nand_2026-12-28T16-50](bugs/aberto/badavatar-pacote-lt-leva-instalador-do-dashlaunch-que-oferece-gravar-patch-na-nand_2026-12-28T16-50/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
 | 1d | bug | [usb-enumeracao-alternativa-nao-acha-hd-usb-que-o-win32-chama-de-scsi_2026-12-29T21-50](bugs/aberto/usb-enumeracao-alternativa-nao-acha-hd-usb-que-o-win32-chama-de-scsi_2026-12-29T21-50/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
 | 1d | bug | [xbox-one-series-mensagens-proprias-do-preparo-nunca-chegam-a-tela_2026-12-29T17-55](bugs/aberto/xbox-one-series-mensagens-proprias-do-preparo-nunca-chegam-a-tela_2026-12-29T17-55/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
+| sem commit | bug | [electron-main-servidor-local-cai-sozinho-e-o-app-nao-reinicia-nem-avisa_2026-12-30T15-40](bugs/aberto/electron-main-servidor-local-cai-sozinho-e-o-app-nao-reinicia-nem-avisa_2026-12-30T15-40/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
+| sem commit | bug | [ftp-arquivo-de-2-gib-ou-mais-e-dado-como-incompleto-porque-o-size-volta-negativo_2026-12-30T15-40](bugs/aberto/ftp-arquivo-de-2-gib-ou-mais-e-dado-como-incompleto-porque-o-size-volta-negativo_2026-12-30T15-40/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
+| sem commit | bug | [ftp-envio-dos-scripts-da-aurora-para-em-could-not-create-file-investigacao_2026-12-30T15-40](bugs/aberto/ftp-envio-dos-scripts-da-aurora-para-em-could-not-create-file-investigacao_2026-12-30T15-40/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
+| sem commit | bug | [pipeline-saints-row-de-disco-unico-e-recusado-como-disco-de-instalacao_2026-12-30T15-40](bugs/aberto/pipeline-saints-row-de-disco-unico-e-recusado-como-disco-de-instalacao_2026-12-30T15-40/README.md) | 0 tasks: aguardando o planning (nenhuma task gerada ainda) |
 
 ## implementado (6)
 
