@@ -3,9 +3,11 @@ package saves
 
 import (
 	"crypto/sha1"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
+	"net/textproto"
 	"os"
 	"path/filepath"
 	"sort"
@@ -313,7 +315,8 @@ func (s *Service) DownloadSave(ip, drive, titleID, profileID, localDir, gameName
 		lp := filepath.Join(localDirPath, name)
 		s.App.Logf("SAVES: downloading %s -> %s", rp, lp)
 		if err := s.FTPMgr.DownloadFile(ip, rp, lp); err != nil {
-			return fmt.Errorf("download %s: %w", name, err)
+			s.App.Logf("SAVES: download %s: %v", name, err)
+			return err // shown on screen: no file name
 		}
 	}
 
@@ -661,6 +664,7 @@ func (s *Service) CopySaveToProfile(ip, drive, titleID, srcProfile, dstProfile, 
 	// Temp directory for processing
 	tempDir := filepath.Join(localDir, "Saves", "_copy_"+titleID+"_"+srcProfile)
 	os.MkdirAll(tempDir, 0755)
+	defer os.RemoveAll(tempDir)
 
 	result := &CopyResult{
 		SourceProfile:    srcProfile,
@@ -678,7 +682,8 @@ func (s *Service) CopySaveToProfile(ip, drive, titleID, srcProfile, dstProfile, 
 
 		// Download
 		if err := s.FTPMgr.DownloadFile(ip, rp, lp); err != nil {
-			return nil, fmt.Errorf("download %s: %w", name, err)
+			s.App.Logf("SAVES: download %s: %v", name, err)
+			return nil, err // shown on screen: no file name
 		}
 
 		if kv != nil {
@@ -710,7 +715,8 @@ func (s *Service) CopySaveToProfile(ip, drive, titleID, srcProfile, dstProfile, 
 		// Upload to destination
 		dstPath := filepath.ToSlash(filepath.Join(dstDir, name))
 		if err := s.FTPMgr.UploadSingleFile(ip, lp, dstPath); err != nil {
-			return nil, fmt.Errorf("upload %s to destination: %w", name, err)
+			s.App.Logf("SAVES: upload %s to destination: %v", name, err)
+			return nil, err // shown on screen: no file name
 		}
 
 		s.App.Logf("SAVES: copied %s -> %s", rp, dstPath)
@@ -778,9 +784,9 @@ func (s *Service) BackupAllProfiles(ip, drive, localDir string) (*BackupAllResul
 		profileDir := filepath.Join(localDir, "Saves", profileFolderName(gamertag, profileID))
 
 		// 1. Profile STFS package
-		if err := s.backupProfilePackage(ip, cleanDrive, profileID, profileDir); err != nil {
+		if found, err := s.backupProfilePackage(ip, cleanDrive, profileID, profileDir); err != nil {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: profile package: %v", profileID, err))
-		} else {
+		} else if found {
 			res.ProfilesBackedUp++
 			res.FilesBackedUp++
 		}
@@ -800,13 +806,13 @@ func (s *Service) BackupAllProfiles(ip, drive, localDir string) (*BackupAllResul
 				continue
 			}
 			n, err := s.backupTitleSaves(ip, cleanDrive, profileID, titleID, profileDir)
+			res.FilesBackedUp += n
 			if err != nil {
 				res.Errors = append(res.Errors, fmt.Sprintf("%s/%s: %v", profileID, titleID, err))
 				continue
 			}
 			if n > 0 {
 				res.SavesBackedUp++
-				res.FilesBackedUp += n
 			}
 		}
 	}
@@ -823,36 +829,60 @@ func (s *Service) BackupAllProfiles(ip, drive, localDir string) (*BackupAllResul
 		}
 	}
 
+	for _, e := range res.Errors {
+		s.App.Logf("SAVES: backup-all: not backed up: %s", e)
+	}
 	s.App.Logf("SAVES: backup-all done — %d profiles, %d saves, %d files (%d errors)",
 		res.ProfilesProcessed, res.SavesBackedUp, res.FilesBackedUp, len(res.Errors))
 	return res, nil
 }
 
 // backupProfilePackage downloads /Content/<profileID>/FFFE07D1/00010000/<profileID>
-// to <profileDir>/Profile/<profileID>. On FTP failure (no account file), the
-// empty placeholder file and its parent dir are removed.
-func (s *Service) backupProfilePackage(ip, drive, profileID, profileDir string) error {
-	src := fmt.Sprintf("/%s/Content/%s/FFFE07D1/00010000/%s", drive, profileID, profileID)
+// to <profileDir>/Profile/<profileID>. On FTP failure an older backup is kept,
+// and the parent dir is removed if it is empty. found is false, without an
+// error, when this drive has saves of the profile but not its package.
+func (s *Service) backupProfilePackage(ip, drive, profileID, profileDir string) (found bool, err error) {
+	srcDir := fmt.Sprintf("/%s/Content/%s/FFFE07D1/00010000", drive, profileID)
+	entries, err := s.FTPMgr.List(ip, srcDir)
+	if err != nil && !isMissingFolder(err) {
+		return false, err
+	}
+	for _, e := range entries {
+		found = found || strings.EqualFold(e.Name, profileID)
+	}
+	if !found {
+		return false, nil
+	}
+	src := srcDir + "/" + profileID
 	dstDir := filepath.Join(profileDir, "Profile")
 	if err := os.MkdirAll(dstDir, 0755); err != nil {
-		return err
+		return true, err
 	}
 	dst := filepath.Join(dstDir, profileID)
 	if err := s.FTPMgr.DownloadFile(ip, src, dst); err != nil {
-		os.Remove(dst)
 		os.Remove(dstDir) // only succeeds if empty
-		return err
+		return true, err
 	}
-	return nil
+	return true, nil
+}
+
+// isMissingFolder tells a folder the console does not have (550) from a lost connection.
+func isMissingFolder(err error) bool {
+	var reply *textproto.Error
+	return errors.As(err, &reply) && reply.Code == 550
 }
 
 // backupTitleSaves downloads every file under Content/<profile>/<title>/00000001/
-// to <profileDir>/<gameName> - <titleID>/. Returns count of files downloaded.
+// to <profileDir>/<gameName> - <titleID>/. Returns count of files downloaded, and
+// an error when the saves could not be read or any of them did not arrive whole.
 func (s *Service) backupTitleSaves(ip, drive, profileID, titleID, profileDir string) (int, error) {
 	remoteSaveDir := fmt.Sprintf("/%s/Content/%s/%s/00000001", drive, profileID, titleID)
 	entries, err := s.FTPMgr.List(ip, remoteSaveDir)
 	if err != nil {
-		return 0, nil // no saves for this title; not an error
+		if isMissingFolder(err) {
+			return 0, nil // no saves for this title; not an error
+		}
+		return 0, err
 	}
 
 	var fileNames []string
@@ -884,6 +914,10 @@ func (s *Service) backupTitleSaves(ip, drive, profileID, titleID, profileDir str
 			continue
 		}
 		n++
+	}
+	if n < len(fileNames) {
+		os.Remove(dstDir) // only succeeds if empty
+		return n, fmt.Errorf("%d of %d save files not copied", len(fileNames)-n, len(fileNames))
 	}
 	return n, nil
 }

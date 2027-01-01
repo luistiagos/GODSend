@@ -62,7 +62,9 @@ const TECHNICAL_LEAK_PATTERN = new RegExp(
     "\\bunknown\\s+error\\b",
     "\\btimeout\\b",
     "\\b(?:failed|failure|missing|invalid|unexpected|unknown|unavailable|unreachable|denied|refused|forbidden|unauthorized|required|corrupt(?:ed)?|empty|broken|mismatch)\\b",
-    "\\b(?:cannot|could\\s+not|not\\s+found|no\\s+such\\s+(?:file|host)|connection\\s+(?:refused|reset|timed\\s+out)|being\\s+used\\s+by)\\b",
+    "\\b(?:cannot|could\\s+not|can't\\s+open|couldn't\\s+open|not\\s+found|no\\s+such\\s+(?:file|host)|connection\\s+(?:refused|reset|timed\\s+out|interrupted|closed|aborted)|being\\s+used\\s+by)\\b",
+    "\\b(?:RETR|STOR|CWD|PASV|EPSV|RNFR|RNTO|MKD|RMD)\\s+",
+    "\\bDELE\\s+/", // the path is required: "dele" is an ordinary Portuguese word
     "\\b(?:catalog|server|backend|endpoint|titleId|gameDataDir|assetType|local_root|stack|parse\\s+error|timeout|time\\s*out)\\b",
     "\\b(?:use\\s+(?:post|get)|method\\s+not\\s+allowed|internal\\s+server\\s+error|servidor\\s+local)\\b",
     "\\b(?:sha-?256|wrap-?around|tabela\\s+fat|dirty\\s+bit)\\b",
@@ -146,6 +148,12 @@ export function formatErrorForUser(error: unknown, ctx: UserErrorContext = {}): 
   if (!raw) {
     return defaultFallbackForArea(area, ctx);
   }
+
+  // Ready-made text from the server (manager.go), which callers may prefix or join with another one.
+  const cutTransfer = raw.match(
+    /(?:O Xbox 360 não entregou o arquivo inteiro|O arquivo não chegou inteiro ao Xbox 360).*?tente de novo\./,
+  );
+  if (cutTransfer) return cutTransfer[0];
 
   // 1. Missing or unconfigured Xbox IP
   if (/no xbox ip configured|xbox ip address is required|missing ip parameter|missing xbox_ip|no xbox registered/i.test(raw)) {

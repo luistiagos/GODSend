@@ -1,0 +1,166 @@
+package ftp
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"net"
+	"path"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"godsend/app"
+)
+
+// Servidor com as respostas cruas da Aurora (FtpDll.xex): LIST "%13u", SIZE "%d".
+type aurora struct {
+	mu      sync.Mutex
+	size    map[string]uint32 // tamanho anunciado
+	got     map[string]int    // bytes recebidos por STOR
+	deleted []string
+	signed  bool // LIST com sinal (a hipotese do bug)
+	full    bool // STOR grava metade e responde 226 (WriteFile falhou e ninguem conferiu)
+	cut     bool // RETR entrega metade, fecha a conexao de dados e responde 426
+}
+
+const body = 1000
+
+func (s *aurora) serve(conn net.Conn) {
+	defer conn.Close()
+	say := func(f string, a ...any) { fmt.Fprintf(conn, f+"\r\n", a...) }
+	say("220 FtpDll Ready")
+	cwd := "/"
+	var ln net.Listener
+	abs := func(a string) string {
+		if strings.HasPrefix(a, "/") {
+			return path.Clean(a)
+		}
+		return path.Join(cwd, a)
+	}
+	rd := bufio.NewReader(conn)
+	for {
+		l, err := rd.ReadString('\n')
+		if err != nil {
+			return
+		}
+		cmd, arg, _ := strings.Cut(strings.TrimSpace(l), " ")
+		p := abs(arg)
+		s.mu.Lock()
+		switch strings.ToUpper(cmd) {
+		case "USER":
+			say("331 ok")
+		case "PASS":
+			say("230 User logged in")
+		case "TYPE":
+			say("200 ok")
+		case "FEAT":
+			say("211-Extensions supported:\r\n XCRC filename\r\n CDUP\r\n UTF8\r\n211 END")
+		case "CWD":
+			cwd = p
+			say("250 ok")
+		case "PASV":
+			ln, _ = net.Listen("tcp", "127.0.0.1:0")
+			n := ln.Addr().(*net.TCPAddr).Port
+			say("227 Entering Passive Mode (127,0,0,1,%d,%d)", n>>8, n&255)
+		case "LIST":
+			say("150 Opening connection")
+			d, _ := ln.Accept()
+			for f, z := range s.size {
+				if path.Dir(f) != cwd {
+					continue
+				}
+				if s.signed {
+					fmt.Fprintf(d, "-rwxrwxrwx   1 root root %13d Dec 30 15:40 %s\r\n", int32(z), path.Base(f))
+				} else {
+					fmt.Fprintf(d, "-rwxrwxrwx   1 root root %13d Dec 30 15:40 %s\r\n", z, path.Base(f))
+				}
+			}
+			d.Close()
+			say("226 Transfer complete")
+		case "RETR":
+			say("150 Opening connection")
+			d, _ := ln.Accept()
+			if s.cut {
+				d.Write(make([]byte, body/2))
+				d.Close()
+				say("426 Connection interrupted")
+			} else {
+				d.Write(make([]byte, body))
+				d.Close()
+				say("226 File transferred")
+			}
+		case "STOR":
+			say("150 Opening connection")
+			d, _ := ln.Accept()
+			n, _ := io.Copy(io.Discard, d)
+			d.Close()
+			if s.full {
+				n /= 2
+			}
+			s.got[p] = int(n)
+			say("226 File transferred")
+		case "DELE":
+			delete(s.size, p)
+			s.deleted = append(s.deleted, path.Base(p))
+			say("250 File deleted")
+		case "RNFR":
+			say("550 Cannot rename file")
+		case "MKD":
+			say("257 ok")
+		case "RMD":
+			say("250 ok")
+		case "QUIT":
+			say("221 Goodbye")
+			s.mu.Unlock()
+			return
+		default:
+			say("502 Command not implemented")
+		}
+		s.mu.Unlock()
+	}
+}
+
+func TestZZProbe(t *testing.T) {
+	for _, c := range []struct {
+		name              string
+		signed, cut, full bool
+	}{{"LIST real da Aurora (sem sinal)", false, false, false}, {"LIST com sinal (hipotese)", true, false, false}, {"download cortado com 426", false, true, false}, {"destino sem espaco, STOR responde 226", false, false, true}} {
+		s := &aurora{size: map[string]uint32{"/Usb0/Games/J/pequeno.bin": 100, "/Usb0/Games/J/grande.bin": 3032883200}, got: map[string]int{}, signed: c.signed, cut: c.cut, full: c.full}
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			for {
+				k, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go s.serve(k)
+			}
+		}()
+		prev := ftpDialPort
+		ftpDialPort = ln.Addr().(*net.TCPAddr).Port
+		a := app.NewApp()
+		a.ToolsDir = t.TempDir()
+		a.FTPUsername, a.FTPPassword = "xboxftp", "xboxftp"
+		m := NewManager(a, &Service{App: a})
+		list, err := m.List("127.0.0.1", "/Usb0/Games/J")
+		fmt.Printf("== %s\n   List: %+v err=%v\n", c.name, list, err)
+		conn, err := m.connect("127.0.0.1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Printf("   remoteDirSize: %d\n", m.remoteDirSize(conn, "/Usb0/Games/J"))
+		m.FTP.QuitConn(conn)
+		j := &ManagerJob{CreatedAt: time.Now()}
+		m.doMoveGame("127.0.0.1", "J", "/Usb0/Games/J", "/Hdd1/Games/J", j)
+		s.mu.Lock()
+		fmt.Printf("   mover: estado=%v erro=%q destino=%v (cada arquivo tem %d) apagados na origem=%v\n", j.State, j.Error, s.got, body, s.deleted)
+		s.mu.Unlock()
+		ln.Close()
+		ftpDialPort = prev
+	}
+}

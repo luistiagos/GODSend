@@ -51,7 +51,7 @@ The backend listens on port `8080` by default (configurable via Electron `Backen
 | POST | `/ftp/download-file` | Download a file from the Xbox via FTP |
 | POST | `/ftp/upload-file` | Upload a single file to the Xbox via FTP |
 | GET | `/ftp/drives` | List Xbox drives (filters to valid `Hdd\d*`/`Usb\d+` patterns) |
-| POST | `/ftp/batch` | Execute multiple FTP operations over a single connection (list, size, download, upload, ensure_dir, remove, cd, pwd). Optional `lock_wait_ms` bounds how long the call waits for the per-IP FTP lock; if not acquired, responds `{ok:false, busy:true}` so callers can fall back to cached data |
+| POST | `/ftp/batch` | Execute multiple FTP operations over a single connection (list, size, download, upload, ensure_dir, remove, cd, pwd). Optional `lock_wait_ms` bounds how long the call waits for the per-IP FTP lock; if not acquired, responds `{ok:false, busy:true}` so callers can fall back to cached data. Downloads and uploads compare the byte count with the size on the console: a cut file returns `ok:false`, and `download` keeps the previous local file |
 | POST | `/ftp/upload` | Queue a tracked async FTP upload job with progress reporting |
 | POST | `/ftp/copy` | Queue a tracked async FTP copy job (download + re-upload) |
 | POST | `/ftp/move-game` | Queue a tracked async game drive move (rename or download-reupload-delete) |

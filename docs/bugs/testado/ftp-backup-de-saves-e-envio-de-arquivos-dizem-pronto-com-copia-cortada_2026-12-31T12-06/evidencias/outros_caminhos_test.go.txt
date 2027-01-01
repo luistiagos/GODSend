@@ -1,0 +1,28 @@
+package ftp
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestZZOtherPaths(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Pasta")
+	os.MkdirAll(dir, 0o755)
+	one := filepath.Join(dir, "a.bin")
+	os.WriteFile(one, make([]byte, 1000), 0o644)
+	s := &auroraConsole{storeHalf: true}
+	m := startAuroraConsole(t, s)
+	f := runJob(t, func(j *ManagerJob) { m.doUpload("127.0.0.1", one, "/Hdd1/a.bin", j) })
+	d := runJob(t, func(j *ManagerJob) { m.doUpload("127.0.0.1", dir, "/Hdd1/Pasta", j) })
+	e := m.UploadSingleFile("127.0.0.1", one, "/Hdd1/b.bin")
+	fmt.Printf("PROBE destino cheio: arquivo %s %q, pasta %s %q, UploadSingleFile err=%v; gravados %d %d %d de 1000\n", f.State, f.Error, d.State, d.Error, e,
+		len(s.files["/Hdd1/a.bin"]), len(s.files["/Hdd1/Pasta/a.bin"]), len(s.files["/Hdd1/b.bin"]))
+	s.storeHalf, s.sendHalf = false, true
+	out := filepath.Join(t.TempDir(), "x")
+	err := m.DownloadFile("127.0.0.1", moveSrc+"/default.xex", out)
+	st, _ := os.Stat(out)
+	b := m.Batch("127.0.0.1", []BatchOp{{Op: "download", Path: moveSrc + "/default.xex"}})[0]
+	fmt.Printf("PROBE download cortado: DownloadFile err=%v, %d de 1000 bytes; batch download OK=%v erro=%q\n", err, st.Size(), b.OK, b.Error)
+}

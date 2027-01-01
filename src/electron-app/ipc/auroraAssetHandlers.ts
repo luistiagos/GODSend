@@ -274,10 +274,16 @@ export function register(ipcMain: IpcMain): void {
       // Download existing GL asset to preserve the other slot.
       const glPath = `${remoteDir}/GL${titleId}.asset`;
       try {
-        const dl = await batchFtp(xboxIp, [
+        const current = await batchFtp(xboxIp, [
+          { op: "size", path: glPath },
           { op: "download_base64", path: glPath },
         ]);
-        const existingBuf = bufFromBatchResult(dl, 0);
+        // Only a file the console says is missing (550) may be skipped. After any other failure,
+        // writing the new file would erase the image that shares it.
+        if (!current[1]?.ok && !/^550\b/.test(current[0]?.error || "")) {
+          throw new Error(current[1]?.error || "FTP: no reply");
+        }
+        const existingBuf = bufFromBatchResult(current, 1);
         if (existingBuf && existingBuf.length >= 2048) {
           const decoded = await rxeaDecodeBuffer(existingBuf, port);
           for (const s of decoded) {
@@ -288,7 +294,10 @@ export function register(ipcMain: IpcMain): void {
             }
           }
         }
-      } catch { /* ignore — file may not exist yet */ }
+      } catch (err: any) {
+        appendAppEvent("AURORA_ASSET", `read error ${titleId}/${assetType}: ${err.message || String(err)}`);
+        return { ok: false, error: formatErrorForUser(err, { area: "assets" }) };
+      }
 
       const allSlots = [...existingSlots, changedSlot];
       const rxeaBuf = await rxeaEncodeMulti(allSlots, port);

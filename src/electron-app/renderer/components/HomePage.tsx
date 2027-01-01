@@ -27,6 +27,7 @@ import {
   type XboxOneSeriesDeviceState,
 } from "../../services/preparedUsbDetection.ts";
 import {
+  BADAVATAR_INTERNAL_STORAGE_NOTICE,
   CROSS_CONSOLE_NOTICE,
   OUTDATED_CONFIGURATION_NOTICE,
   PREPARED_DEVICE_NOTICE,
@@ -1146,6 +1147,18 @@ export default function HomePage({
                     Xbox Desbloqueado RGH
                   </button>
                 </div>
+
+                {selectedUnlockMode === false && (
+                  <div className="mb-5 rounded-lg border border-amber-500/45 bg-amber-950/25 px-3.5 py-3 text-[12px] leading-relaxed text-amber-100 flex items-start gap-2.5">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+                    <div>
+                      <span className="font-semibold block text-amber-300">
+                        {BADAVATAR_INTERNAL_STORAGE_NOTICE.title}
+                      </span>
+                      {BADAVATAR_INTERNAL_STORAGE_NOTICE.detail}
+                    </div>
+                  </div>
+                )}
 
                 <details className="mb-5 rounded-lg border border-border/40 bg-muted/20 px-3.5 py-2.5 text-[12px] leading-relaxed text-muted-foreground">
                   <summary className="cursor-pointer font-medium text-foreground hover:text-green-400 select-none">

@@ -179,6 +179,39 @@ func MkdirAll(conn *goftp.ServerConn, path string) {
 
 // ── Upload helpers ────────────────────────────────────────────────────
 
+// ftpFileSize returns the size of a remote file. A console can print the 32-bit size as
+// signed, so a file of 2 GiB or more comes back negative (3032883200 as -1262084096)
+// [[ftp-arquivo-de-2-gib-ou-mais-e-dado-como-incompleto-porque-o-size-volta-negativo_2026-12-30T15-40]].
+// -1 is left alone: it is what Win32 GetFileSize returns on failure, and the Aurora library
+// screens read a negative size as "not found".
+func ftpFileSize(conn *goftp.ServerConn, remotePath string) (int64, error) {
+	size, err := conn.FileSize(remotePath)
+	if size < -1 {
+		size += 1 << 32
+	}
+	return size, err
+}
+
+// ftpSizeMatches compares a size the console reported with the real byte count. Aurora prints
+// 4294967295, the largest file FAT32 holds, as -1, and answers 550 for a missing file.
+func ftpSizeMatches(reported, actual int64) bool {
+	return reported == actual || (reported == -1 && actual == 1<<32-1)
+}
+
+// checkStoredSize compares the file the console kept with the bytes sent. The STOR reply is not
+// enough: Aurora ignores write errors and answers 226 even when the drive is full.
+func checkStoredSize(conn *goftp.ServerConn, remotePath string, sent int64) error {
+	name := filepath.Base(remotePath)
+	stored, err := ftpFileSize(conn, remotePath)
+	if err != nil {
+		return fmt.Errorf("SIZE %s apos upload: %v", name, err)
+	}
+	if !ftpSizeMatches(stored, sent) {
+		return fmt.Errorf("upload incompleto de %s: destino tem %d bytes; esperado %d", name, stored, sent)
+	}
+	return nil
+}
+
 // UploadFile uploads one file via FTP with progress tracking.
 func (s *Service) UploadFile(conn *goftp.ServerConn, localPath, remotePath, gameName string,
 	transferred *int64, totalSize int64, fileNum, totalFiles int,
@@ -221,12 +254,8 @@ func (s *Service) UploadFile(conn *goftp.ServerConn, localPath, remotePath, game
 	if err = conn.Stor(remotePath, rdr); err != nil {
 		return fmt.Errorf("STOR %s: %v", filepath.Base(localPath), err)
 	}
-	remoteSize, err := conn.FileSize(remotePath)
-	if err != nil {
-		return fmt.Errorf("SIZE %s apos upload: %v", filepath.Base(localPath), err)
-	}
-	if remoteSize != info.Size() {
-		return fmt.Errorf("upload incompleto de %s: destino tem %d bytes; esperado %d", filepath.Base(localPath), remoteSize, info.Size())
+	if err = checkStoredSize(conn, remotePath, info.Size()); err != nil {
+		return err
 	}
 	*transferred += info.Size()
 	s.App.Logf("FTP [%d/%d] Done:     %s (%.1f MB)", fileNum, totalFiles, filepath.Base(localPath), fileMB)

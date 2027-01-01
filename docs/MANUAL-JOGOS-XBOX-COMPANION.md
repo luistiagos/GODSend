@@ -64,7 +64,7 @@ Use esta opção para preparar o pendrive ou HD que carregará a dashboard alter
 6. Conecte o pendrive/HD externo no computador e clique em **Atualizar**. Selecione a unidade correspondente.
 7. **Formatação Automática (Recomendado):** Marque a opção **Formatar antes** para apagar os dados antigos e formatar a unidade em **FAT32**.
    * *Nota:* Confirme a permissão de administrador (UAC) caso o Windows solicite para executar o formatador integrado.
-8. Se escolheu o modo **Bloqueado / LT**, confirme que sua dashboard é a versão **17559** e que os avatares dos perfis estão coloridos.
+8. Se escolheu o modo **Bloqueado / LT**, confirme que o console tem **armazenamento interno** (HD interno, memória interna de 4 GB ou Unidade de Memória oficial), que a dashboard é a versão **17559** e que os avatares dos perfis estão coloridos mesmo sem nenhum pendrive conectado.
 9. Clique em **Preparar pendrive/HD** e aguarde até a conclusão.
 
 #### 📺 Como Usar no Xbox 360:
@@ -155,7 +155,7 @@ Para que os jogos instalados apareçam na sua biblioteca do Aurora com capas e i
 ## 6. Resolução de Problemas (FAQ)
 
 * **Os perfis/avatares no console travado estão cinzas (silhuetas):**
-  * O exploit BadAvatar exige a atualização de avatares no console. Instale a atualização oficial offline na versão 17559 (https://www.xbox.com/system-update-usb, link também na tela *Preparar dispositivo*), extraindo o ZIP na raiz de um pendrive FAT32: a pasta `$SystemUpdate` fica na raiz, com o nome oficial, sem renomear.
+  * O exploit BadAvatar exige que o console tenha **armazenamento interno** (HD interno, memória interna de 4 GB ou Unidade de Memória oficial — confira em *Configurações > Sistema > Armazenamento* sem nenhum pendrive ligado) para guardar a atualização de avatares dentro do videogame; sem armazenamento interno o console não é compatível com o BadAvatar USB (os avatares somem ao tirar o pendrive da atualização e o BadAvatar não funciona com dois pendrives ligados ao mesmo tempo). Tendo armazenamento interno, instale a atualização oficial offline na versão 17559 (https://www.xbox.com/system-update-usb, link também na tela *Preparar dispositivo*), extraindo o ZIP na raiz de **outro** pendrive FAT32 de até 32 GB: a pasta `$SystemUpdate` fica na raiz, com o nome oficial, sem renomear, e **ligue o console pelo controle** para o aviso de atualização não sumir antes de aceitar.
 * **O formatador avisa que não consegue formatar o pendrive:**
   * Feche o Windows Explorer ou qualquer programa que esteja acessando arquivos da unidade USB e tente novamente.
 * **Transferência via rede lenta ou desconectando:**

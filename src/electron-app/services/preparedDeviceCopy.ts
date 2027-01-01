@@ -87,6 +87,22 @@ export const OUTDATED_CONFIGURATION_NOTICE = {
 };
 
 /**
+ * Requisito de armazenamento interno para o BadAvatar USB (Xbox 360 Bloqueado ou LT):
+ * sem Disco Rígido interno, memória interna de 4 GB (Slim/E) ou Unidade de Memória oficial,
+ * a atualização 17559 grava os dados de avatar apenas no pendrive configurado pelo console;
+ * ao retirá-lo os avatares voltam a ficar cinzas, o BadAvatar exige estar sozinho no boot e
+ * reservar espaço no mesmo pendrive cria a pasta `Xbox360\` que esconde o perfil ABadAvatar.
+ * Exibido antes do preparo em `HomePage.tsx` (passo unlock) e `BadAvatarUsbPage.tsx`
+ * (passos unlock-selection e preparation).
+ * [[badavatar-console-sem-memoria-interna-trava-com-dois-pendrives_2026-12-31T14-50]]
+ */
+export const BADAVATAR_INTERNAL_STORAGE_NOTICE = {
+  title: "Verifique antes: exige HD interno, memória interna de 4 GB ou Unidade de Memória oficial",
+  detail:
+    "Confira no Xbox 360, sem nenhum pendrive plugado, em Configurações > Sistema > Armazenamento: precisa aparecer Disco Rígido ou Unidade de Memória. Sem nenhum armazenamento interno, o console não tem onde guardar a atualização de avatares (17559) dentro do videogame e não é compatível com o BadAvatar USB.",
+};
+
+/**
  * Avisos explícitos de console trocado (isolamento total entre Xbox 360 e Xbox One/Series).
  * Nunca confundir um console com o outro — ambos são explicados em linguagem direta para leigos.
  */

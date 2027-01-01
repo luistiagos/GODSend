@@ -1,5 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 
 const {
   formatErrorForUser,
@@ -256,4 +258,53 @@ test("particao que o Windows nao devolve: manda reiniciar e so diz que nada foi 
     assert.equal(hasTechnicalErrorLeak(msg), false, msg);
     assert.equal(formatErrorForUser(msg, ctx), msg, "a tela traduz de novo o que o IPC ja traduziu");
   }
+});
+
+test("save ou arquivo que nao chegou inteiro por FTP chega a tela com o texto do servidor", () => {
+  const go = fs.readFileSync(path.join(__dirname, "../../../server/infrastructure/ftp/manager.go"), "utf8");
+  const messages = [...go.matchAll(/errFileNot(?:Delivered|Stored)\s*=\s*errors\.New\("([^"]+)"\)/g)].map((m) => m[1]);
+  assert.equal(messages.length, 2);
+  for (const message of messages) {
+    for (const area of ["saves", "ftp", "queue", "library", "assets"]) {
+      assert.equal(formatErrorForUser(message, { area }), message);
+    }
+    // auroraLibraryHandlers.ts poe um prefixo no erro e, ao exportar, junta o dos dois bancos.
+    for (const raw of [`Download content.db failed: ${message}`, `${message} ${message}`]) {
+      assert.equal(formatErrorForUser(raw, { area: "library" }), message);
+    }
+  }
+});
+
+test("respostas cruas de protocolo FTP nunca vazam para a tela", () => {
+  for (const raw of [
+    "426 Connection interrupted",
+    "550 Connection interrupted",
+    "RETR /Hdd1/Content/save: 425 Can't open data connection",
+    "DELE /Hdd1/Content/save: 450",
+  ]) {
+    for (const area of ["saves", "ftp", "queue"]) {
+      const msg = formatErrorForUser(raw, { area });
+      assert.equal(hasTechnicalErrorLeak(msg), false, `${area} vazou: ${msg}`);
+      assert.notEqual(msg, raw);
+    }
+  }
+});
+
+// [[electron-main-palavra-dele-vira-texto-tecnico-e-a-tela-manda-desconectar-o-hd-ao-ejetar_2026-12-31T20-51]]
+test("a palavra \"dele\" nao e confundida com o comando DELE do FTP", () => {
+  const message = "O Windows ainda está finalizando a gravação no dispositivo (E:). Aguarde alguns segundos, feche pastas abertas dele e tente ejetar novamente.";
+  assert.equal(formatErrorForUser(message, { area: "drive-maintenance", driveRoot: "E:\\" }), message);
+});
+
+test("copia ou mudanca incompleta entre unidades do Xbox chega a tela com o texto do servidor", () => {
+  const go = fs.readFileSync(path.join(__dirname, "../../../server/infrastructure/ftp/manager.go"), "utf8");
+  const messages = [...go.matchAll(/(?:download|upload)IncompleteMsg\s*=\s*"([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(messages.length, 2);
+  for (const message of messages) {
+    for (const area of ["library", "queue", "ftp"]) {
+      assert.equal(formatErrorForUser(message, { area }), message);
+    }
+    assert.match(message, /tudo continua na unidade original/);
+  }
+  assert.match(messages[1], /espaço livre no destino/);
 });

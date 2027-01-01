@@ -25,6 +25,7 @@ import {
   type XboxOneSeriesDeviceState,
 } from "../../services/preparedUsbDetection.ts";
 import {
+  BADAVATAR_INTERNAL_STORAGE_NOTICE,
   CROSS_CONSOLE_NOTICE,
   DEVICE_STATE_BADGE,
   OUTDATED_CONFIGURATION_NOTICE,
@@ -665,6 +666,18 @@ export default function BadAvatarUsbPage({
               </button>
             </div>
 
+            {isRghOnly === false && (
+              <div className="mb-5 rounded-lg border border-amber-500/45 bg-amber-950/25 px-3.5 py-3 text-[12px] leading-relaxed text-amber-100 flex items-start gap-2.5">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+                <div>
+                  <span className="font-semibold block text-amber-300">
+                    {BADAVATAR_INTERNAL_STORAGE_NOTICE.title}
+                  </span>
+                  {BADAVATAR_INTERNAL_STORAGE_NOTICE.detail}
+                </div>
+              </div>
+            )}
+
             <details className="mb-5 rounded-lg border border-border/40 bg-muted/20 px-3.5 py-2.5 text-[12px] leading-relaxed text-muted-foreground">
               <summary className="cursor-pointer font-medium text-foreground hover:text-green-400 select-none">
                 Como saber qual é o desbloqueio do meu Xbox?
@@ -1045,6 +1058,20 @@ export default function BadAvatarUsbPage({
 
         {!isRghOnly && (
           <>
+            {/* [[badavatar-console-sem-memoria-interna-trava-com-dois-pendrives_2026-12-31T14-50]]:
+                sem HD interno, 4 GB internos ou Unidade de Memória oficial, a 17559 grava os avatares no
+                pendrive da atualização; tirar esse pendrive devolve avatares cinzas, o BadAvatar exige estar
+                sozinho no boot e reservar espaço no mesmo pendrive cria a pasta Xbox360 que esconde o ABadAvatar. */}
+            <div className="rounded-lg border border-amber-500/45 bg-amber-950/25 px-4 py-3 text-[12px] leading-relaxed text-amber-100 flex items-start gap-2.5">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+              <div>
+                <span className="font-semibold block text-amber-300">
+                  {BADAVATAR_INTERNAL_STORAGE_NOTICE.title}
+                </span>
+                {BADAVATAR_INTERNAL_STORAGE_NOTICE.detail}
+              </div>
+            </div>
+
             <details className="rounded-lg border border-border/60 px-4 py-3 text-[12px] leading-relaxed text-muted-foreground">
               <summary className="cursor-pointer font-medium text-foreground">
                 Como funciona e o que esperar
@@ -1077,9 +1104,14 @@ export default function BadAvatarUsbPage({
                   <li>Desça a lista de opções e selecione <strong>Informações do Sistema</strong>.</li>
                   <li>No painel à direita, procure a versão escrita ao lado de <strong>Painel:</strong> (exemplo: <strong>2.0.17559.0</strong>). Se terminar com <strong>17559</strong>, o console é compatível!</li>
                 </ol>
-                <div className="border-t border-border/40 pt-2.5 mt-2.5">
-                  <span className="font-semibold text-foreground block mb-1">⚠️ Importante (Atualização de Avatares):</span>
-                  Os Avatares dos perfis no menu do Xbox devem estar <strong>coloridos e completos</strong>. Se os avatares estiverem cinzas (silhuetas sem corpo), significa que falta a atualização de Avatar/Kinect no console e o BadAvatar não funcionará até que ela seja instalada.
+                <div className="border-t border-border/40 pt-2.5 mt-2.5 space-y-1.5">
+                  <div>
+                    <span className="font-semibold text-foreground block mb-1">⚠️ Importante (Atualização de Avatares e Memória Interna):</span>
+                    Os Avatares dos perfis no menu do Xbox devem estar <strong>coloridos e completos</strong> (mesmo sem nenhum pendrive conectado). Se os avatares estiverem cinzas (silhuetas sem corpo), falta a atualização de Avatar/Kinect no console e o BadAvatar não funcionará até que ela seja instalada.
+                  </div>
+                  <p>
+                    Confira também em <em>Configurações &gt; Sistema &gt; Armazenamento</em> (<strong>com todos os pendrives desconectados</strong>) se o console tem <strong>Disco Rígido</strong> ou <strong>Unidade de Memória</strong>. Consoles sem nenhum armazenamento interno não conseguem guardar os dados de avatar dentro do videogame e não são compatíveis com o BadAvatar USB.
+                  </p>
                 </div>
               </div>
             </details>
@@ -1090,6 +1122,11 @@ export default function BadAvatarUsbPage({
               </summary>
               <div className="mt-2.5 space-y-2 text-muted-foreground">
                 <p>Se os avatares dos perfis estiverem cinzas (silhuetas sem corpo) no menu oficial do Xbox 360, instale a atualização oficial da Microsoft pelo pendrive, sem conectar o console à internet:</p>
+                <div className="rounded-md border border-amber-500/40 bg-amber-950/25 px-3 py-2.5 text-[11.5px] leading-relaxed text-amber-100">
+                  <strong className="text-amber-300 block mb-1">Antes de começar — confira se o Xbox 360 tem armazenamento interno:</strong>
+                  Desconecte todos os pendrives do console e vá em <em>Configurações &gt; Sistema &gt; Armazenamento</em>. Precisa aparecer <strong>Disco Rígido</strong> (HD interno) ou <strong>Unidade de Memória</strong> (4 GB internos ou oficial).{" "}
+                  <strong>Se não aparecer nenhum armazenamento interno</strong>, não adianta instalar a 17559 em um pendrive: ao tirá-lo os avatares voltam a ficar cinzas, o BadAvatar não funciona com dois pendrives ligados ao mesmo tempo (pode travar na tela de perfis) e reservar espaço no pendrive do BadAvatar faz o perfil ABadAvatar sumir. Nesse caso, o BadAvatar USB só funciona após instalar um HD interno ou uma Unidade de Memória oficial no console.
+                </div>
                 <ol className="list-decimal pl-4 space-y-1.5 mb-3">
                   <li>
                     <strong>Identifique a versão do seu painel:</strong> Vá em <em>Configurações &gt; Sistema &gt; Configurações do Console &gt; Informações do Sistema</em> e anote o número da Dashboard (exemplo: se terminar em 17559, sua versão é a 17559).
@@ -1115,7 +1152,8 @@ export default function BadAvatarUsbPage({
                     Depois de formatar, extraia o ZIP <strong>direto na raiz</strong> do pendrive. A pasta <code>$SystemUpdate</code> precisa ficar na raiz (ex.: <code>E:\$SystemUpdate</code>), e não dentro de outra pasta como <code>SystemUpdate_17559_USB</code>. Mantenha o nome <code>$SystemUpdate</code>, com um cifrão — não renomeie.
                   </li>
                   <li>
-                    <strong>Instale no console:</strong> Com o Xbox 360 desligado, conecte o pendrive na entrada USB. Ligue o console e selecione <strong>Sim</strong> na mensagem que aparecerá na tela inicial pedindo para aplicar a atualização de recursos de avatar/Kinect.
+                    {/* [[badavatar-console-sem-memoria-interna-trava-com-dois-pendrives_2026-12-31T14-50]]: se o controle ainda não estiver ligado, o pedido de atualização some sozinho antes de aceitar. */}
+                    <strong>Instale no console (ligue pelo controle):</strong> Com o Xbox 360 desligado e sem internet, desconecte outros pendrives (inclusive o do BadAvatar) e conecte apenas o pendrive da atualização na entrada USB. <strong>Ligue o console usando o botão central do controle</strong> (ou já deixe o controle ligado na hora), porque o aviso pedindo para atualizar some sozinho se o controle ainda não estiver conectado. Quando a mensagem aparecer na tela inicial, selecione <strong>Sim</strong> para instalar os recursos de avatar/Kinect. Ao concluir, retire o pendrive da atualização e confirme que os avatares continuam coloridos sem nenhum pendrive ligado antes de conectar o pendrive do BadAvatar.
                   </li>
                 </ol>
               </div>
@@ -1150,7 +1188,7 @@ export default function BadAvatarUsbPage({
                   <strong>Jogos Instalados &gt; Testar Capacidade</strong> (para descartar pendrive com capacidade falsificada) ou formate-o pelo próprio Xbox 360 (<em>Configurações &gt; Sistema &gt; Armazenamento &gt; Dispositivo USB &gt; aperte Y &gt; Formatar</em>, <strong>não</strong> escolha &quot;Configurar Agora&quot;) e prepare novamente aqui <strong>sem</strong> marcar &quot;Formatar antes&quot;.
                 </li>
                 <li>
-                  <strong>Console sem Disco Rígido e sem memória interna (4 GB):</strong> modelos sem nenhum armazenamento interno não leem perfis gravados diretamente no pendrive comum.
+                  <strong>Console sem Disco Rígido e sem memória interna (4 GB):</strong> modelos sem nenhum armazenamento interno (nem HD interno, nem 4 GB internos, nem Unidade de Memória oficial) não têm onde guardar os avatares da 17559 dentro do videogame — não é possível usar dois pendrives ao mesmo tempo na ativação e reservar espaço no pendrive do BadAvatar faz o perfil ABadAvatar sumir. O BadAvatar USB exige armazenamento interno ou Unidade de Memória oficial.
                 </li>
               </ol>
             </details>
@@ -1163,8 +1201,9 @@ export default function BadAvatarUsbPage({
                 className="mt-0.5"
               />
               <span>
-                Meu Xbox 360 está no dashboard 17559, com os dados de Avatar instalados e ficará
-                desconectado da rede durante o uso do BadAvatar.
+                Meu Xbox 360 tem HD interno, memória interna de 4 GB ou Unidade de Memória oficial,
+                está no dashboard 17559 com os dados de Avatar instalados (avatares coloridos mesmo sem nenhum pendrive ligado)
+                e ficará desconectado da rede durante o uso do BadAvatar.
               </span>
             </label>
           </>

@@ -36,9 +36,10 @@ Ao atender um usuário no WhatsApp, mantenha uma linguagem **simples, amigável,
 > **Explicação para o Cliente:** *"O Xbox 360 Companion permite rodar a dashboard Aurora e colocar jogos no seu Xbox mesmo ele sendo travado de fábrica ou LT, sem precisar abrir o videogame nem perder a garantia! Usamos a tecnologia **BadAvatar USB**."*
 
 #### 📋 Requisitos Obrigatórios que o cliente deve confirmar:
-1. O console deve estar na versão de sistema (Dashboard) **17559**.
-2. Os avatares dos perfis devem estar **coloridos** (se estiverem cinzas/silhuetas, veja o Módulo 5 de Solução de Problemas).
-3. O console deve ser mantido **TOTALMENTE OFFLINE** (desconecte o cabo de rede e o Wi-Fi).
+1. O console precisa ter **armazenamento interno** (**Disco Rígido interno**, **memória interna de 4 GB** no Slim/E ou **Unidade de Memória oficial** — confirmar em *Configurações ➔ Sistema ➔ Armazenamento* **com todos os pendrives desconectados**). Consoles sem nenhum armazenamento interno não conseguem guardar a atualização de avatares dentro do videogame e não são compatíveis com o BadAvatar USB.
+2. O console deve estar na versão de sistema (Dashboard) **17559**.
+3. Os avatares dos perfis devem estar **coloridos** (mesmo sem nenhum pendrive ligado; se estiverem cinzas/silhuetas, veja o Módulo 5 de Solução de Problemas).
+4. O console deve ser mantido **TOTALMENTE OFFLINE** (desconecte o cabo de rede e o Wi-Fi).
 
 #### 🛠️ Passo a Passo para Enviar no WhatsApp:
 
@@ -213,14 +214,24 @@ Utilize as respostas prontas abaixo para enviar diretamente ao cliente quando el
 
 #### ❓ 1. "Os perfis/avatares do meu console travado estão cinzas (silhuetas) e o BadAvatar não abre."
 
+> **⚠️ Atenção do atendente (verificar ANTES de mandar instalar a 17559):**
+> - Primeiro pergunte se o Xbox 360 tem **Disco Rígido interno**, **memória interna de 4 GB** ou **Unidade de Memória oficial**: peça para ir em *Configurações ➔ Sistema ➔ Armazenamento* **com todos os pendrives desconectados**.
+> - **Se não aparecer nenhum armazenamento interno:** não mande o cliente instalar a 17559 em outro pendrive nem ficar tentando com dois pendrives. Sem armazenamento interno, os avatares ficam presos no pendrive da atualização (ao tirá-lo voltam a ficar cinzas), o BadAvatar exige estar sozinho no boot (usar dois pendrives pode travar a tela de perfis) e reservar espaço no pendrive do BadAvatar faz o perfil `ABadAvatar` sumir. Informe de forma clara que o BadAvatar USB exige HD interno, memória interna de 4 GB ou Unidade de Memória oficial no console.
+> - **Ao orientar a atualização 17559:** sempre avise para **ligar o console pelo controle** (ou já deixar o controle ligado), porque a mensagem de atualização some sozinha se o controle não estiver conectado na hora.
+>
 > **Resposta Pronta:**
-> *"Olá! Para o desbloqueio BadAvatar funcionar no Xbox travado, os avatares do videogame precisam estar atualizados. Quando eles estão cinzas, significa que falta a atualização de sistema.*
-> 
+> *"Olá! Para o desbloqueio BadAvatar funcionar no Xbox travado, os avatares do videogame precisam estar atualizados e salvos na memória do próprio console.*
+>
+> **Antes de começar (conferência obrigatória):**
+> *Desconecte todos os pendrives do Xbox 360 e vá em **Configurações ➔ Sistema ➔ Armazenamento**. Veja se aparece **Disco Rígido** ou **Unidade de Memória**.*
+> - *Se **não aparecer nada** (console sem HD interno, sem 4 GB internos e sem Unidade de Memória oficial), o BadAvatar USB infelizmente não é compatível com esse console sem colocar um HD interno ou Unidade de Memória oficial — porque a atualização de avatares fica presa no pendrive, o BadAvatar não funciona com dois pendrives ligados ao mesmo tempo (pode travar na tela de perfis) e reservar espaço no pendrive do BadAvatar faz o perfil sumir.*
+> - *Se **aparecer Disco Rígido ou Unidade de Memória**, siga os passos abaixo para instalar a atualização dos avatares:*
+>
 > **Como resolver:**
 > 1. Baixe a atualização offline oficial da versão **17559** neste link da Microsoft: https://www.xbox.com/system-update-usb (arquivo `SystemUpdate_17559_USB.zip`, cerca de 110 MB). O Xbox Companion também abre esse link em *Preparar dispositivo > Como corrigir os avatares cinzas*.
 > 2. Use **outro pendrive**, não o do BadAvatar: formatar apaga os jogos e o BadAvatar (quem só tem esse pendrive copia antes para o computador o que quer guardar). Formate-o em FAT32 (o Windows só formata FAT32 em pendrive de até 32 GB; acima disso oferece exFAT/NTFS, que o Xbox mostra como "Não Formatado") e extraia o ZIP **direto na raiz** dele. A pasta **`$SystemUpdate`** (com um cifrão, sem renomear) precisa ficar na raiz, e não dentro de outra pasta como `SystemUpdate_17559_USB`.
-> 3. Desconecte a internet do Xbox, insira o pendrive e ligue o console. Ele pedirá para atualizar os avatares. Aceite a atualização.
-> 4. Assim que os avatares ficarem coloridos, execute o preparador do Xbox Companion novamente no pendrive do BadAvatar!"*
+> 3. Desconecte a internet e outros pendrives (inclusive o do BadAvatar) do Xbox, insira apenas o pendrive da atualização e **ligue o console pelo botão central do controle** (ou já deixe o controle ligado, porque a mensagem de atualização some sozinha se o controle não estiver conectado na hora). Quando pedir para atualizar os avatares, selecione **Sim**.
+> 4. Ao terminar, retire o pendrive da atualização e confirme que os avatares continuam **coloridos sem nenhum pendrive ligado**. Só então conecte o pendrive do BadAvatar (preparado no Xbox Companion)!"*
 
 ---
 
@@ -411,11 +422,11 @@ Utilize as respostas prontas abaixo para enviar diretamente ao cliente quando el
         ▼                         ▼                          ▼                             ▼
  [Xbox 360 RGH/JTAG]      [Xbox 360 Bloqueado/LT]    [Xbox One / Series X|S]      [Só baixar no PC]
         │                         │                  (Modo Desenvolvedor / Xenia)          │
-        ├─ Aurora Nativa          ├─ Dash 17559              │                             └─ Catálogo direto
-        ├─ FAT32 (até 2 TB)       ├─ Avatares Coloridos      ├─ NTFS + Permissões             ("Pasta no PC")
-        ├─ Aceita FTP / USB       ├─ BadAvatar USB (FAT32)   ├─ MBR ≤ 2TB / GPT > 2TB
-        └─ HD Interno/USB         └─ Console Offline         ├─ Recupera HD XboxFS
-                                                             └─ Usar para Mídia (NUNCA formatar no Xbox)
+        ├─ Aurora Nativa          ├─ HD/4 GB/MU interno      │                             └─ Catálogo direto
+        ├─ FAT32 (até 2 TB)       ├─ Dash 17559              ├─ NTFS + Permissões             ("Pasta no PC")
+        ├─ Aceita FTP / USB       ├─ Avatares Coloridos      ├─ MBR ≤ 2TB / GPT > 2TB
+        └─ HD Interno/USB         ├─ BadAvatar USB (FAT32)   ├─ Recupera HD XboxFS
+                                  └─ Console Offline         └─ Usar para Mídia (NUNCA formatar no Xbox)
 ```
 
 Com este guia de suporte, o agente possui 100% das respostas necessárias para resolver qualquer dúvida do cliente de forma humanizada, direta e eficiente!

@@ -187,7 +187,10 @@ test("traduz erros de layout, FAT32/exFAT, espaco, elevacao e container legado s
     "D:\\",
   );
   assert.match(legacyXbox, /Formatar antes/i);
+  assert.match(legacyXbox, /atualizações de avatar/i);
+  assert.match(legacyXbox, /HD interno/i);
   assert.ok(!/exploit|Content|FAT32/i.test(legacyXbox));
+  assert.equal(hasTechnicalErrorLeak(legacyXbox), false);
 
   const rootConflict = formatBadAvatarPrepareErrorForUser(
     new Error(

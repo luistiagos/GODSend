@@ -390,13 +390,18 @@ export default function SettingsPage({
       const r: any = await window.godsendApi.savesBackupAll();
       if (r?.ok && r?.result) {
         const x = r.result;
-        const errs = Array.isArray(x.errors) && x.errors.length > 0
-          ? ` (${x.errors.length} ignorados — veja o log do backend)` : "";
+        const failed = Array.isArray(x.errors) ? x.errors.length : 0;
         setBackupAllStatus(
-          `Concluído: ${x.profiles_backed_up}/${x.profiles_processed} pacotes de perfil, ` +
-          `${x.saves_backed_up} saves de jogos, ${x.files_backed_up} arquivos no total${errs}.`
+          `${failed ? "Backup incompleto" : "Concluído"}: ${x.profiles_backed_up}/${x.profiles_processed} pacotes de perfil, ` +
+          `${x.saves_backed_up} saves de jogos, ${x.files_backed_up} arquivos no total.` +
+          (failed
+            ? ` ${failed} ${failed === 1 ? "item não foi copiado" : "itens não foram copiados"}. ` +
+              "Não apague os saves do Xbox; confira se o console está ligado na Aurora e tente de novo."
+            : "")
         );
-        onAppendLine(`[INFO] Save backup-all: ${x.files_backed_up} files across ${x.profiles_processed} profiles.`);
+        onAppendLine(
+          `[INFO] Save backup-all: ${x.files_backed_up} files across ${x.profiles_processed} profiles${failed ? ` (${failed} failed)` : ""}.`
+        );
       } else {
         setBackupAllStatus(formatErrorForUser(r?.error || r?.message, { area: "saves" }));
       }

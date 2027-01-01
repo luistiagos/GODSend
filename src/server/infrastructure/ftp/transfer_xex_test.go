@@ -2,6 +2,7 @@ package ftp
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -28,6 +29,10 @@ type strictUploadFTPServer struct {
 	files map[string][]byte
 	ln    net.Listener
 	done  chan struct{}
+
+	received  map[string]int64           // bytes of each stored file
+	stores    int                        // completed STOR transfers
+	sizeReply func(received int64) int64 // when set, SIZE answers this and contents are discarded
 }
 
 func startStrictUploadFTPServer(t *testing.T) (*strictUploadFTPServer, int, func()) {
@@ -41,6 +46,8 @@ func startStrictUploadFTPServer(t *testing.T) (*strictUploadFTPServer, int, func
 		files: make(map[string][]byte),
 		ln:    ln,
 		done:  make(chan struct{}),
+
+		received: make(map[string]int64),
 	}
 	go func() {
 		defer close(srv.done)
@@ -146,26 +153,36 @@ func (s *strictUploadFTPServer) handleConn(conn net.Conn) {
 				writeLine("426 Connection closed")
 				continue
 			}
-			payload, readErr := io.ReadAll(dataConn)
+			var payload bytes.Buffer
+			var sink io.Writer = &payload
+			if s.sizeReply != nil {
+				sink = io.Discard
+			}
+			received, readErr := io.Copy(sink, dataConn)
 			dataConn.Close()
 			if readErr != nil {
 				writeLine("426 Transfer aborted")
 				continue
 			}
 			s.mu.Lock()
-			s.files[clean] = payload
+			s.files[clean] = payload.Bytes()
+			s.received[clean] = received
+			s.stores++
 			s.mu.Unlock()
 			writeLine("226 Transfer complete")
 		case "SIZE":
 			clean := path.Clean("/" + arg)
 			s.mu.Lock()
-			data, ok := s.files[clean]
+			size, ok := s.received[clean]
 			s.mu.Unlock()
 			if !ok {
 				writeLine("550 File not found")
 				continue
 			}
-			writeLine(fmt.Sprintf("213 %d", len(data)))
+			if s.sizeReply != nil {
+				size = s.sizeReply(size)
+			}
+			writeLine(fmt.Sprintf("213 %d", size))
 		case "QUIT":
 			writeLine("221 Goodbye")
 			return

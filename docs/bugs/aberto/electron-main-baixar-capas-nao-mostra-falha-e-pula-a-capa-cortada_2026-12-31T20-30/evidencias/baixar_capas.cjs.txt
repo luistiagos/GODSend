@@ -1,0 +1,37 @@
+const path = require("node:path"), fs = require("node:fs"), http = require("node:http"), os = require("node:os"), Module = require("node:module");
+const app = path.resolve(process.argv[2]);
+const TITLE = "4D5307E6", DIR = `${TITLE}_00000001`;
+(async () => {
+  const server = http.createServer((q, r) => { q.resume(); q.on("end", () => r.end(Buffer.alloc(4096, 2))); });
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  const console360 = {}; // caminho -> tamanho gravado
+  const lines = [];
+  const reply = (op) => {
+    if (op.op === "size") return op.path in console360 ? { ok: true, data: console360[op.path] } : { ok: false, error: "550 File not found" };
+    if (op.op === "upload_base64") { const n = Buffer.from(op.data, "base64").length; console360[op.path] = n / 2; return { ok: false, error: "O arquivo não chegou inteiro ao Xbox 360" }; }
+    return { ok: true };
+  };
+  const img = Buffer.alloc(200, 1);
+  const mocks = {
+    electron: { app: { getPath: () => os.tmpdir() }, BrowserWindow: {}, dialog: {} },
+    "../services/settingsService": { getConfiguredXboxIP: () => "1.2.3.4", getConfiguredFtpScriptsPath: () => "", getConfiguredServerPort: () => server.address().port },
+    "../services/backendClient": { addOutputLine: (l) => lines.push(l) },
+    "../infrastructure/serverLog": { appendAppEvent: () => {} },
+    "../services/auroraPathHelper": { xboxAuroraRoot: () => "/Hdd1/Aurora", xboxAuroraMediaDir: () => "/M" },
+    "../services/auroraVisualService": {},
+    "../services/coverArtService": { searchXboxUnityCovers: async () => [{ front: "http://x/a.png" }], fetchXboxCdnAssets: async () => ({ background: ["http://x/b.png"], icon: ["http://x/c.png"] }) },
+    "../infrastructure/httpHelper": { imageExtFromMagic: () => ".png", fetchHttpImage: async () => img },
+    "../app/window": { getMainWindow: () => null, getWebContentsForPush: () => null },
+    "../infrastructure/backendHttp": { backendPost: async (u, b) => ({ ok: true, results: b.ops.map(reply) }) },
+  };
+  const f = path.join(app, "ipc/auroraAssetHandlers.js");
+  const m = new Module(f, module); m.filename = f; m.paths = Module._nodeModulePaths(path.dirname(f));
+  const real = m.require.bind(m); m.require = (id) => (Object.hasOwn(mocks, id) ? mocks[id] : real(id));
+  m._compile(fs.readFileSync(f, "utf8"), f);
+  const h = new Map(); m.exports.register({ handle: (n, fn) => h.set(n, fn) });
+  const run = () => h.get("xbox:download-all-covers")(null, { games: [{ titleId: TITLE, gameDataDir: DIR, name: "Halo 3" }] });
+  console.log("1a vez:", JSON.stringify(await run()), "console:", JSON.stringify(console360));
+  lines.length = 0;
+  console.log("2a vez:", JSON.stringify(await run()), "envios:", lines.filter((l) => /upload/.test(l) && !/complete/.test(l)).length);
+  server.close();
+})();

@@ -272,3 +272,12 @@ Esse número decide se o material deve começar por "falta o dado" ou pelo teste
 
 **Severidade:** nos dois casos o HD voltou a funcionar sem nenhuma mudança no app. O P1 do cabeçalho deve ser revisto
 pelo dono depois do passo 1.
+
+## Evidência de outro cliente (2026-12-31, chamado #694): a hipótese H1 acontece de verdade
+
+Sessão `52475994321143@lid`, conta 3885. Num console sem memória interna, os avatares só ficam coloridos com o pendrive que recebeu a
+17559. *"quando removi o pendrive perde a atualização"* (`[265110]`). É o mecanismo da H1: o dado de avatar mora num dispositivo
+removível. Isto não prova que foi a causa do #254, cujo modelo de console nunca foi perguntado.
+
+Este doc fica onde está, porque a correção daqui trata do tempo do exploit. O defeito novo está em
+[badavatar-console-sem-memoria-interna-trava-com-dois-pendrives](../../aberto/badavatar-console-sem-memoria-interna-trava-com-dois-pendrives_2026-12-31T14-50/badavatar-console-sem-memoria-interna-trava-com-dois-pendrives_2026-12-31T14-50.md).

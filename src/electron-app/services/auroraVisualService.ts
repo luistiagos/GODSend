@@ -457,6 +457,12 @@ export async function syncAuroraTitleVisualAssets(
   if (dlOps.length > 0) {
     dlResults = await batchFtp(xboxIp, dlOps);
   }
+  // A file that failed must not match on the next sync, or it would never be fetched again.
+  dlOps.forEach((op, i) => {
+    if (dlResults[i]?.ok) return;
+    const name = path.posix.basename(op.path);
+    newFp[name in newFp ? name : "_importListing"] = null;
+  });
 
   // ── Phase 4: Process downloaded data ─────────────────────────────────────────
   const contentHashes: Record<string, string> = {};

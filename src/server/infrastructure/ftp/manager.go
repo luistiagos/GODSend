@@ -6,7 +6,9 @@
 package ftp
 
 import (
+	"bytes"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -124,12 +126,12 @@ func (m *Manager) List(ip, remotePath string) ([]DirEntry, error) {
 
 	if remotePath != "" {
 		if err := c.ChangeDir(remotePath); err != nil {
-			return nil, fmt.Errorf("CWD %s: %v", remotePath, err)
+			return nil, fmt.Errorf("CWD %s: %w", remotePath, err)
 		}
 	}
 	entries, err := c.List("")
 	if err != nil {
-		return nil, fmt.Errorf("LIST %s: %v", remotePath, err)
+		return nil, fmt.Errorf("LIST %s: %w", remotePath, err)
 	}
 	out := make([]DirEntry, 0, len(entries))
 	for _, e := range entries {
@@ -272,33 +274,103 @@ func (m *Manager) Size(ip, remotePath string) (int64, error) {
 		return 0, err
 	}
 	defer m.FTP.QuitConn(c)
-	return c.FileSize(remotePath)
+	return ftpFileSize(c, remotePath)
 }
 
-// DownloadFile downloads a remote file to a local path.
+// Shown on screen as they are; see downloadIncompleteMsg.
+var (
+	errFileNotDelivered = errors.New("O Xbox 360 não entregou o arquivo inteiro. A cópia incompleta foi descartada e nada foi apagado do console. Confira se o console está ligado na Aurora e tente de novo.")
+	errFileNotStored    = errors.New("O arquivo não chegou inteiro ao Xbox 360, e o que ficou lá está incompleto. Confira se há espaço livre na unidade de destino e tente de novo.")
+)
+
+// confirmStored is checkStoredSize with an error fit for the screen; the details go to the log.
+func (m *Manager) confirmStored(c *goftp.ServerConn, remotePath string, sent int64) error {
+	if err := checkStoredSize(c, remotePath, sent); err != nil {
+		m.App.Logf("FTP UPLOAD %s: %v", remotePath, err)
+		return errFileNotStored
+	}
+	return nil
+}
+
+// storeAndConfirm sends r to remotePath and verifies the stored size on the console.
+// Console/network failures are logged in full and mapped to errFileNotStored so raw
+// FTP replies (e.g. 426/550) do not reach the UI; local PC I/O errors keep their cause.
+func (m *Manager) storeAndConfirm(c *goftp.ServerConn, remotePath string, r io.Reader, sent int64) error {
+	if err := c.Stor(remotePath, r); err != nil {
+		var local *os.PathError
+		if errors.As(err, &local) {
+			return err
+		}
+		m.App.Logf("FTP UPLOAD %s: %v", remotePath, err)
+		return errFileNotStored
+	}
+	return m.confirmStored(c, remotePath, sent)
+}
+
+// retrieveAndConfirm copies remotePath into w and verifies that every byte arrived. Console/network
+// failures are logged in full and mapped to errFileNotDelivered; local PC I/O errors keep their cause.
+func (m *Manager) retrieveAndConfirm(c *goftp.ServerConn, remotePath string, w io.Writer) error {
+	resp, err := c.Retr(remotePath)
+	if err != nil {
+		return fmt.Errorf("RETR %s: %v", remotePath, err)
+	}
+	n, err := io.Copy(w, resp)
+	if closeErr := resp.Close(); err == nil {
+		err = closeErr
+	}
+	var local *os.PathError
+	if errors.As(err, &local) {
+		return err // the PC failed (disk full, file blocked), not the console
+	}
+	if err != nil {
+		m.App.Logf("FTP DOWNLOAD %s: %d bytes: %v", remotePath, n, err)
+		return errFileNotDelivered
+	}
+	// Aurora answers 226 even when it could not read the rest of the file.
+	size, ok := m.lookupRemoteFileSize(c, remotePath)
+	if !ok || !ftpSizeMatches(size, n) {
+		if !ok {
+			m.App.Logf("FTP DOWNLOAD %s: vieram %d bytes; tamanho remoto indisponível", remotePath, n)
+		} else {
+			m.App.Logf("FTP DOWNLOAD %s: vieram %d bytes; esperado %d", remotePath, n, size)
+		}
+		return errFileNotDelivered
+	}
+	return nil
+}
+
+// DownloadFile downloads a remote file to a local path; see downloadFile.
 func (m *Manager) DownloadFile(ip, remotePath, localPath string) error {
 	c, err := m.connect(ip)
 	if err != nil {
 		return err
 	}
 	defer m.FTP.QuitConn(c)
+	return m.downloadFile(c, remotePath, localPath)
+}
 
+// downloadFile downloads over an open connection. localPath only changes when the whole file
+// arrived, so a cut download neither passes for a backup nor replaces an older one
+// [[ftp-backup-de-saves-e-envio-de-arquivos-dizem-pronto-com-copia-cortada_2026-12-31T12-06]].
+func (m *Manager) downloadFile(c *goftp.ServerConn, remotePath, localPath string) error {
 	dir := filepath.Dir(localPath)
 	if err := os.MkdirAll(dir, 0755); err != nil {
-		return fmt.Errorf("create local dir: %v", err)
+		return fmt.Errorf("create local dir: %w", err)
 	}
-	f, err := os.Create(localPath)
+	partPath := localPath + ".part"
+	f, err := os.Create(partPath)
 	if err != nil {
-		return fmt.Errorf("create local file: %v", err)
+		return fmt.Errorf("create local file: %w", err)
 	}
-	defer f.Close()
-	resp, err := c.Retr(remotePath)
+	defer os.Remove(partPath) // after the rename there is nothing left to remove
+	err = m.retrieveAndConfirm(c, remotePath, f)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
 	if err != nil {
-		return fmt.Errorf("RETR %s: %v", remotePath, err)
+		return err
 	}
-	defer resp.Close()
-	_, err = io.Copy(f, resp)
-	return err
+	return os.Rename(partPath, localPath)
 }
 
 // UploadSingleFile uploads a local file to a remote path.
@@ -308,13 +380,21 @@ func (m *Manager) UploadSingleFile(ip, localPath, remotePath string) error {
 		return err
 	}
 	defer m.FTP.QuitConn(c)
+	return m.uploadFile(c, localPath, remotePath)
+}
 
+// uploadFile sends a local file over an open connection and verifies the size kept by the console.
+func (m *Manager) uploadFile(c *goftp.ServerConn, localPath, remotePath string) error {
 	f, err := os.Open(localPath)
 	if err != nil {
 		return fmt.Errorf("open %s: %v", localPath, err)
 	}
 	defer f.Close()
-	return c.Stor(remotePath, f)
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	return m.storeAndConfirm(c, remotePath, f, info.Size())
 }
 
 // ListDrives returns Xbox storage drives visible via FTP.
@@ -545,7 +625,7 @@ func (m *Manager) runBatchOps(c *goftp.ServerConn, ops []BatchOp) []BatchResult 
 			}
 
 		case "size":
-			sz, err := c.FileSize(p)
+			sz, err := ftpFileSize(c, p)
 			if err != nil {
 				results[i] = BatchResult{OK: false, Error: err.Error()}
 			} else {
@@ -554,51 +634,22 @@ func (m *Manager) runBatchOps(c *goftp.ServerConn, ops []BatchOp) []BatchResult 
 
 		case "download":
 			// Download to local filesystem path
-			dir := filepath.Dir(op.LocalPath)
-			os.MkdirAll(dir, 0755)
-			f, err := os.Create(op.LocalPath)
-			if err != nil {
-				results[i] = BatchResult{OK: false, Error: err.Error()}
-				continue
-			}
-			resp, err := c.Retr(p)
-			if err != nil {
-				f.Close()
+			if err := m.downloadFile(c, p, op.LocalPath); err != nil {
 				results[i] = BatchResult{OK: false, Error: err.Error()}
 			} else {
-				_, cpErr := io.Copy(f, resp)
-				resp.Close()
-				f.Close()
-				if cpErr != nil {
-					results[i] = BatchResult{OK: false, Error: cpErr.Error()}
-				} else {
-					results[i] = BatchResult{OK: true}
-				}
+				results[i] = BatchResult{OK: true}
 			}
 
 		case "download_base64":
-			resp, err := c.Retr(p)
-			if err != nil {
+			var buf bytes.Buffer
+			if err := m.retrieveAndConfirm(c, p, &buf); err != nil {
 				results[i] = BatchResult{OK: false, Error: err.Error()}
 			} else {
-				buf, rdErr := io.ReadAll(resp)
-				resp.Close()
-				if rdErr != nil {
-					results[i] = BatchResult{OK: false, Error: rdErr.Error()}
-				} else {
-					results[i] = BatchResult{OK: true, Data: base64.StdEncoding.EncodeToString(buf)}
-				}
+				results[i] = BatchResult{OK: true, Data: base64.StdEncoding.EncodeToString(buf.Bytes())}
 			}
 
 		case "upload":
-			f, err := os.Open(op.LocalPath)
-			if err != nil {
-				results[i] = BatchResult{OK: false, Error: err.Error()}
-				continue
-			}
-			err = c.Stor(p, f)
-			f.Close()
-			if err != nil {
+			if err := m.uploadFile(c, op.LocalPath, p); err != nil {
 				results[i] = BatchResult{OK: false, Error: err.Error()}
 			} else {
 				results[i] = BatchResult{OK: true}
@@ -610,8 +661,7 @@ func (m *Manager) runBatchOps(c *goftp.ServerConn, ops []BatchOp) []BatchResult 
 				results[i] = BatchResult{OK: false, Error: "base64 decode: " + err.Error()}
 				continue
 			}
-			r := strings.NewReader(string(data))
-			if err := c.Stor(p, r); err != nil {
+			if err := m.storeAndConfirm(c, p, bytes.NewReader(data), int64(len(data))); err != nil {
 				results[i] = BatchResult{OK: false, Error: err.Error()}
 			} else {
 				results[i] = BatchResult{OK: true}
@@ -715,9 +765,8 @@ func (m *Manager) doUpload(ip, localPath, remotePath string, j *ManagerJob) {
 		defer f.Close()
 
 		// Ensure parent dir exists
-		parent := remotePath[:strings.LastIndex(remotePath, "/")]
-		if parent != "" {
-			MkdirAll(c, parent)
+		if idx := strings.LastIndex(remotePath, "/"); idx > 0 {
+			MkdirAll(c, remotePath[:idx])
 		}
 
 		pr := &managerProgressReader{
@@ -725,7 +774,7 @@ func (m *Manager) doUpload(ip, localPath, remotePath string, j *ManagerJob) {
 			total:  info.Size(),
 			job:    j,
 		}
-		if err := c.Stor(remotePath, pr); err != nil {
+		if err := m.storeAndConfirm(c, remotePath, pr, info.Size()); err != nil {
 			j.State = JobError
 			j.Error = err.Error()
 			return
@@ -751,13 +800,15 @@ func (m *Manager) uploadDirRecursive(c *goftp.ServerConn, localDir, remoteDir st
 	var uploaded int64
 	return filepath.Walk(localDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
-			return nil
+			return err
 		}
 		rel, _ := filepath.Rel(localDir, path)
 		rel = strings.ReplaceAll(rel, "\\", "/")
 		remote := remoteDir + "/" + rel
 		if info.IsDir() {
-			c.MakeDir(remote)
+			if rel != "." {
+				c.MakeDir(remote)
+			}
 			return nil
 		}
 
@@ -774,7 +825,7 @@ func (m *Manager) uploadDirRecursive(c *goftp.ServerConn, localDir, remoteDir st
 			baseBytes: uploaded,
 			totalAll:  totalSize,
 		}
-		if err := c.Stor(remote, pr); err != nil {
+		if err := m.storeAndConfirm(c, remote, pr, info.Size()); err != nil {
 			return err
 		}
 		uploaded += info.Size()
@@ -829,7 +880,8 @@ func (m *Manager) doCopy(ip, src, dst string, isDir bool, j *ManagerJob) {
 		var downloaded int64
 		if err := m.downloadDirTracked(c, src, localDir, j, 0, 50, &totalBytes, &downloaded); err != nil {
 			j.State = JobError
-			j.Error = "download: " + err.Error()
+			j.Error = transferError("download: ", err, downloadIncompleteMsg)
+			m.App.Logf("FTP COPY %s: download failed: %v", src, err)
 			return
 		}
 
@@ -837,9 +889,10 @@ func (m *Manager) doCopy(ip, src, dst string, isDir bool, j *ManagerJob) {
 		j.Progress = 50
 		j.Detail = "Uploading to Xbox…"
 		j.Speed = ""
-		if err := m.uploadDirTracked(c, localDir, dst, j, 50, 100); err != nil {
+		if err := m.uploadDirTracked(c, localDir, dst, j, 50, 100, totalBytes); err != nil {
 			j.State = JobError
-			j.Error = "upload: " + err.Error()
+			j.Error = transferError("upload: ", err, uploadIncompleteMsg)
+			m.App.Logf("FTP COPY %s: upload failed: %v", src, err)
 			return
 		}
 	} else {
@@ -853,9 +906,10 @@ func (m *Manager) doCopy(ip, src, dst string, isDir bool, j *ManagerJob) {
 		j.Detail = "Downloading " + filepath.Base(src)
 		localFile := filepath.Join(tmpDir, filepath.Base(src))
 		var downloaded int64
-		if err := m.downloadSingleFileTracked(c, src, localFile, j, 0, 50, &totalBytes, &downloaded); err != nil {
+		if err := m.downloadSingleFileTracked(c, src, localFile, fileSize, j, 0, 50, &totalBytes, &downloaded); err != nil {
 			j.State = JobError
-			j.Error = "download: " + err.Error()
+			j.Error = transferError("download: ", err, downloadIncompleteMsg)
+			m.App.Logf("FTP COPY %s: download failed: %v", src, err)
 			return
 		}
 
@@ -878,9 +932,13 @@ func (m *Manager) doCopy(ip, src, dst string, isDir bool, j *ManagerJob) {
 		}
 		err = c.Stor(dst, pr)
 		f.Close()
+		if err == nil {
+			err = checkStoredSize(c, dst, downloaded)
+		}
 		if err != nil {
 			j.State = JobError
-			j.Error = "upload: " + err.Error()
+			j.Error = transferError("upload: ", err, uploadIncompleteMsg)
+			m.App.Logf("FTP COPY %s: upload failed: %v", src, err)
 			return
 		}
 	}
@@ -924,7 +982,8 @@ func (m *Manager) doMoveGame(ip, gameName, srcPath, dstPath string, j *ManagerJo
 		m.App.Logf("FTP MOVE %s: connect failed: %v", gameName, err)
 		return
 	}
-	defer m.FTP.QuitConn(c)
+	// c is replaced before the upload: close the one in use, or this console's FTP lock is never released.
+	defer func() { m.FTP.QuitConn(c) }()
 
 	// Ensure destination parent exists
 	dstParent := dstPath[:strings.LastIndex(dstPath, "/")]
@@ -963,7 +1022,7 @@ func (m *Manager) doMoveGame(ip, gameName, srcPath, dstPath string, j *ManagerJo
 	var downloaded int64
 	if err := m.downloadDirTracked(c, srcPath, localDir, j, 0, 45, &totalBytes, &downloaded); err != nil {
 		j.State = JobError
-		j.Error = "download: " + err.Error()
+		j.Error = transferError("download: ", err, downloadIncompleteMsg)
 		m.App.Logf("FTP MOVE %s: download failed: %v", gameName, err)
 		return
 	}
@@ -984,9 +1043,9 @@ func (m *Manager) doMoveGame(ip, gameName, srcPath, dstPath string, j *ManagerJo
 
 	// Phase 2: Upload (progress 45–90%)
 	j.Detail = "Uploading to Xbox…"
-	if err := m.uploadDirTracked(c, localDir, dstPath, j, 45, 90); err != nil {
+	if err := m.uploadDirTracked(c, localDir, dstPath, j, 45, 90, totalBytes); err != nil {
 		j.State = JobError
-		j.Error = "upload: " + err.Error()
+		j.Error = transferError("upload: ", err, uploadIncompleteMsg)
 		m.App.Logf("FTP MOVE %s: upload failed: %v", gameName, err)
 		return
 	}
@@ -1113,6 +1172,23 @@ func (m *Manager) uploadPatchedStateLua(c *goftp.ServerConn, localPath, remotePa
 
 // ── Internal directory helpers ────────────────────────────────────────
 
+// Shown on screen as they are. userFriendlyError.ts replaces any text with technical words or some
+// numbers, so file names and sizes go only to the log.
+const (
+	downloadIncompleteMsg = "O Xbox 360 não entregou todos os arquivos. Nada foi apagado: tudo continua na unidade original. Confira se o console está ligado na Aurora e tente de novo."
+	uploadIncompleteMsg   = "A cópia não chegou inteira à unidade de destino. Nada foi apagado: tudo continua na unidade original. Confira se há espaço livre no destino e tente de novo."
+)
+
+// transferError picks the text of a failed copy or move. A failure on the PC side (disk full, file
+// blocked) keeps its own reason, which userFriendlyError.ts already explains, without the byte counts.
+func transferError(step string, err error, incompleteMsg string) string {
+	var local *os.PathError
+	if errors.As(err, &local) {
+		return step + local.Error()
+	}
+	return incompleteMsg
+}
+
 // remoteDirSize walks a remote directory tree and returns total file bytes.
 func (m *Manager) remoteDirSize(c *goftp.ServerConn, remotePath string) int64 {
 	var total int64
@@ -1136,31 +1212,49 @@ func (m *Manager) remoteDirSize(c *goftp.ServerConn, remotePath string) int64 {
 	return total
 }
 
-// remoteFileSize returns the size of a single remote file via FTP SIZE/LIST.
+// remoteFileSize returns the size of a single remote file via FTP SIZE/LIST,
+// or 0 if neither succeeded.
 func (m *Manager) remoteFileSize(c *goftp.ServerConn, remotePath string) int64 {
-	sz, err := c.FileSize(remotePath)
+	sz, _ := m.lookupRemoteFileSize(c, remotePath)
+	return sz
+}
+
+// lookupRemoteFileSize returns the remote file size via FTP SIZE with LIST fallback,
+// and reports whether the size could actually be confirmed.
+func (m *Manager) lookupRemoteFileSize(c *goftp.ServerConn, remotePath string) (int64, bool) {
+	sz, err := ftpFileSize(c, remotePath)
 	if err == nil {
-		return sz
+		return sz, true
 	}
 	// Fallback: list parent and find by name
-	parent := remotePath[:strings.LastIndex(remotePath, "/")]
-	name := remotePath[strings.LastIndex(remotePath, "/")+1:]
-	if parent == "" {
-		parent = "/"
+	idx := strings.LastIndex(remotePath, "/")
+	parent := "/"
+	name := remotePath
+	if idx >= 0 {
+		if idx > 0 {
+			parent = remotePath[:idx]
+		}
+		name = remotePath[idx+1:]
 	}
 	if err := c.ChangeDir(parent); err != nil {
-		return 0
+		return 0, false
 	}
 	entries, err := c.List("")
 	if err != nil {
-		return 0
+		return 0, false
 	}
 	for _, e := range entries {
 		if e.Name == name {
-			return int64(e.Size)
+			return int64(e.Size), true
 		}
 	}
-	return 0
+	// Xbox FATX/FAT32 filenames are case-insensitive (e.g. KV.bin vs kv.bin).
+	for _, e := range entries {
+		if strings.EqualFold(e.Name, name) {
+			return int64(e.Size), true
+		}
+	}
+	return 0, false
 }
 
 // downloadDirTracked downloads a remote directory tree with streaming progress.
@@ -1188,7 +1282,7 @@ func (m *Manager) downloadDirTracked(c *goftp.ServerConn, remotePath, localDir s
 			}
 		} else {
 			j.Detail = "Downloading " + e.Name
-			if err := m.downloadSingleFileTracked(c, remoteChild, localChild, j, baseProgress, maxProgress, totalBytes, downloaded); err != nil {
+			if err := m.downloadSingleFileTracked(c, remoteChild, localChild, int64(e.Size), j, baseProgress, maxProgress, totalBytes, downloaded); err != nil {
 				return err
 			}
 		}
@@ -1196,8 +1290,9 @@ func (m *Manager) downloadDirTracked(c *goftp.ServerConn, remotePath, localDir s
 	return nil
 }
 
-// downloadSingleFileTracked downloads one file with streaming progress updates.
-func (m *Manager) downloadSingleFileTracked(c *goftp.ServerConn, remotePath, localPath string, j *ManagerJob, baseProgress, maxProgress int, totalBytes *int64, downloaded *int64) error {
+// downloadSingleFileTracked downloads one file with streaming progress updates. size is what the
+// console reported for it; fewer or more bytes than that is an error.
+func (m *Manager) downloadSingleFileTracked(c *goftp.ServerConn, remotePath, localPath string, size int64, j *ManagerJob, baseProgress, maxProgress int, totalBytes *int64, downloaded *int64) error {
 	dir := filepath.Dir(localPath)
 	os.MkdirAll(dir, 0755)
 
@@ -1210,7 +1305,6 @@ func (m *Manager) downloadSingleFileTracked(c *goftp.ServerConn, remotePath, loc
 	if err != nil {
 		return fmt.Errorf("RETR %s: %v", remotePath, err)
 	}
-	defer resp.Close()
 
 	pw := &progressWriter{
 		writer:       f,
@@ -1220,8 +1314,18 @@ func (m *Manager) downloadSingleFileTracked(c *goftp.ServerConn, remotePath, loc
 		baseProgress: baseProgress,
 		maxProgress:  maxProgress,
 	}
-	_, err = io.Copy(pw, resp)
-	return err
+	n, err := io.Copy(pw, resp)
+	if closeErr := resp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return fmt.Errorf("RETR %s: %d de %d bytes: %w", remotePath, n, size, err)
+	}
+	// Aurora answers 226 even when it could not read the rest of the file.
+	if !ftpSizeMatches(size, n) {
+		return fmt.Errorf("download incompleto de %s: vieram %d bytes; esperado %d", remotePath, n, size)
+	}
+	return nil
 }
 
 // progressWriter wraps an io.Writer and updates job progress/speed on writes.
@@ -1265,8 +1369,10 @@ func (pw *progressWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// uploadDirTracked uploads a local directory tree with streaming progress.
-func (m *Manager) uploadDirTracked(c *goftp.ServerConn, localDir, remoteDir string, j *ManagerJob, baseProgress, maxProgress int) error {
+// uploadDirTracked uploads a local directory tree with streaming progress. It succeeds only when the
+// bytes confirmed on the console add up to wantBytes, the size of the source: a move deletes the source next
+// [[ftp-mover-jogo-apaga-a-origem-quando-a-copia-chega-incompleta_2026-12-31T01-55]].
+func (m *Manager) uploadDirTracked(c *goftp.ServerConn, localDir, remoteDir string, j *ManagerJob, baseProgress, maxProgress int, wantBytes int64) error {
 	MkdirAll(c, remoteDir)
 
 	var totalSize int64
@@ -1278,7 +1384,7 @@ func (m *Manager) uploadDirTracked(c *goftp.ServerConn, localDir, remoteDir stri
 	})
 
 	var uploaded int64
-	return filepath.Walk(localDir, func(path string, info os.FileInfo, err error) error {
+	err := filepath.Walk(localDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -1310,9 +1416,16 @@ func (m *Manager) uploadDirTracked(c *goftp.ServerConn, localDir, remoteDir stri
 		if err := c.Stor(remote, pr); err != nil {
 			return err
 		}
+		if err := checkStoredSize(c, remote, info.Size()); err != nil {
+			return err
+		}
 		uploaded += info.Size()
 		return nil
 	})
+	if err == nil && uploaded != wantBytes {
+		err = fmt.Errorf("copia incompleta: %d bytes confirmados no destino; a origem tem %d", uploaded, wantBytes)
+	}
+	return err
 }
 
 func formatSpeed(bytesPerSec float64) string {

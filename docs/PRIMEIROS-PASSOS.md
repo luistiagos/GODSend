@@ -24,11 +24,12 @@ Ele oferece dois caminhos logo na tela inicial:
 
 No **Xbox 360** que vai receber o pendrive:
 
-1. O painel (dashboard) precisa ser a versão **17559** (`2.0.17559.0`).
-2. Os **dados de Avatar** precisam estar instalados.
-3. O console deve ficar **sem internet** durante o uso: desconecte o **Wi-Fi** e
+1. O console precisa ter **armazenamento interno** (**Disco Rígido interno**, **memória interna de 4 GB** ou **Unidade de Memória oficial**, visível em *Configurações > Sistema > Armazenamento* sem nenhum pendrive conectado). Consoles sem nenhum armazenamento interno não conseguem guardar os dados de Avatar dentro do videogame e não são compatíveis com o BadAvatar USB.
+2. O painel (dashboard) precisa ser a versão **17559** (`2.0.17559.0`).
+3. Os **dados de Avatar** precisam estar instalados (avatares coloridos mesmo sem nenhum pendrive ligado).
+4. O console deve ficar **sem internet** durante o uso: desconecte o **Wi-Fi** e
    o **cabo de rede**.
-4. **Nunca tente logar ou entrar na Xbox Live com o perfil do exploit.** Ele possui uma senha/PIN proposital e serve apenas para disparar o exploit na tela de perfis.
+5. **Nunca tente logar ou entrar na Xbox Live com o perfil do exploit.** Ele possui uma senha/PIN proposital e serve apenas para disparar o exploit na tela de perfis.
 
 No **computador** você vai precisar de:
 
@@ -54,7 +55,7 @@ No **computador** você vai precisar de:
 5. (Opcional) Marque **"Formatar antes"** para apagar tudo e deixar o
    dispositivo em FAT32. O Windows vai pedir sua autorização antes de começar.
    > Formatar **apaga todos os arquivos** do dispositivo. Faça backup antes.
-6. Marque a confirmação de que o console está no **dashboard 17559**, com os
+6. Marque a confirmação de que o console tem **armazenamento interno** (HD interno, 4 GB internos ou Unidade de Memória oficial), está no **dashboard 17559**, com os
    **dados de Avatar** e ficará **sem internet**.
 7. Clique em **"Preparar pendrive/HD"** e aguarde a barra de progresso terminar.
 8. Quando aparecer **"Pronto!"**, leve o dispositivo para o Xbox 360.

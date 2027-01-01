@@ -1,0 +1,67 @@
+package ftp
+
+import (
+	"encoding/base64"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func zzBatch(m *Manager, local string, body []byte) map[string]BatchResult {
+	const remote = moveSrc + "/default.xex"
+	os.WriteFile(filepath.Join(filepath.Dir(local), "up.bin"), body, 0o644)
+	ops := []BatchOp{
+		{Op: "download", Path: remote, LocalPath: local},
+		{Op: "download_base64", Path: remote},
+		{Op: "upload", Path: "/Hdd1/up.bin", LocalPath: filepath.Join(filepath.Dir(local), "up.bin")},
+		{Op: "upload_base64", Path: "/Hdd1/up64.bin", Data: base64.StdEncoding.EncodeToString(body)},
+	}
+	out := map[string]BatchResult{}
+	for i, r := range m.Batch("127.0.0.1", ops) {
+		out[ops[i].Op] = r
+	}
+	return out
+}
+
+func TestZZBatchCut(t *testing.T) {
+	for name, s := range map[string]*auroraConsole{
+		"226 cortado": {sendHalf: true, storeHalf: true},
+		"426 cortado": {sendHalf: true, storeHalf: true, retrReply: "426 Connection interrupted", storReply: "426 Connection interrupted"},
+	} {
+		m := startAuroraConsole(t, s)
+		local := filepath.Join(t.TempDir(), "content.db")
+		os.WriteFile(local, []byte("copia boa anterior"), 0o644)
+		body := []byte(strings.Repeat("u", 1000))
+		for op, r := range zzBatch(m, local, body) {
+			n := -1
+			switch op {
+			case "download":
+				b, _ := os.ReadFile(local)
+				n = len(b)
+			case "download_base64":
+				if d, ok := r.Data.(string); ok {
+					b, _ := base64.StdEncoding.DecodeString(d)
+					n = len(b)
+				}
+			case "upload":
+				n = len(s.files["/Hdd1/up.bin"])
+			case "upload_base64":
+				n = len(s.files["/Hdd1/up64.bin"])
+			}
+			t.Logf("%s | %-16s ok=%v erro=%q bytes=%d de 1000", name, op, r.OK, r.Error, n)
+		}
+	}
+}
+
+func TestZZScriptsCut(t *testing.T) {
+	s := &auroraConsole{storeHalf: true}
+	m := startAuroraConsole(t, s)
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "sub"), 0o755)
+	for _, f := range []string{"main.lua", "state.lua", "sub/a.lua"} {
+		os.WriteFile(filepath.Join(dir, f), []byte(strings.Repeat("x", 1000)), 0o644)
+	}
+	j := runJob(t, func(j *ManagerJob) { m.doUploadScripts("127.0.0.1", dir, "/Hdd1/S", "1.2.3.4", "8080", j) })
+	t.Logf("scripts: estado=%s erro=%q main=%d state=%d sub=%d de 1000", j.State, j.Error, len(s.files["/Hdd1/S/main.lua"]), len(s.files["/Hdd1/S/state.lua"]), len(s.files["/Hdd1/S/sub/a.lua"]))
+}

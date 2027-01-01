@@ -192,7 +192,7 @@ function describePrepareError(
   }
 
   if (rawMessage.startsWith("O dispositivo contém a pasta oculta de sistema")) {
-    return `Este ${targetPhrase} já foi configurado antes pelo próprio Xbox 360 e, desse jeito, o videogame não mostra o desbloqueio. Marque “Formatar antes” acima e clique em “Preparar pendrive/HD” (isso apaga tudo nesse dispositivo). Se quiser guardar saves importantes dele, apague o armazenamento pelo menu do Xbox 360 antes.`;
+    return `Este ${targetPhrase} foi configurado como armazenamento pelo próprio Xbox 360 e, desse jeito, o videogame esconde o perfil do desbloqueio. Marque “Formatar antes” acima e clique em “Preparar pendrive/HD” (isso apaga tudo nesse dispositivo, inclusive saves e atualizações de avatar gravadas nele). Se o seu console bloqueado ou LT não tiver HD interno nem memória interna de 4 GB, não dá para usar o mesmo pendrive como armazenamento do Xbox e como pendrive do BadAvatar.`;
   }
 
   if (rawMessage.startsWith("Não foi possível isolar arquivo conflitante na raiz do dispositivo")) {

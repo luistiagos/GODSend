@@ -44,7 +44,7 @@ Use esta função para preparar o dispositivo que vai guardar os seus jogos e ca
 7. Selecione a unidade correspondente ao seu pendrive/HD na lista.
 8. **Formatar antes (Altamente Recomendado)**: Marque a caixinha **Formatar antes** para apagar todos os dados antigos e formatar o dispositivo no padrão **FAT32** (o único que o Xbox 360 reconhece).
    * *Atenção:* O Windows abrirá uma janela do Controle de Conta de Usuário (UAC) pedindo permissão de administrador para rodar o formatador. Clique em "Sim".
-9. Se escolheu o modo **Bloqueado/LT**, marque a caixinha confirmando que aceita os requisitos (sua dashboard deve ser a versão 17559 e os avatares dos perfis devem estar coloridos, não cinzas).
+9. Se escolheu o modo **Bloqueado/LT**, marque a caixinha confirmando que aceita os requisitos (o console precisa ter HD interno, memória interna de 4 GB ou Unidade de Memória oficial, dashboard na versão 17559 e avatares dos perfis coloridos mesmo sem nenhum pendrive ligado).
 10. Clique no botão **Preparar pendrive/HD** e aguarde a barra de progresso chegar a 100%.
 
 ### 📺 Como usar o Pendrive/HD no Xbox 360:
@@ -113,7 +113,7 @@ Se você não quiser usar a rede para passar os jogos (o que pode ser lento no W
 ## ❓ Resolução de Problemas Comuns (FAQ)
 
 * **Os perfis ou avatares do meu console travado estão cinzas (silhuetas). O que fazer?**
-  * O BadAvatar precisa que a atualização de avatares esteja instalada no console para funcionar. Siga o tutorial de atualização offline no aplicativo (*Preparar dispositivo > Como corrigir os avatares cinzas*): ele tem o link oficial da Microsoft. Use outro pendrive, não o do BadAvatar (formatar apaga os jogos e o BadAvatar), formatado em FAT32 (o Windows só faz FAT32 em pendrive de até 32 GB): extraia o ZIP na raiz dele e deixe a pasta `$SystemUpdate` com o nome oficial, sem renomear.
+  * O BadAvatar precisa que o console tenha armazenamento interno (**Disco Rígido interno**, **memória interna de 4 GB** ou **Unidade de Memória oficial** — confira em *Configurações > Sistema > Armazenamento* sem nenhum pendrive plugado) e que a atualização de avatares esteja instalada nele. Consoles sem nenhum armazenamento interno não são compatíveis com o BadAvatar USB (a atualização fica presa no pendrive, o BadAvatar não funciona com dois pendrives ligados ao mesmo tempo e reservar espaço no pendrive do BadAvatar faz o perfil sumir). Se o console tiver armazenamento interno, siga o tutorial de atualização offline no aplicativo (*Preparar dispositivo > Como corrigir os avatares cinzas*): ele tem o link oficial da Microsoft. Use outro pendrive, não o do BadAvatar (formatar apaga os jogos e o BadAvatar), formatado em FAT32 (o Windows só faz FAT32 em pendrive de até 32 GB): extraia o ZIP na raiz dele, deixe a pasta `$SystemUpdate` com o nome oficial sem renomear e **ligue o console pelo controle** (a mensagem de atualização some sozinha se o controle não estiver conectado na hora).
 * **O formatador diz que não pode formatar o pendrive.**
   * Certifique-se de fechar qualquer pasta ou programa (como o Explorer ou antivírus) que esteja lendo arquivos do pendrive no momento e tente novamente.
 * **A transferência por rede está caindo ou muito lenta.**
