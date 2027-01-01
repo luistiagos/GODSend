@@ -132,8 +132,9 @@ Retirar `apps/Aurora` do pacote (como o FreeStyle) também resolveria nos pendri
 - [x] Pendrive bloqueado/LT que já tem a segunda Aurora recebe o hook nela ao preparar de novo
 - [x] Modo somente RGH sem mudança
 - [ ] 2.12.178 publicada, e `badavatar-1.3.zip` regerado (`npm run build:badavatar:zip`) e publicado
-- [ ] Console real, pendrive novo: abre a Aurora e mostra os jogos, sem a pasta `apps`
-- [ ] Console real, pendrive antigo preparado de novo sem formatar: `Usb0:\apps\Aurora\default.xex` reinicia uma vez e mostra os jogos
+- [x] Pendrive novo, validado nos arquivos (não há console para teste): sem `apps`, caminhos cadastrados e jogos ao alcance
+- [x] Pendrive antigo preparado de novo sem formatar, validado nos arquivos: a segunda Aurora reinicia uma vez e alcança os jogos
+- [ ] Depois de publicada: confirmação de um cliente (ex.: #679)
 
 Pendrive já preparado só recebe o hook ao preparar de novo sem formatar. Até lá, o contorno é abrir `Usb0:\Aurora\default.xex` ou religar o console.
 
@@ -167,3 +168,26 @@ Pendrive já preparado só recebe o hook ao preparar de novo sem formatar. Até 
 - `fixedBadAvatarPreparationService.ts::deviceHasSecondAurora` decide se o hook vai também para `apps/Aurora`.
 - Estado alheio excluído do preparo: 29 -> 27 arquivos (os 2 a menos eram logs da pasta retirada).
 - Testes: suíte do app 767 de 767. `autoUpdate.test.cjs`: 27 de 28 rodando os sensíveis a carga em separado; o que falta é o mesmo "rename-aside".
+
+## Validação nos arquivos (2027-01-01; não há Xbox 360 disponível para teste)
+
+### O que a Aurora real faz
+- `Aurora/default.xex` aberta (chave devkit, compressão basic): scripts em `Game:\User\Scripts\Content\Filters\` e bancos em `Game:\Data\Databases\`
+  (`content.db`, com `settings.db` anexado como `Config`). Cada Aurora usa os da própria pasta.
+- Esquema real, montado pelo código em `0x823d7520`: `Config.ScanPaths (Id INTEGER PRIMARY KEY AUTOINCREMENT, Path, DeviceId, Depth, ScriptData,
+  OptionsFlag, UNIQUE (DeviceId, Path))`. Tem as colunas que o hook usa.
+- `debug.log` da segunda Aurora, gravado num console em 2025: `Game:` montado em `\Device\Mass0\apps\Aurora`, com o serial de `Usb0:` prefixado por `_`.
+- Os 9 XEX do pacote, os 7 em LZX descomprimidos: nenhum cita a pasta `apps` do pendrive.
+
+### Preparo real sobre pastas, e boot lendo os scripts gravados
+Falsos só a enumeração USB, a checagem de saúde do volume, a telemetria e as APIs da Aurora (Lua em fengari, banco em sql.js com o esquema acima).
+- **Novo (bloqueado/LT):** 226 arquivos, sem `apps`, uma Aurora; 1º boot cadastra 2 caminhos e reinicia, 2º não reinicia; 7 itens ao alcance da varredura.
+- **Antigo (preparado pela 2.12.177, mesmo pacote da 2.12.171 publicada):** antes, segunda Aurora sem hook e sem caminhos (o "0 of 0" do relato).
+  Preparado pela 2.12.178 sem formatar: 4 arquivos gravados, nada sumiu, mudou só o hook; bancos, capa, fundo e jogo do cliente intactos. A segunda
+  Aurora cadastra 2 caminhos, reinicia uma vez e alcança os jogos; a principal não reinicia de novo.
+- **Antigo sem `apps`** (pasta apagada à mão): o preparo seguinte conclui e não a recria.
+- **Somente RGH:** nada do que havia mudou, e `apps/Aurora` não é tocada.
+- **Zip do celular:** os 226 arquivos são idênticos aos do pendrive novo.
+
+### O que isto não prova
+Tempo de boot, desenho da tela e o desbloqueio no aparelho. O preparo foi em pasta NTFS, não num pendrive FAT32; a gravação não mudou nesta versão.
