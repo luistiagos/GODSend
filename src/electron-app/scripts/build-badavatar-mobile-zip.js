@@ -6,13 +6,8 @@ const path = require("path");
 const yazl = require("yazl");
 
 const {
-  AURORA_READY_TO_PLAY_FILTER_PATH,
   READY_TO_PLAY_CONFIGURATION_VERSION,
-  READY_TO_PLAY_MARKER_PATH,
-  READY_TO_PLAY_VISIBLE_MARKER_PATH,
-  generateAuroraReadyToPlayFilterLua,
-  generateReadyToPlayLaunchIni,
-  generateReadyToPlayMarker,
+  generateReadyToPlayFiles,
 } = require("../infrastructure/readyToPlayConfiguration.js");
 const { isForeignConsoleStatePath } = require("../infrastructure/foreignConsoleState.js");
 
@@ -51,12 +46,9 @@ async function buildBadAvatarMobileZip(options = {}) {
     throw new Error(`Diretorio do payload nao encontrado: ${payloadRoot}`);
   }
 
-  const generatedFiles = new Map([
-    [AURORA_READY_TO_PLAY_FILTER_PATH, Buffer.from(generateAuroraReadyToPlayFilterLua(), "utf8")],
-    [READY_TO_PLAY_MARKER_PATH, Buffer.from(generateReadyToPlayMarker(), "utf8")],
-    [READY_TO_PLAY_VISIBLE_MARKER_PATH, Buffer.from(generateReadyToPlayMarker(), "utf8")],
-    ["launch.ini", Buffer.from(generateReadyToPlayLaunchIni(), "utf8")],
-  ]);
+  const generatedFiles = new Map(
+    generateReadyToPlayFiles().map(([archivePath, contents]) => [archivePath, Buffer.from(contents, "utf8")]),
+  );
   const generatedLower = new Set([...generatedFiles.keys()].map((key) => key.toLowerCase()));
 
   const entries = [];

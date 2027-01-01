@@ -36,13 +36,9 @@ import { reportError, reportErrorWithResult } from "../infrastructure/telemetry"
 import { markErasedByFormat } from "../infrastructure/badAvatarPrepareError";
 export { isForeignConsoleStatePath } from "../infrastructure/foreignConsoleState";
 import {
-  AURORA_READY_TO_PLAY_FILTER_PATH,
-  generateAuroraReadyToPlayFilterLua,
-  generateReadyToPlayMarker,
-  generateReadyToPlayLaunchIni,
-  READY_TO_PLAY_MARKER_PATH,
-  READY_TO_PLAY_VISIBLE_MARKER_PATH,
+  generateReadyToPlayFiles,
   READY_TO_PLAY_CONFIGURATION_VERSION,
+  SECOND_AURORA_EXECUTABLE_PATH,
 } from "../infrastructure/readyToPlayConfiguration";
 import { executeTransactionalWriteToDevice } from "../infrastructure/simulatedTransactionalWriter";
 import { buildTransactionalWritePlan, validateXboxTargetRelativePath } from "../infrastructure/transactionalWritePlan";
@@ -953,6 +949,11 @@ export function createThrottledUsbTargetRevalidator(root: string, fingerprint: s
   };
 }
 
+/** Pendrive preparado ate a 2.12.177 ainda tem `apps/Aurora`, que precisa do hook para listar os jogos. */
+export function deviceHasSecondAurora(driveRoot: string): boolean {
+  return fs.existsSync(path.join(driveRoot, ...SECOND_AURORA_EXECUTABLE_PATH.split("/")));
+}
+
 /**
  * A failure after "Formatar antes" erased the drive leaves it empty and not ready; the error says so
  * (`markErasedByFormat`), so the screen does not read like an ordinary failure on an intact stick.
@@ -1101,30 +1102,10 @@ async function runFixedPreparation(
       entry.sourcePath = destinationPath;
     }
 
-    await replaceGeneratedEntry(
-      entries,
-      tempStagingDir,
-      AURORA_READY_TO_PLAY_FILTER_PATH,
-      generateAuroraReadyToPlayFilterLua(),
-    );
-    await replaceGeneratedEntry(
-      entries,
-      tempStagingDir,
-      READY_TO_PLAY_MARKER_PATH,
-      generateReadyToPlayMarker(),
-    );
-    await replaceGeneratedEntry(
-      entries,
-      tempStagingDir,
-      READY_TO_PLAY_VISIBLE_MARKER_PATH,
-      generateReadyToPlayMarker(),
-    );
-    await replaceGeneratedEntry(
-      entries,
-      tempStagingDir,
-      "launch.ini",
-      generateReadyToPlayLaunchIni(),
-    );
+    const secondAurora = !request.isRghOnly && deviceHasSecondAurora(request.driveRoot);
+    for (const [relativePath, contents] of generateReadyToPlayFiles(secondAurora)) {
+      await replaceGeneratedEntry(entries, tempStagingDir, relativePath, contents);
+    }
     sourceRoot = tempStagingDir;
 
     const plan = await buildTransactionalWritePlan({

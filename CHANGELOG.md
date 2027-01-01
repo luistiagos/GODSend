@@ -27,6 +27,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - Testes: `src/electron-app/tests/unit/browseCatalogSort.test.cjs`, `src/electron-app/tests/unit/coverArtService.test.cjs`, `src/electron-app/tests/unit/browseHandlers.test.cjs` e smoke test Electron `src/electron-app/tests/electron/browse-sort-smoke.cjs`.
 
 ### Fixed
+- **Pendrive BadAvatar (`src/electron-app/infrastructure/readyToPlayConfiguration.ts`, `src/electron-app/services/fixedBadAvatarPreparationService.ts`, `src/electron-app/scripts/build-badavatar-mobile-zip.js`): o pacote passa a levar uma Aurora só, e a segunda dos pendrives antigos também lista os jogos sozinha (2.12.178)**
+  - Causa: o pacote levava duas Auroras, `Aurora/` e `apps/Aurora/`, cada uma com o seu banco, e só a primeira recebia o nosso script. Quem abria a outra pelo XeXMenu via "0 of 0" e nenhum caminho de varredura, como se os jogos tivessem sumido.
+  - Correção: `apps/Aurora` saiu do pacote (438 -> 249 arquivos, 75 MB a menos); era uma cópia da principal, sem nada que a abrisse. Pendrive que já a tem não é limpo: ao preparar de novo sem formatar, ela também recebe o script, com marcas de reinício próprias. Configuração `ready-to-play-v11`. No modo somente RGH nada muda.
+  - Bug: [aurora-perde-os-caminhos-de-varredura-depois-de-listar-os-jogos_2026-12-28T17-15](docs/bugs/testado/aurora-perde-os-caminhos-de-varredura-depois-de-listar-os-jogos_2026-12-28T17-15/aurora-perde-os-caminhos-de-varredura-depois-de-listar-os-jogos_2026-12-28T17-15.md).
 - **Mensagens de erro (`src/electron-app/infrastructure/userFriendlyError.ts`): a falha ao ejetar volta a dizer o que fazer (2.12.177)**
   - Causa: a 2.12.174, não publicada, passou a esconder comandos de FTP da tela, e o comando `DELE` casava com a palavra "dele". Ao ejetar com a gravação terminando, a tela mandava desconectar o disco em vez de aguardar.
   - Correção: `DELE` só conta como comando quando vem seguido de um caminho.

@@ -55,7 +55,7 @@ function readZipEntries(zipPath) {
   });
 }
 
-test("buildBadAvatarMobileZip gera zip Deflate com marcador visivel, hook v10, launch.ini e sem estado alheio", async (t) => {
+test("buildBadAvatarMobileZip gera zip Deflate com marcador visivel, hook v11, launch.ini e sem estado alheio", async (t) => {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "companion-mobile-zip-"));
   t.after(() => fs.rmSync(tempRoot, { recursive: true, force: true }));
 

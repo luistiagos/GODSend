@@ -1,6 +1,14 @@
-export const READY_TO_PLAY_CONFIGURATION_VERSION = "10";
+export const READY_TO_PLAY_CONFIGURATION_VERSION = "11";
 export const AURORA_READY_TO_PLAY_FILTER_PATH =
   "Aurora/User/Scripts/Content/Filters/XboxCompanionReady.lua";
+// Ate a 2.12.177 o pacote levava uma segunda Aurora completa, com banco proprio. Ela saiu do pacote,
+// mas continua nos pendrives ja preparados: sem o hook, quem a abre pelo gerenciador de arquivos ve
+// "0 of 0" e nenhum caminho de varredura
+// [[aurora-perde-os-caminhos-de-varredura-depois-de-listar-os-jogos_2026-12-28T17-15]].
+const SECOND_AURORA_FOLDER = "apps/Aurora";
+export const SECOND_AURORA_EXECUTABLE_PATH = `${SECOND_AURORA_FOLDER}/default.xex`;
+export const SECOND_AURORA_READY_TO_PLAY_FILTER_PATH =
+  `${SECOND_AURORA_FOLDER}/User/Scripts/Content/Filters/XboxCompanionReady.lua`;
 export const READY_TO_PLAY_MARKER_PATH =
   `.xbox-downloader/ready-to-play-v${READY_TO_PLAY_CONFIGURATION_VERSION}.marker`;
 // Copia visivel fora de pasta iniciada por ponto (`.`): extratores Android (como Zip Extractor)
@@ -44,7 +52,29 @@ export function generateReadyToPlayMarker(): string {
   return `xbox-companion-ready-to-play-v${READY_TO_PLAY_CONFIGURATION_VERSION}\r\n`;
 }
 
-export function generateAuroraReadyToPlayFilterLua(): string {
+/** Arquivos gerados (caminho, conteudo) que acompanham o pacote, no preparo pelo PC e no zip do celular. */
+export function generateReadyToPlayFiles(deviceHasSecondAurora = false): Array<[string, string]> {
+  const files: Array<[string, string]> = [
+    [AURORA_READY_TO_PLAY_FILTER_PATH, generateAuroraReadyToPlayFilterLua()],
+    [READY_TO_PLAY_MARKER_PATH, generateReadyToPlayMarker()],
+    [READY_TO_PLAY_VISIBLE_MARKER_PATH, generateReadyToPlayMarker()],
+    ["launch.ini", generateReadyToPlayLaunchIni()],
+  ];
+  if (deviceHasSecondAurora) {
+    files.push([
+      SECOND_AURORA_READY_TO_PLAY_FILTER_PATH,
+      generateAuroraReadyToPlayFilterLua(SECOND_AURORA_FOLDER),
+    ]);
+  }
+  return files;
+}
+
+/**
+ * `auroraFolder` e a pasta da Aurora que executa o hook. As marcas `.restart` e `.tuscan` ficam nela
+ * porque falam do banco daquela Aurora: divididas, uma Aurora apagaria ou herdaria a marca da outra.
+ */
+export function generateAuroraReadyToPlayFilterLua(auroraFolder = "Aurora"): string {
+  const marksFolder = `${auroraFolder}/User`.replace(/\//g, "\\\\");
   return [
     "-- Xbox 360 Companion: configuracao automatica para conectar e jogar.",
     "-- Este arquivo e carregado automaticamente pelo Aurora como Content Filter.",
@@ -53,8 +83,8 @@ export function generateAuroraReadyToPlayFilterLua(): string {
     `local MARKER_PATH = ".xbox-downloader\\\\ready-to-play-v${READY_TO_PLAY_CONFIGURATION_VERSION}.marker"`,
     `local VISIBLE_MARKER_PATH = "Aurora\\\\User\\\\ready-to-play-v${READY_TO_PLAY_CONFIGURATION_VERSION}.marker"`,
     `local HOOK_PATH = "Aurora\\\\User\\\\Scripts\\\\Content\\\\Filters\\\\XboxCompanionReady.lua"`,
-    `local RESTART_GUARD_PATH = "Aurora\\\\User\\\\ready-to-play-v${READY_TO_PLAY_CONFIGURATION_VERSION}.restart"`,
-    `local TU_SCAN_ATTEMPT_PATH = "Aurora\\\\User\\\\ready-to-play-v${READY_TO_PLAY_CONFIGURATION_VERSION}.tuscan"`,
+    `local RESTART_GUARD_PATH = "${marksFolder}\\\\ready-to-play-v${READY_TO_PLAY_CONFIGURATION_VERSION}.restart"`,
+    `local TU_SCAN_ATTEMPT_PATH = "${marksFolder}\\\\ready-to-play-v${READY_TO_PLAY_CONFIGURATION_VERSION}.tuscan"`,
     "local READY_TO_PLAY_PATHS = {",
     '    { path = "\\\\games", depth = 3 },',
     '    { path = "\\\\Content\\\\0000000000000000", depth = 2 }',

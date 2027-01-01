@@ -1,16 +1,22 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const test = require("node:test");
 
 const {
   AURORA_READY_TO_PLAY_FILTER_PATH,
   generateAuroraReadyToPlayFilterLua,
   generateReadyToPlayLaunchIni,
+  generateReadyToPlayFiles,
   generateReadyToPlayMarker,
+  SECOND_AURORA_READY_TO_PLAY_FILTER_PATH,
   READY_TO_PLAY_MARKER_PATH,
   READY_TO_PLAY_VISIBLE_MARKER_PATH,
   READY_TO_PLAY_RESTART_GUARD_PATH,
   READY_TO_PLAY_TU_SCAN_ATTEMPT_PATH,
 } = require("../../infrastructure/readyToPlayConfiguration.js");
+const { deviceHasSecondAurora } = require("../../services/fixedBadAvatarPreparationService.js");
 const { lua, lauxlib, lualib, to_luastring } = require("fengari");
 const luaparse = require("luaparse");
 const initSqlJs = require("sql.js");
@@ -47,14 +53,14 @@ test("hook carregado pelo Aurora identifica o pendrive e registra os caminhos de
     AURORA_READY_TO_PLAY_FILTER_PATH,
     "Aurora/User/Scripts/Content/Filters/XboxCompanionReady.lua",
   );
-  assert.equal(READY_TO_PLAY_MARKER_PATH, ".xbox-downloader/ready-to-play-v10.marker");
-  assert.equal(READY_TO_PLAY_VISIBLE_MARKER_PATH, "Aurora/User/ready-to-play-v10.marker");
-  assert.equal(generateReadyToPlayMarker(), "xbox-companion-ready-to-play-v10\r\n");
+  assert.equal(READY_TO_PLAY_MARKER_PATH, ".xbox-downloader/ready-to-play-v11.marker");
+  assert.equal(READY_TO_PLAY_VISIBLE_MARKER_PATH, "Aurora/User/ready-to-play-v11.marker");
+  assert.equal(generateReadyToPlayMarker(), "xbox-companion-ready-to-play-v11\r\n");
   assert.match(lua, /FileSystem\.GetDrives\(false\)/);
   assert.match(lua, /string\.sub\(mountPoint, 1, 5\) == "game:"/);
   assert.match(lua, /normalizedSerial/);
-  assert.match(lua, /ready-to-play-v10\.marker/);
-  assert.match(lua, /Aurora\\\\User\\\\ready-to-play-v10\.marker/);
+  assert.match(lua, /ready-to-play-v11\.marker/);
+  assert.match(lua, /Aurora\\\\User\\\\ready-to-play-v11\.marker/);
   assert.match(lua, /Aurora\\\\User\\\\Scripts\\\\Content\\\\Filters\\\\XboxCompanionReady\.lua/);
   assert.match(lua, /Aurora\\\\default\.xex/);
   assert.match(lua, /path = "\\\\games", depth = 3/);
@@ -84,10 +90,10 @@ test("cadastro reconhece o mesmo dispositivo quando o serial vem prefixado por _
 test("marcas gravadas pelo console seguem a versao da configuracao e moram em Aurora/User", () => {
   const lua = generateAuroraReadyToPlayFilterLua();
 
-  assert.equal(READY_TO_PLAY_RESTART_GUARD_PATH, "Aurora/User/ready-to-play-v10.restart");
-  assert.equal(READY_TO_PLAY_TU_SCAN_ATTEMPT_PATH, "Aurora/User/ready-to-play-v10.tuscan");
-  assert.match(lua, /local RESTART_GUARD_PATH = "Aurora\\\\User\\\\ready-to-play-v10\.restart"/);
-  assert.match(lua, /local TU_SCAN_ATTEMPT_PATH = "Aurora\\\\User\\\\ready-to-play-v10\.tuscan"/);
+  assert.equal(READY_TO_PLAY_RESTART_GUARD_PATH, "Aurora/User/ready-to-play-v11.restart");
+  assert.equal(READY_TO_PLAY_TU_SCAN_ATTEMPT_PATH, "Aurora/User/ready-to-play-v11.tuscan");
+  assert.match(lua, /local RESTART_GUARD_PATH = "Aurora\\\\User\\\\ready-to-play-v11\.restart"/);
+  assert.match(lua, /local TU_SCAN_ATTEMPT_PATH = "Aurora\\\\User\\\\ready-to-play-v11\.tuscan"/);
   assert.doesNotMatch(lua, /TUScanAutoStart/);
 });
 
@@ -204,7 +210,7 @@ function setLibrary(L, name, functions) {
   lua.lua_setglobal(L, to_luastring(name));
 }
 
-function boot(console) {
+function boot(console, hook = generateAuroraReadyToPlayFilterLua()) {
   const L = lauxlib.luaL_newstate();
   lualib.luaL_openlibs(L);
   const logs = [];
@@ -253,7 +259,7 @@ function boot(console) {
   });
   setLibrary(L, "Aurora", { Restart: () => void restarts++ });
 
-  if (lauxlib.luaL_dostring(L, to_luastring(generateAuroraReadyToPlayFilterLua())) !== lua.LUA_OK) {
+  if (lauxlib.luaL_dostring(L, to_luastring(hook)) !== lua.LUA_OK) {
     throw new Error(`hook nao executou: ${lua.lua_tojsstring(L, -1)}`);
   }
   // Um erro dentro do pcall vira esta linha; nos cenarios abaixo ela nunca e esperada.
@@ -817,4 +823,70 @@ test("Aurora alheia sem marcador e sem XboxCompanionReady.lua continua recusada 
   assert.equal(result.restarted, false);
   assert.deepEqual(scanPathRows(console), []);
   assert.ok(result.logs.some((line) => line.includes("pendrive preparado nao identificado")));
+});
+
+// ---------------------------------------------------------------------------
+// Ate a 2.12.177 o pacote levava duas Auroras (`Aurora/` e `apps/Aurora/`), cada uma com o seu banco.
+// A segunda saiu do pacote, mas continua nos pendrives ja preparados
+// [[aurora-perde-os-caminhos-de-varredura-depois-de-listar-os-jogos_2026-12-28T17-15]].
+// ---------------------------------------------------------------------------
+
+test("o pacote ativo leva uma Aurora so, a que o launch.ini abre", () => {
+  const index = require("../../assets/badavatar-package.json");
+  const payload = require(`../../assets/${index.manifestFileName}`).files.map((file) => file.path);
+  assert.deepEqual(payload.filter((file) => /(^|\/)aurora\/default\.xex$/i.test(file)), ["Aurora/default.xex"]);
+  assert.match(generateReadyToPlayLaunchIni(), /^Default = Usb:\\Aurora\\default\.xex/m);
+});
+
+test("o hook da segunda Aurora so e gerado para o pendrive que ja a tem", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "companion-second-aurora-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const hooks = () => generateReadyToPlayFiles(deviceHasSecondAurora(root))
+    .map(([file]) => file).filter((file) => file.endsWith("XboxCompanionReady.lua"));
+
+  // Pasta vazia ou sobra sem executavel nao e uma Aurora.
+  fs.mkdirSync(path.join(root, "apps", "Aurora", "User"), { recursive: true });
+  assert.deepEqual(hooks(), [AURORA_READY_TO_PLAY_FILTER_PATH]);
+
+  fs.writeFileSync(path.join(root, "apps", "Aurora", "default.xex"), "aurora");
+  assert.deepEqual(hooks(), [AURORA_READY_TO_PLAY_FILTER_PATH, SECOND_AURORA_READY_TO_PLAY_FILTER_PATH]);
+});
+
+test("segunda Aurora, com banco vazio, cadastra os caminhos sozinha e nao mexe nas marcas da primeira", async () => {
+  const hooks = new Map(generateReadyToPlayFiles(true));
+  const secondHook = hooks.get(SECOND_AURORA_READY_TO_PLAY_FILTER_PATH);
+  assert.doesNotThrow(() => luaparse.parse(secondHook, { luaVersion: "5.1" }));
+
+  // `Game:` e a pasta da Aurora em execucao; os caminhos a partir da raiz so existem em `Usb0:`.
+  const onUsb = (relative) => `Usb0:\\${relative.replaceAll("/", "\\")}`;
+  const first = await createConsole();
+  const second = await createConsole();
+  first.files = new Set(["Aurora/default.xex", "apps/Aurora/default.xex", READY_TO_PLAY_MARKER_PATH].map(onUsb));
+  second.files = first.files; // o mesmo pendrive
+  const firstGuard = onUsb(READY_TO_PLAY_RESTART_GUARD_PATH);
+  const secondGuard = onUsb(`apps/${READY_TO_PLAY_RESTART_GUARD_PATH}`);
+  const secondAttempt = onUsb(`apps/${READY_TO_PLAY_TU_SCAN_ATTEMPT_PATH}`);
+  const expected = [["\\games", SERIAL, 3], ["\\Content\\0000000000000000", SERIAL, 2]];
+  const pathsOf = (console) => console.db.exec("SELECT Path, DeviceId, Depth FROM ScanPaths ORDER BY Id")[0]?.values ?? [];
+
+  // Uma marca deixada pela primeira Aurora nao pode tirar o reinicio da segunda.
+  assert.equal(boot(first).restarts, 1);
+  assert.equal(first.files.has(firstGuard), true);
+  assert.deepEqual(pathsOf(second), []);
+
+  assert.equal(boot(second, secondHook).restarts, 1);
+  assert.deepEqual(pathsOf(second), expected);
+  assert.equal(first.files.has(secondGuard), true);
+  assert.equal(first.files.has(firstGuard), true);
+
+  assert.equal(boot(second, secondHook).restarts, 0);
+  assert.equal(first.files.has(secondGuard), false);
+  assert.equal(first.files.has(secondAttempt), true);
+
+  // A primeira termina a varredura de Title Updates e nao apaga a tentativa pendente da segunda.
+  setTuScanAtBoot(first, "0");
+  assert.equal(boot(first).restarts, 0);
+  assert.deepEqual(pathsOf(first), expected);
+  assert.equal(first.files.has(firstGuard), false);
+  assert.equal(first.files.has(secondAttempt), true);
 });
