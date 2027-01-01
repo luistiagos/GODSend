@@ -2,8 +2,17 @@
 fecha_por: dono
 casador: {texto: "release incompleta: GTA V MOD DARK V25", componente: "xbox-360-companion/pipeline"}
 tasks: [TASK-0020]
+versao_minima: 2.12.151
+movido_por: agente - 2026-12-31 - "ebad21d e TASK-0020 (0069be3) em publicado/2.12.151; falta o boot da DARK no console"
 ---
 # Bug: conjunto de instalação do Disco 1 é conferido pelo nome do arquivo e recusa os mesmos pacotes com nome de hash
+
+## Status
+
+- **Corrigido e publicado em:** 2026-12-13 (`ebad21d`, `v2.12.150`), medido ponta a ponta em 2026-12-14 (`TASK-0020`, `0069be3`) e publicado desde `publicado/2.12.151` até `publicado/2.12.171`.
+- **Onde:** `src/server/models/compat.go::mandatoryInstallDiscs`, `src/server/infrastructure/helpers/multi_disc.go::NameInstallSet`, `src/server/services/pipeline/companion_content.go::nameInstallSet`.
+- **Evidência:** seção "Medição de ponta a ponta da DARK V25 (2026-12-14, TASK-0020)" abaixo e `src/server/services/pipeline/install_set_names_test.go`.
+- **Falta para `concluido/`:** confirmar o boot da DARK V25 em console real (T1).
 
 - **Detectado em:** 2026-10-16 (T4 de [pipeline-gta5-multidisco-termina-pronto-e-nao-inicia-no-console-reincidencia_2026-10-15T15-40](../pipeline-gta5-multidisco-termina-pronto-e-nao-inicia-no-console_2026-10-15T15-40/pipeline-gta5-multidisco-termina-pronto-e-nao-inicia-no-console_2026-10-15T15-40.md))
 - **Origem:** `xbox-360-companion/pipeline`: `models/compat.go::mandatoryInstallDiscs`,

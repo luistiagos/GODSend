@@ -1,9 +1,17 @@
 ---
 fecha_por: dono
-motivo: "Coleta na 2.12.151 (b63e0bcb) endurecida na 2.12.161 (entrega confirmada sem perda offline/timeout/GET-sem-logs, backoff exponencial sem spam de log, limpeza de timer em finally, prioridade de crashlog.txt nas cotas, reconhecimento de pendrives do zip movel antigo via XboxCompanionReady.lua, guarda de concorrencia por drive, log de unreadable e refresh manual sem cache em Jogos Instalados; 33/33 testes verdes); falta publicar >= 2.12.161 e receber o primeiro xbox-360-companion/badavatar-console-crash com method = reportConsoleCrashesOnConnectedDevice em errors (ou testar no PC um pendrive preparado com crashlog.txt) para mover para concluido/."
-movido_por: agente - 2026-12-21 - "Endurecimento da coleta e entrega garantida de crashlog.txt implementado e testado (v2.12.161); falta publicar e confirmar na telemetria de producao"
+versao_minima: 2.12.164
+motivo: "Coleta na 2.12.151 (b63e0bcb) endurecida na 2.12.161 e publicada a partir de publicado/2.12.164 (ate publicado/2.12.171); falta receber o primeiro xbox-360-companion/badavatar-console-crash com method = reportConsoleCrashesOnConnectedDevice em errors (ou testar no PC um pendrive preparado com crashlog.txt) para mover para concluido/."
+movido_por: agente - 2026-12-31 - "publicado/2.12.164 contem o endurecimento da 2.12.161 (e2e passou); falta confirmar o primeiro reporte de campo"
 ---
 # O `crashlog.txt` do console so e coletado quando o dispositivo e PREPARADO de novo; ligar o pendrive/HD no PC e abrir "Jogos Instalados" nunca o envia
+
+## Status
+
+- **Corrigido e endurecido em:** 2026-12-14 (`b63e0bcb`, `v2.12.151`) e 2026-12-21 (`v2.12.161`, publicado em `publicado/2.12.164` a `publicado/2.12.171`).
+- **Onde:** `src/electron-app/infrastructure/consoleCrashArtifacts.ts::isConsoleCrashRecord` / `collectConsoleCrashArtifacts`, `src/electron-app/infrastructure/telemetry.ts::reportErrorWithResult`, `src/electron-app/services/fixedBadAvatarPreparationService.ts::reportConsoleCrashesOnConnectedDevice`, `src/electron-app/services/localGameScannerService.ts::scanUsbAndLocalGames`, `src/electron-app/ipc/browseHandlers.ts`, `src/electron-app/renderer/components/UsbGamesPage.tsx`.
+- **Evidência:** seção "Verificacao (`v2.12.161`)" abaixo (`telemetry.test.cjs`, `consoleCrashArtifacts.test.cjs`, `consoleCrashReportOnConnect.test.cjs` 33/33 verdes; E2E `tests/electron/console-crashlog-on-connect-e2e.cjs` PASS com 4 cenários; `test:safety` + `go test`).
+- **Falta para `concluido/`:** confirmar o primeiro `xbox-360-companion/badavatar-console-crash` com `method = reportConsoleCrashesOnConnectedDevice` na telemetria de produção (`>= 2.12.161`) ou validar em PC com pendrive preparado contendo `crashlog.txt`.
 
 - **Origem:** achado lateral do pipeline em badavatar-fatal-crash-intercepted-em-jogos-pesados-hd-externo_2026-11-17T22-26 (execução 20261214-1244)
 

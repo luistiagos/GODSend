@@ -1,7 +1,16 @@
 ---
 fecha_por: dono
+movido_por: agente - 2026-12-31 - "publicado/2.12.168 contem o fix (e4126c05); falta confirmar em console LT real"
+versao_minima: 2.12.168
 ---
 # Bug: o pendrive para Xbox bloqueado/LT leva o instalador do DashLaunch, que oferece atualizar patches do kernel e pode inutilizar o console
+
+## Status
+
+- **Corrigido em:** 2026-12-28 (`v2.12.168`, commit `e4126c05`; verificação adicional sem console em `9e83718a`; publicado em `publicado/2.12.168`, `publicado/2.12.170` e `publicado/2.12.171`, além do ZIP móvel `badavatar-1.3.zip` e pacotes Xploid limpos em 2026-12-29).
+- **Onde:** `src/electron-app/assets/badavatar-1.3.manifest.json`, `src/electron-app/infrastructure/bundledDashLaunch.ts::removeBundledDashLaunch`, `src/electron-app/services/fixedBadAvatarPreparationService.ts`, `src/electron-app/services/localGameScannerService.ts`, `src/electron-app/scripts/update-fixed-payload.js::isDashLaunchInstallerPath`.
+- **Evidência:** registrada nas seções "Implementado 2026-12-28", "App 2.12.168 publicado em 2026-12-29" e "Prova sem console de que os retirados nao fazem falta (2026-12-29)" abaixo (`bundledDashLaunch.test.cjs`, `fixedPayloadUpdate.test.cjs`, `foreignConsoleState.test.cjs`, `localGameScannerService.test.cjs` e suíte completa).
+- **Falta para `concluido/`:** confirmação do dono em console LT real com o pendrive novo (boot até a Aurora, abertura de jogos e ausência do DashLaunch).
 
 - **Detectado em:** 2026-12-28 16:50 (chamado #683, sessao `67045043515417@lid`)
 - **Origem:** conversa de suporte + `src/electron-app/services/fixedBadAvatarPreparationService.ts` + readme do pacote

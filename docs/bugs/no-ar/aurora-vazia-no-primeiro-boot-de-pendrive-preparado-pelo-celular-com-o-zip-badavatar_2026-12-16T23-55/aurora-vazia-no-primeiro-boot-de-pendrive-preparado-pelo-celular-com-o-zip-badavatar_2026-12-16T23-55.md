@@ -1,9 +1,17 @@
 ---
 fecha_por: dono
-movido_por: agente - 2026-12-21 - "Correcao implementada para H1 (ready-to-play-v10 sem dependencia da pasta oculta .xbox-downloader/ no console + gerador npm run build:badavatar:zip); resta republicar badavatar-1.3.zip e validar em console real"
-motivo: "Correcao offline completa e testada (v2.12.160, ready-to-play-v10); falta gerar/republicar o badavatar-1.3.zip e confirmar o 1o boot num console fisico."
+versao_minima: 2.12.164
+movido_por: agente - 2026-12-31 - "badavatar-1.3.zip v10 e publicado/2.12.164 no ar; falta confirmar em console real"
+motivo: "Correcao offline completa e testada (v2.12.160, ready-to-play-v10), badavatar-1.3.zip republicado (2026-12-21 e 2026-12-29) e app no ar desde publicado/2.12.164; falta confirmar o 1o boot num console fisico."
 ---
 # Bug: Aurora abre vazia ("No Titles Found", "0 of 0") no primeiro boot de pendrive preparado pelo celular com o `badavatar-1.3.zip`, sem o Street Fighter do pacote
+
+## Status
+
+- **Corrigido e publicado em:** 2026-12-21 (`v2.12.160`, `ready-to-play-v10`, `badavatar-1.3.zip` republicado em 2026-12-21 e atualizado em 2026-12-29; código do app no ar desde `publicado/2.12.164` até `publicado/2.12.171`).
+- **Onde:** `src/electron-app/infrastructure/readyToPlayConfiguration.ts`, `src/electron-app/services/fixedBadAvatarPreparationService.ts`, `src/electron-app/services/preparedDeviceState.ts`, `src/electron-app/infrastructure/consoleCrashArtifacts.ts`, `src/electron-app/scripts/build-badavatar-mobile-zip.js`.
+- **Evidência:** seção "Implementacao (2026-12-21 — v2.12.160, `ready-to-play-v10`)" abaixo (`readyToPlayConfiguration.test.cjs` com `fengari` + `sql.js` + `luaparse`, `preparedDeviceState.test.cjs`, `consoleCrashArtifacts.test.cjs`, `badAvatarMobileZip.test.cjs` e verificação HTTP Range do ZIP publicado).
+- **Falta para `concluido/`:** validar em console Xbox 360 real um pendrive extraído no celular com extrator sem ZArchiver e confirmar que Street Fighter II' HF aparece no 1º boot da Aurora.
 
 - **Detectado em:** 2026-12-16 23:55 UTC-3 (triagem da sessao `5527997939401`, sem chamado aberto no painel)
 - **Origem:** conversa de suporte + indice do zip publicado lido por HTTP Range + leitura de `src/electron-app/infrastructure/readyToPlayConfiguration.ts::configureReadyToPlay` / `findCompanionDrive` (gerador do `XboxCompanionReady.lua`)

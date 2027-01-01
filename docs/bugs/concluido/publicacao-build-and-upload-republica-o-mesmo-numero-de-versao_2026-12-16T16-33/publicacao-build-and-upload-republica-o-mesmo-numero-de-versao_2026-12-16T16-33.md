@@ -1,5 +1,7 @@
 ---
-movido_por: pipeline - 2026-12-18 - "fix feito fora do motor: 39ef2e78"
+fecha_por: dono
+versao_minima: 2.12.152
+movido_por: agente - 2026-12-31 - "T1 (39ef2e78) e T2 (publicado/2.12.152 a 2.12.171) concluidas"
 ---
 # Bug: `build-and-upload.ps1` publica de novo com o mesmo número de versão, e quem já tem esse número não recebe a atualização
 
@@ -10,10 +12,8 @@ movido_por: pipeline - 2026-12-18 - "fix feito fora do motor: 39ef2e78"
 
 ## Status
 
-- **T1 feita em 2026-12-16:** `build-and-upload.ps1::Resolve-PublishVersion`/`Set-ProjectVersion`. Testes:
-  `publishVersionBump.test.cjs` (4/4) e o passo de versão isolado contra o `version.json` público (2.12.151 -> 2.12.152).
-  O script inteiro não foi rodado, para não publicar.
-- **Falta:** T2, a publicação da 2.12.152 pelo dono, que é a prova.
+- **T1 feita em 2026-12-16 (`39ef2e78`):** `build-and-upload.ps1::Resolve-PublishVersion`/`Set-ProjectVersion`. Testes: `publishVersionBump.test.cjs` (4/4) e `publishContract.test.cjs`.
+- **T2 concluída em campo:** a publicação da `2.12.152` (`8ece42e0`, tag `publicado/2.12.152`) e as 11 versões seguintes até `publicado/2.12.171` rodaram com o fluxo novo sem repetir versão já publicada.
 
 ## Sintoma
 
