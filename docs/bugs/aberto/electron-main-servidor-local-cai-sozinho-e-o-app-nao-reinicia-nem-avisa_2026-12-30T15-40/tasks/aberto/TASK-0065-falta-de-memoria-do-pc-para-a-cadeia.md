@@ -87,3 +87,88 @@ novos falham sem o predicado. A falta de memória real não se reproduz pela UI 
   `TestLocalStagingMessageForSystemResources`, `TestSystemResourcesErrorHaltsChainAsLocalStaging` e
   `TestExtractionErrorClassificationsDoNotOverlap` (72 linhas de assercao falhando).
 - `python pipeline.py ... build --bug TASK-0065`: rc=0 (build:server + tsc + renderer:typecheck).
+
+## Revisao (rodada 1)
+
+**Resultado:** reprovada — 1450, 1451, 1452 e 1455 (pt e en) e 8/14 em inglês param a cadeia com a frase de memória, mas
+8 e 14 no texto que o Windows em português produz não são reconhecidos e continuam virando "internet"; o teste passa com
+um texto pt que o Windows não produz.
+
+### Achados
+
+- **bloqueante** `src/server/services/pipeline/local_resilient.go:337-338` — o fragmento pt-BR de 8/14
+  (`não há recursos de memória suficientes` / `nao ha ...`) não casa com o texto real do Windows em português. Medido nesta
+  máquina (Windows 11, build 26300, `FormatMessage` com langid 0x0416):
+  - 8 = `Não há recursos de memória disponíveis suficientes para processar este comando.` ("disponíveis" entre "memória"
+    e "suficientes");
+  - 14 = `Recursos de memória insuficientes disponíveis para concluir a operação.` (nenhum fragmento casa).
+
+  O Go usa esse texto no PC do cliente: `syscall.Errno.Error` (GOROOT `src/syscall/syscall_windows.go` l. 165-180) pede a
+  mensagem em en-US e, sem ela, usa o idioma do sistema. Foi o que aconteceu no 18112: o 1450 veio em português
+  (Provas da demanda, l. 519). Cenário: Windows só em pt-BR, a conversão GOD, a extração ou o download falha com
+  ERROR_NOT_ENOUGH_MEMORY (8) ou ERROR_OUTOFMEMORY (14) -> `isLikelyLocalStorageError` dá false, a cadeia segue e a Fila
+  mostra "Não foi possível baixar o jogo pela internet agora...". É o sintoma do bug, na parte "8/14, en/pt" que o
+  "O que mudar" pede. O teste passa pelo motivo errado: `local_resilient_test.go:56-57` usam um texto pt inventado (sem
+  "disponíveis"), e o 14 em pt não tem caso. `CHANGELOG.md` l. 30 diz "8/14, em inglês e pt-BR". Prova: sonda
+  `TestProbeRevisaoTask0065` (abaixo), cópia da HEAD -> `8 [pt-BR] halt=false` e `14 [pt-BR] halt=false`, com a Fila na
+  mensagem de internet. Na mesma sonda, `halt=true` com a frase de memória para 1450/1451/1452/1455 (go, pt-BR, en-US) e
+  para 8/14 em go/en-US. Correção esperada: fragmentos que casem os dois textos reais (ex.:
+  `recursos de memória disponíveis suficientes` e `recursos de memória insuficientes`, mais as variantes sem acento se
+  quiser manter o padrão); em `systemResourcesMessages`, os textos literais do Windows pt-BR acima (com o ponto final) no
+  lugar dos inventados, mais um caso para o 14 em pt; e a frase do CHANGELOG conferida. Opcional: um teste só para Windows
+  que lê `syscall.FormatMessage` em 0x0416 e 0x0409 para 8, 14, 1450 e 1455 e pula quando o idioma não está instalado.
+  Não medido: o texto em outras versões do Windows.
+
+### O que rodou
+
+- `go test -count=1 ./services/pipeline/ ./app/` em `src/server` (validação da task) -> `ok godsend/services/pipeline 18.867s`,
+  `ok godsend/app 2.773s`, rc 0 (`C:\projects\.pg-xbox360\reports\TASK-0065-revisao\validacao-go-test.txt`).
+- `python pipeline.py ... build --bug TASK-0065` -> rc 0 (build:server x64/ia32, tsc, renderer:typecheck; `build.txt`).
+- `go test -count=1 ./...` em `src/server` -> 15 pacotes `ok`, rc 0 (`go-test-all.txt`).
+- `[ComponentModel.Win32Exception]::new(<n>).Message` (PowerShell, UI pt-BR) para 8, 14 e 1450-1455 -> os textos pt acima.
+- Sonda `C:\projects\.pg-xbox360\reports\TASK-0065-revisao\zz_probe_revisao_test.go`, `TestProbeRevisaoTask0065`, em cópias
+  da HEAD `e2e877b9` (`head\`) e da base `7fa86bd6` (`base\`), tiradas por `git archive`:
+  `go test -count=1 -run TestProbeRevisaoTask0065 -v ./services/pipeline/`. A sonda monta a cadeia da produção:
+  `&os.PathError{write, C:\x\Data0039, <texto>}` -> `iso2god: part 39: write data: %w` ->
+  `classifyLocalStorageFailure(nil, "convert-god", ...)` -> `GOD convert failed: %w`. Depois segue a decisão de
+  `ProcessGameWithFallback` (`isLocalStorageHalt` -> `localStagingMessage`, senão `fallbackUserMessage` com os erros do
+  18112) e passa o resultado por `FormatErrorForUser` (`LogStatus`). Base: `halt=false` e a mensagem de internet em todos os
+  24 casos (sintoma reproduzido). HEAD: veja o achado (`sonda-head.txt`, `sonda-base.txt`).
+- Contraprova numa terceira cópia da HEAD (`contraprova\`, `isSystemResourcesError` sempre false):
+  `go test -count=1 -run 'SystemResources|LikelyLocalStorage|DoNotOverlap|LocalStaging|FallbackUserMessage' ./services/pipeline/`
+  -> FAIL em `TestExtractionErrorClassificationsDoNotOverlap`, `TestLocalStagingMessageForSystemResources` e
+  `TestSystemResourcesErrorHaltsChainAsLocalStaging`: os testes novos dependem do predicado.
+- `node probe-renderer.mjs <lane>\src\server\services\pipeline\fallback.go` (cópia de `userFriendlyError.ts` da HEAD como
+  `.mts`) -> `formatErrorForUser(systemResourcesMessage, { area: "queue" })` dá `IGUAL`.
+
+### Regressao conferida
+
+- Fluxos fora da cadeia (`ProcessLocalISO` `conversao GOD: %w`, `ProcessGame` `GOD convert failed: %w`, `ProcessROM`
+  `Download: %v` / `Extract: %v`): `FormatErrorForUser` dá o mesmo texto na HEAD e na base para 1450 pt/en e 1455 en
+  (sonda `TestProbeRevisaoTask0065DirectPaths`, `diff` de `sonda-direct-head.txt` com `sonda-direct-base.txt` vazio). O
+  embrulho novo em `ErrLocalStaging` não muda a frase desses fluxos. Que eles ainda culpem a internet é anterior: achado C.
+- Arquivo baixado íntegro não é apagado: as mensagens de memória não são `isArchiveIntegrityError`
+  (`TestExtractionErrorClassificationsDoNotOverlap` e a sonda, `integridade=false`), então
+  `archive_cache.go::invalidateDownloadedArchiveOnCorruptExtract` (l. 61) devolve o erro sem invalidar.
+- Disco cheio continua com a frase de disco: `TestLocalStagingMessageHidesRawDiskFullText` passou, e `isDiskFullError` vem
+  antes em `localStagingMessage`. "There is not enough space on the disk" não é memória (teste novo).
+- Erro de rede não para a cadeia: `classifyLocalStorageFailure` sai antes do embrulho com `isNetworkError` (não foi mexido);
+  `TestClassifyLocalStorageFailureIgnoresNetworkErrors` e `TestIsNetworkErrorSeparatesDiskFromSocket` passaram na suíte.
+- Repetição da fase no modo local (`stage_checkpoint.go::runDirectoryStageWithContext`, `pipeline.go` l. 416): depende de
+  `isLikelyLocalDeviceError`, que o diff não mexe.
+- Único chamador de `isLikelyLocalStorageError`: `classifyLocalStorageFailure` (`grep` em `src/server`). Consumidores de
+  `ErrLocalStaging`: só `fallback.go` (`isLocalStorageHalt`, `haltOnLocalStorageFailure`).
+- Fila do renderer: a frase sai igual de `formatErrorForUser(area: "queue")` (sonda node acima).
+- T3 da suíte: `go test -count=1 ./...` rc 0.
+
+## Observacoes
+
+- Laterais C registrados e commitados (`920bd3af`):
+  `pipeline-fila-promete-reaproveitar-download-que-o-modo-ftp-ja-apagou_2027-01-02T00-04` (a frase, igual à do disco
+  cheio, promete "o download já concluído é reaproveitado", mas fora do modo `local` o arquivo e a ISO já foram apagados:
+  `pipeline.go` l. 384 e 430-431) e `pipeline-falta-de-memoria-em-rom-e-iso-local-culpa-a-internet_2027-01-02T00-04`
+  (ROM e ISO da pasta Transfer não passam pela cadeia, e `FormatErrorForUser` não tem regra de memória).
+- 1453/1454 (`Não existem cotas suficientes...` / `Insufficient quota...`) continuam fora do predicado. Não estão na task, e
+  não há caso deles na telemetria: hipótese.
+- Com a parada nova, o relato de telemetria de uma falta de memória sai com o título "Falha de armazenamento local para
+  ..." (`haltOnLocalStorageFailure`), com o erro cru junto. O nome engana na triagem, sem efeito para o cliente.
