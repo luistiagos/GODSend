@@ -112,3 +112,28 @@ Simbolos abertos antes de editar (HEAD `2babf260`, ja com a TASK-0061):
 - `src/electron-app/tests/unit/downloadAllCovers.test.cjs`: `load` aceita `ftpDelete` e registra os caminhos de `/ftp/delete`; `fakeConsole` guarda o tamanho de cada arquivo (cheio: grava metade e recusa; `remove` do lote -> `550 No such directory` sem apagar). 4 casos novos: 1a rodada apaga os 3 por `/ftp/delete` (nenhum `remove`, console vazio) e a 2a reenvia os 3; `GL` com `421` nao e enviado nem apagado (`errors: 1`); `GL` `421` com `GC`/`BK` presentes -> nada enviado, `errors: 1, skipped: 0`; 3 presentes -> `skipped: 1`, sem envio nem exclusao.
 - `CHANGELOG.md` `[Unreleased]` / `### Fixed`: entrada nova, com os limites (imagem cortada por versao anterior; conexao caindo entre o envio e a exclusao) e o contorno (editor do jogo na Biblioteca).
 - Plano de teste: sem ajuste.
+
+## Validacao
+
+Sobre o commit `c07f3f49` (lane `wt-4`):
+- `python pipeline.py --projeto C:\projects\Downloader-XBOX360-XEX-HDD-Games build --bug TASK-0062` -> `exit=0` (build:server x64/ia32, `tsc`, `renderer:typecheck`).
+- `node --test tests/unit/downloadAllCovers.test.cjs tests/unit/downloadCoversFeedback.test.cjs tests/unit/auroraCutTransfers.test.cjs` (em `src/electron-app`) -> `tests 22, pass 22, fail 0`.
+- Harness do bug com as 3 mudancas do `## Roteiro E2E` (`C:\projects\.pg-xbox360\reports\TASK-0062-harness\baixar_capas.cjs`, fora da worktree): `node baixar_capas.cjs src/electron-app` ->
+  - `1a vez: {"ok":true,"uploaded":0,"skipped":0,"errors":1} envios: 3 console: {}` (os 3 cortados apagados por `/ftp/delete`);
+  - `2a vez: {"ok":true,"uploaded":0,"skipped":0,"errors":1} envios: 3 console: {}` (reenviados; o console do harness continua cheio, por isso `errors: 1` de novo).
+- Mutacao (copia do teste `reports\TASK-0062-harness\downloadAllCovers.mutacao.test.cjs`, que le o `.js` de `MUTANTE`; mutantes na mesma pasta, gerados do `ipc/auroraAssetHandlers.js` da lane):
+  - `m1_sem_delete` (`/ftp/delete` trocado por `{state:"ok"}`) -> `pass 6, fail 1` (caso "envio recusado apaga ... e a repeticao reenvia");
+  - `m2_remove_do_lote` (`/ftp/delete` trocado pelo `remove` do `/ftp/batch`) -> `pass 6, fail 1` (o mesmo caso);
+  - `m3_has_antigo` (todo `!ok` vira `absent`, como o `hasGL = ok && size > 0` antigo) -> `pass 5, fail 2` (os dois casos do `421`);
+  - `m4_failed_false` (`unknown` nao marca falha) -> `pass 5, fail 2` (os dois casos do `421`);
+  - sem mutante -> `pass 7, fail 0`.
+- `npm --prefix src/electron-app run test:safety` -> `exit=0`, `tests 818, pass 818, fail 0` (a TASK-0061 mediu 806; +4 casos deste arquivo e o que entrou no `origin/main` desde entao; nenhum `fail`).
+- Tela com console real: nao ha console nesta maquina; fica no roteiro E2E ("falta para close" do dono).
+
+## Estado
+
+Feito: codigo, testes, CHANGELOG e validacao individual (acima). Falta: nada desta task. Proximo passo: `entregar --bug TASK-0062` (abre a revisao do codigo).
+
+## Observacoes
+
+- Nenhum achado lateral.
