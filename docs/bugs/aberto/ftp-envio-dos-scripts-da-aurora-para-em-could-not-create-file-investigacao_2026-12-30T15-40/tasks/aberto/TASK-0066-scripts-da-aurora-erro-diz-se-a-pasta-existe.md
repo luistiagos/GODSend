@@ -155,3 +155,96 @@ Contra o codigo de hoje os casos 1 e 2 tem de falhar (o sufixo nao existe).
 - `cd src/server && go test -count=1 ./...` -> rc 0, 16 pacotes `ok`, nenhuma falha (antes de `listsRefused`; depois dele,
   `go test -count=1 ./infrastructure/ftp/` -> `ok`, unico pacote que usa o falso).
 - `python pipeline.py ... build --bug TASK-0066` -> rc 0 (`godsend*.exe` verificados, `tsc` e `renderer:typecheck` ok).
+
+## Revisao (rodada 1)
+
+**Resultado:** aprovada — o diff faz o que a task pede nos tres pontos de erro (sufixo exato so no `550`, unidades lidas
+antes do envio, nenhum canal de dados depois do `STOR` recusado, texto montado antes do `Error`), e uma sonda com um console
+falso proprio, feito a partir do `FtpDll.xex`, mostra o sufixo certo no codigo da task e o sintoma (texto sem sufixo) na base.
+
+### Achados
+- **menor** `src/server/infrastructure/ftp/manager.go:1099` — o `LIST` antes do envio dobra o tempo da falha quando o canal
+  de dados nao conecta (PASV que aponta para um endereco que nao responde): medido na sonda P6, 42,1 s no codigo da task
+  contra 21,1 s na base, com o mesmo texto de erro (`upload GODSend.ini: dial tcp 192.0.2.1:...: connectex: ...`). Neste
+  Windows o `connect` desiste sozinho em ~21 s, entao o total fica abaixo dos 60 s do `waitForScriptsJob`. Se as duas
+  tentativas esperassem o prazo do Go (`app.FTPTimeout` = 30 s), o total chegaria aos 60 s e a tela cairia no achado
+  lateral abaixo. Isso nao foi medido (este Windows nao chega a esse prazo). O plano aceitou o custo ("essa leitura nunca
+  faz o envio falhar"); nao reprova.
+- **menor** `src/server/infrastructure/ftp/manager.go:1101-1104` — nenhum teste protege a ordem texto -> `JobError` que a
+  task exige: com a mutacao M1 (`j.State` antes de `j.Error`) os testes `-run Scripts` continuam verdes. O codigo esta
+  certo (sonda P5: com o `CWD` respondendo em 400 ms, o primeiro texto visto com `Error` ja tem o sufixo). Se o dev
+  quiser blindar, um teste como o P5 (console que atrasa o `CWD` + leitura do job enquanto roda) cobre.
+- **menor** `src/server/infrastructure/ftp/manager.go:1173-1177` — o filtro "so pastas" de `scriptsDrives` nao tem teste:
+  a raiz do `auroraConsole` nao tem arquivo solto, e a mutacao M3 (listar arquivos tambem) passa verde.
+
+### O que rodou
+- `cd src/server && go test -count=1 -run Scripts -v ./infrastructure/ftp/` -> `ok`; 8 testes PASS, entre eles os quatro
+  casos: `TestScriptsRefusedFileSaysTheFolderIsMissing` (`GODSend.ini`, `state.lua`, `sub/a.lua`),
+  `TestScriptsRefusedFileSaysTheFolderExists`, `TestScriptsWholeUploadIsReadyWithoutDiagnosis`,
+  `TestScriptsErrorThatIsNotA550HasNoDiagnosis` (`STOR answers 451`, `console keeps half`, `connection drops on CWD`).
+- `cd src/server && go test -count=1 ./...` -> rc 0, 15 pacotes `ok` e 2 sem teste, nenhum `FAIL`
+  (`C:\projects\.pg-xbox360\reports\TASK-0066-revisao\go-test-all.txt`).
+- `python pipeline.py --projeto ... build --bug TASK-0066` -> rc 0 (`godsend*.exe` verificados, `tsc`,
+  `renderer:typecheck`) (`reports\TASK-0066-revisao\build.txt`).
+- Sonda `reports\TASK-0066-revisao\scripts\zz_review_probe_test.go`: console falso proprio, feito a partir da desmontagem
+  (o `PASV` reaproveita um socket de escuta por sessao, o `STOR` recusado responde `550` sem `accept`, o `CWD` segue o
+  `GetFileAttributesA`, o `MKD` responde `550` para pasta existente). Copiada em `probe-head` (arvore do HEAD) e em
+  `probe-base` (HEAD com `manager.go` e `move_game_test.go` de `origin/main` via `git show`, sem `scripts_dest_test.go`).
+  Comando: `go test -count=1 -run ZZRev -v ./infrastructure/ftp/`. Saida em `reports\TASK-0066-revisao\probe-head.txt` e
+  `probe-base.txt`:
+  - P1 (so `Usb0`, caminho padrao `/Hdd1/...`). HEAD: `upload GODSend.ini: 550 "Could not create file" [destino: pasta nao
+    existe; unidades: Usb0]`; comandos `USER PASS FEAT TYPE PASV LIST MKD x6 PASV STOR CWD` (depois do `STOR` recusado so
+    o `CWD`); nenhum arquivo guardado. Base: FAIL, mesmo texto sem o sufixo (o sintoma).
+  - P2 (pasta ja existe, todo `MKD` responde `550`, arquivo travado). HEAD: `... [destino: pasta existe; unidades: Hdd1,
+    Usb0]`. Base: FAIL, sem sufixo.
+  - P2b (recusa dentro de `Icon/`, via `uploadDirSimple`). HEAD: `upload Icon: 550 "Could not create file" [destino: pasta
+    existe; unidades: Hdd1, Usb0]`. Base: FAIL, sem sufixo.
+  - P3 (envio inteiro com o socket de escuta reaproveitado). HEAD e base: `Ready`, os 5 arquivos inteiros, cada um com os
+    proprios bytes, e o `state.lua` com `BRAIN_IP`/`PORT` trocados. O `LIST` do inicio nao desloca as conexoes de dados.
+  - P4 (valida o falso). Um `LIST` depois do `STOR` recusado, na mesma sessao, continua preso depois de 3 s: o risco que
+    a revisao do plano descreveu aparece no falso.
+  - P5 (`CWD` com 400 ms de atraso, job lido enquanto roda). HEAD: o primeiro texto visto com `Error` ja tem o sufixo.
+    Base: FAIL (sem sufixo).
+  - P6 (`ZZ_P6=1`, `PASV` apontando para 192.0.2.1, que nao responde aqui). HEAD 42,112 s, base 21,063 s, mesmo texto de
+    erro (`p6-head.txt`, `p6-base.txt`).
+- Mutacoes na copia `reports\TASK-0066-revisao\probe-mut`, rodando `go test -count=1 -run Scripts ./infrastructure/ftp/`:
+  - M1, estado antes do texto: verde;
+  - M2, sufixo em qualquer erro: caso 4 FALHA (`451`, `console keeps half`);
+  - M3, unidades com arquivos: verde;
+  - M4, unidades lidas depois do `550`: caso 1 FALHA (3 subtestes).
+- `FtpDll.xex` (sha256 `4546fcd1...6bfda6`, o `ftpdll.bin` decifrado pelo planner, com o `dis.py` dele, em
+  `reports\TASK-0066-revisao\scripts`):
+  - `LIST` (`0x85010fa0`) responde `150 Opening connection` na hora, sem caminho de erro antes do `150`: o `LIST` do inicio
+    nao deixa conexao na fila;
+  - `CWD` (`0x85010970`) chama `0x85015958`: `-1` -> `550 No such directory`, nao pasta -> `550 Not a directory`;
+  - `STOR` (`0x85012930`): `CreateFileA` `-1` -> `0x85012a1c` `550 Could not create file`, sem armar a transferencia.
+- `node scripts\fmt.cjs <lane>\src\electron-app\infrastructure\userFriendlyError.js`: os textos com o sufixo (`pasta nao
+  existe`, `pasta existe`, `unidades: ?`) dao a mesma frase de rede do texto sem sufixo, igual na segunda passada. A tela
+  nao muda ate a TASK-0067.
+
+### Regressao conferida
+- Chamadores: `UploadScripts` <- `handlers_ftp_manager.go:386` (`/ftp/upload-scripts`) <- `xboxFtpHandlers.ts:417`
+  (`xbox:ftp-scripts`). Nenhum chamador em Kotlin (`grep`). `scriptsDrives`/`scriptsDestDiagnosis`/`isFTPReply` so tem
+  chamadas dentro de `doUploadScripts`.
+- Envio inteiro: `TestScriptsWholeUploadIsReadyWithoutDiagnosis`, `TestUploadScriptsWholeIsReady` e a sonda P3 (com o
+  socket de escuta reaproveitado, como na Aurora).
+- Erro que nao e `550` (`451`, `errFileNotStored`, conexao que cai no `CWD`): caso 4, que a mutacao M2 derruba.
+- Arquivo cortado (TASK-0060): `TestUploadScriptsFailsWhenTheConsoleKeepsHalf` e `TestUploadScriptsKeepsTheRawStorError`
+  passam.
+- Os outros usuarios do `auroraConsole` (mover jogo etc.): os campos novos tem valor zero por padrao; `go test ./...` rc 0.
+- `casador` `upload GODSend.ini: 550`: continua no comeco do texto (P1, igualdade exata).
+- O que o cliente ve: nao muda (`fmt.cjs`). Canal de dados que nao conecta: mesmo texto, mais lento (P6, menor acima).
+- `AGENTS.md` (diff por palavra): so acrescimos na linha do `ftp/`, com as tres regras da task. `CHANGELOG.md`: entrada em
+  `[Unreleased]` / `### Fixed`, sem subir versao.
+
+### Achados laterais
+- C: `electron-envio-dos-scripts-mostra-texto-cru-quando-passa-de-60-s_2027-01-02T00-37` (commit `cbcf74a1`). Com o job
+  ainda `Processing` aos 60 s, `waitForScriptsJob` devolve `scripts job N still Processing after 60s`, e
+  `formatErrorForUser` o devolve cru (medido com `fmt.cjs`).
+
+## Observacoes
+- O erro de `read scripts dir` e o de `open <arquivo>` em `doUploadScripts` ainda poem `JobError` antes do texto. E
+  codigo de antes, fora dos tres pontos da task, e nunca e um `550`.
+- `scriptsDrives` com `LIST` sem pastas gera `unidades: ` vazio. Hipotese: a raiz da Aurora sempre lista unidades.
+- Os campos do job sao escritos sem lock enquanto `/ftp/jobs` os serializa (o padrao de antes no `manager.go`). A ordem
+  texto -> estado vale na pratica, nao pelo modelo de memoria do Go.
