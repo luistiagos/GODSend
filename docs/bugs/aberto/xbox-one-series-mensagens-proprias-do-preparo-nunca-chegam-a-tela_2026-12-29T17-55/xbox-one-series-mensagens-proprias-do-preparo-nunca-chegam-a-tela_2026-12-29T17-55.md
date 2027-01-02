@@ -1,6 +1,6 @@
 ---
 fecha_por: dono
-tasks: [TASK-0070, TASK-0071, TASK-0072, TASK-0073]
+tasks: [TASK-0070, TASK-0071, TASK-0072, TASK-0073, TASK-0080]
 ---
 # Bug: as mensagens próprias do preparo para Xbox One/Series nunca chegam à tela; o cliente lê sempre "feche as pastas"
 
