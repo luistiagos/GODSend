@@ -1,6 +1,6 @@
 ---
 fecha_por: dono
-tasks: [TASK-0061, TASK-0062]
+tasks: [TASK-0061, TASK-0062, TASK-0074]
 ---
 # Bug: "Baixar capas" não mostra que falhou e, depois, pula a capa que ficou cortada no console
 
