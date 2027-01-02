@@ -1,6 +1,6 @@
 ---
 fecha_por: prova
-tasks: [TASK-0063, TASK-0064, TASK-0065]
+tasks: [TASK-0063, TASK-0064, TASK-0065, TASK-0075]
 ---
 # Bug: o servidor local (Go) cai no meio do uso e o app não o reinicia nem reporta a queda
 
