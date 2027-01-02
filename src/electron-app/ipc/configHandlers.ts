@@ -49,6 +49,7 @@ import {
   getProcess,
   restartGodsendIfRunning,
   startGodsendSafely,
+  stopGodsend,
   loginInternetArchive,
 } from "../services/backendClient";
 import { getLogInfo, openLogsFolder, appendAppEvent } from "../infrastructure/serverLog";
@@ -211,9 +212,11 @@ export function register(ipcMain: IpcMain): void {
     }
 
     // Stop the Go backend so we don't migrate files it's actively writing to.
+    // stopGodsend, not proc.kill(): a kill without stopRequested looks like a
+    // crash and would restart the backend mid-migration
+    // ([[electron-main-servidor-local-cai-sozinho-e-o-app-nao-reinicia-nem-avisa_2026-12-30T15-40]]).
     try {
-      const proc = getProcess();
-      if (proc) proc.kill();
+      stopGodsend();
     } catch { /* ignore */ }
 
     try { fs.mkdirSync(target, { recursive: true }); }

@@ -338,3 +338,160 @@ test("reabertura imediata retenta brevemente se GODSEND_HOME ainda estiver trava
 
   await client.stopGodsendAndWait({ graceMs: 100, killTimeoutMs: 100 });
 });
+
+// Queda depois de abrir a porta
+// ([[electron-main-servidor-local-cai-sozinho-e-o-app-nao-reinicia-nem-avisa_2026-12-30T15-40]]).
+// Timers falsos: a nova subida espera 2 s.
+const CRASH_RESTART_DELAY_MS = 2000;
+
+function listen(proc) {
+  proc.stdout.emit("data", Buffer.from("[INFO] GODSEND_LISTEN_PORT=8080\n"));
+}
+
+function crashEvents(appEvents) {
+  return appEvents.filter((e) => /crash restarts exhausted/.test(e.msg));
+}
+
+test("queda depois de abrir a porta: relata com memoria e o fatal error, segura o gate e sobe de novo", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => readiness.markBackendStopped());
+  const { client, spawned, reports, appEvents, output } = loadBackendClientHarness();
+
+  client.startGodsendSafely();
+  listen(spawned[0]);
+  const stderrLines = [
+    "queue: job Jimakuban started",
+    "runtime: VirtualAlloc of 8192 bytes failed with errno=1455",
+    "fatal error: out of memory",
+    "",
+    "runtime stack:",
+  ];
+  for (let i = 0; i < 50; i++) stderrLines.push(`goroutine ${i} [running]:`);
+  spawned[0].stderr.emit("data", Buffer.from(stderrLines.join("\n") + "\n"));
+  spawned[0].emit("close", 2, null);
+
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0][3], "backend exited unexpectedly after listening (code=2 signal=none)");
+  assert.ok(!reports[0][3].includes("fake"), "mensagem da telemetria nao leva caminho");
+  const extra = reports[0][5];
+  assert.equal(extra.length, 2);
+  assert.match(extra[0], /^mem total=\d+MB free=\d+MB$/);
+  assert.match(extra[1], /^runtime: VirtualAlloc of 8192 bytes failed with errno=1455\nfatal error: out of memory\n/);
+  assert.ok(extra[1].split("\n").length <= 30, "trecho limitado a ~30 linhas");
+  assert.ok(!extra[1].includes("queue: job"), "o trecho comeca na causa");
+
+  assert.equal(readiness.isBackendStarting(), true, "gate fechado enquanto espera a nova subida");
+  assert.ok(output.some((l) => /parou sozinho e está sendo religado/.test(l)));
+  assert.ok(appEvents.some((e) => e.msg === "unexpected exit code=2 signal=none; restarting (1/3)"));
+  assert.equal(spawned.length, 1, "a nova subida espera o atraso");
+
+  t.mock.timers.tick(CRASH_RESTART_DELAY_MS);
+  assert.equal(spawned.length, 2);
+  assert.equal(readiness.isBackendStarting(), true);
+  listen(spawned[1]);
+  assert.equal(readiness.isBackendStarting(), false);
+});
+
+test("queda sem fatal error: o relato leva as ultimas linhas do stderr", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => readiness.markBackendStopped());
+  const { client, spawned, reports } = loadBackendClientHarness();
+
+  client.startGodsendSafely();
+  listen(spawned[0]);
+  const lines = [];
+  for (let i = 0; i < 40; i++) lines.push(`linha ${i}`);
+  spawned[0].stderr.emit("data", Buffer.from(lines.join("\n") + "\n"));
+  spawned[0].emit("close", 1, null);
+
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0][5].length, 2);
+  assert.equal(reports[0][5][1], lines.slice(-30).join("\n"));
+});
+
+test("parada pedida depois de abrir a porta nao religa nem relata", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => readiness.markBackendStopped());
+  const { client, spawned, reports } = loadBackendClientHarness();
+
+  client.startGodsendSafely();
+  listen(spawned[0]);
+  const stopPromise = client.stopGodsendAndWait();
+  assert.equal(spawned[0].killed, true);
+  spawned[0].emit("close", 1, null);
+  await stopPromise;
+
+  t.mock.timers.tick(CRASH_RESTART_DELAY_MS * 5);
+  assert.equal(spawned.length, 1);
+  assert.equal(reports.length, 0);
+  assert.equal(readiness.isBackendStarting(), false);
+});
+
+test("stopGodsend durante a espera da nova subida cancela a subida", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => readiness.markBackendStopped());
+  const { client, spawned } = loadBackendClientHarness();
+
+  client.startGodsendSafely();
+  listen(spawned[0]);
+  spawned[0].emit("close", 2, null);
+  assert.equal(readiness.isBackendStarting(), true);
+
+  client.stopGodsend();
+  t.mock.timers.tick(CRASH_RESTART_DELAY_MS * 5);
+  assert.equal(spawned.length, 1);
+  assert.equal(readiness.isBackendStarting(), false);
+});
+
+test("quatro quedas seguidas: 3 novas subidas e a 4a encerra a serie", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => readiness.markBackendStopped());
+  const { client, spawned, appEvents } = loadBackendClientHarness();
+
+  client.startGodsendSafely();
+  for (let i = 0; i < 4; i++) {
+    assert.equal(spawned.length, i + 1);
+    listen(spawned[i]);
+    spawned[i].emit("close", 2, null);
+    t.mock.timers.tick(CRASH_RESTART_DELAY_MS);
+  }
+
+  assert.equal(spawned.length, 4);
+  assert.equal(readiness.isBackendStarting(), false);
+  assert.equal(client.getProcess(), null);
+  assert.equal(crashEvents(appEvents).length, 1);
+  t.mock.timers.tick(CRASH_RESTART_DELAY_MS * 5);
+  assert.equal(spawned.length, 4);
+});
+
+test("nova subida que fecha sem abrir a porta encerra a serie", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => readiness.markBackendStopped());
+  const { client, spawned, appEvents } = loadBackendClientHarness();
+
+  client.startGodsendSafely();
+  listen(spawned[0]);
+  spawned[0].emit("close", 2, null);
+  t.mock.timers.tick(CRASH_RESTART_DELAY_MS);
+  assert.equal(spawned.length, 2);
+
+  spawned[1].emit("close", 2, null);
+  t.mock.timers.tick(CRASH_RESTART_DELAY_MS * 5);
+  assert.equal(spawned.length, 2);
+  assert.equal(readiness.isBackendStarting(), false);
+  assert.equal(crashEvents(appEvents).length, 1);
+});
+
+test("falha de subida fora de uma serie de quedas continua como antes", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => readiness.markBackendStopped());
+  const { client, spawned, reports, appEvents } = loadBackendClientHarness();
+
+  client.startGodsendSafely();
+  spawned[0].emit("close", 1, null);
+  t.mock.timers.tick(CRASH_RESTART_DELAY_MS * 5);
+  assert.equal(spawned.length, 1);
+  assert.equal(reports.length, 0);
+  assert.equal(crashEvents(appEvents).length, 0);
+  assert.equal(readiness.isBackendStarting(), false);
+});

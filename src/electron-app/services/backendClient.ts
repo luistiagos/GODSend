@@ -1,5 +1,6 @@
 import { spawn, ChildProcess } from "child_process";
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { BrowserWindow } from "electron";
 import {
@@ -46,6 +47,9 @@ let restartPending = false;
 let stopRequested = false;
 let homeLockRetries = 0;
 let homeLockRetryTimer: NodeJS.Timeout | null = null;
+let crashRestartTimer: NodeJS.Timeout | null = null;
+let crashRestarts = 0;
+let crashSeriesStartedAt = 0;
 let mainWindowRef: BrowserWindow | null = null;
 
 const HOME_LOCK_CONFLICT_MARKER = "is locked by another instance of godsend";
@@ -53,6 +57,14 @@ const MAX_HOME_LOCK_RETRIES = 3;
 const HOME_LOCK_RETRY_DELAY_MS = 800;
 const STOP_GRACE_MS = 1500;
 const FORCE_KILL_WAIT_MS = 2500;
+// A backend that dies on its own after opening its port is started again, at
+// most MAX_CRASH_RESTARTS times in a series of crashes that began less than
+// CRASH_RESTART_WINDOW_MS ago
+// ([[electron-main-servidor-local-cai-sozinho-e-o-app-nao-reinicia-nem-avisa_2026-12-30T15-40]]).
+const MAX_CRASH_RESTARTS = 3;
+const CRASH_RESTART_DELAY_MS = 2000;
+const CRASH_RESTART_WINDOW_MS = 10 * 60 * 1000;
+const CRASH_EXCERPT_LINES = 30;
 
 export interface FTPCompletePayload {
   gameName: string;
@@ -153,6 +165,20 @@ function clearHomeLockRetry(): void {
   }
 }
 
+function clearCrashRestart(): void {
+  if (crashRestartTimer) {
+    clearTimeout(crashRestartTimer);
+    crashRestartTimer = null;
+  }
+}
+
+// The one place a crash series ends without a backend: the customer warning
+// (task avisar-quando-o-servidor-nao-volta) goes here.
+function onCrashRestartsExhausted(reason: string): void {
+  crashRestarts = 0;
+  appendAppEvent("BACKEND", `crash restarts exhausted (${reason})`);
+}
+
 function forceKillProcessTree(proc: ChildProcess, pid: number | undefined, timeoutMs = FORCE_KILL_WAIT_MS): Promise<void> {
   if (process.platform === "win32" && pid) {
     return new Promise((resolve) => {
@@ -200,9 +226,12 @@ function waitWithTimeout(promise: Promise<void> | null, timeoutMs: number): Prom
   });
 }
 
-function startGodsend(): void {
+// afterCrash: this start is a restart after an unexpected exit, so the process
+// belongs to the current crash series.
+function startGodsend(afterCrash = false): void {
   if (godsendProcess) return;
   clearHomeLockRetry();
+  clearCrashRestart();
   stopRequested = false;
 
   const writableRoot    = prepareWritableRuntime();
@@ -319,6 +348,25 @@ function startGodsend(): void {
 
   let heardListenPort = false;
   let sawHomeLockConflict = false;
+  // This process's own stderr, for the crash report. A Go `fatal error` dumps
+  // every goroutine after the cause, so keep the lines from the first
+  // `panic:`/`fatal error:` (and the `runtime:` line before it); without one,
+  // the last lines.
+  let stderrTail: string[] = [];
+  let crashExcerpt: string[] | null = null;
+  const recordStderrLine = (line: string) => {
+    if (crashExcerpt) {
+      if (crashExcerpt.length < CRASH_EXCERPT_LINES) crashExcerpt.push(line);
+      return;
+    }
+    if (/^(panic:|fatal error:)/.test(line.trimStart())) {
+      const prev = stderrTail[stderrTail.length - 1];
+      crashExcerpt = prev !== undefined && prev.trimStart().startsWith("runtime:") ? [prev, line] : [line];
+      return;
+    }
+    stderrTail.push(line);
+    if (stderrTail.length > CRASH_EXCERPT_LINES) stderrTail.shift();
+  };
   const onStdoutLine = (line: string) => {
     if (GODSEND_LISTEN_PORT_RE.test(line)) {
       heardListenPort = true;
@@ -341,13 +389,15 @@ function startGodsend(): void {
       if (stderrBuffer.includes(HOME_LOCK_CONFLICT_MARKER)) {
         sawHomeLockConflict = true;
       }
+      recordStderrLine(stderrBuffer);
       addOutputLine(`[ERR] ${stderrBuffer}`, "err");
     }
     stderrBuffer = "";
   };
 
   let lifecycleFinished = false;
-  const finishProcessLifecycle = () => {
+  // exit: the process's close event; null when it never ran (spawn error).
+  const finishProcessLifecycle = (exit: { code: number | null; signal: string | null } | null) => {
     if (lifecycleFinished) return;
     lifecycleFinished = true;
     flushBufferedStreams();
@@ -383,12 +433,59 @@ function startGodsend(): void {
       markBackendStarting();
       homeLockRetryTimer = setTimeout(() => {
         homeLockRetryTimer = null;
-        if (!stopRequested) startGodsendSafely();
+        if (!stopRequested) startGodsendSafely(afterCrash);
       }, HOME_LOCK_RETRY_DELAY_MS);
       return;
     }
 
     homeLockRetries = 0;
+
+    if (exit && !stopRequested && heardListenPort) {
+      const code = `code=${exit.code} signal=${exit.signal || "none"}`;
+      const excerpt = crashExcerpt ?? stderrTail;
+      const mb = (bytes: number) => `${Math.round(bytes / (1024 * 1024))}MB`;
+      reportError(
+        "electron-main", "backendClient.ts", "startGodsend",
+        `backend exited unexpectedly after listening (${code})`,
+        "",
+        [
+          `mem total=${mb(os.totalmem())} free=${mb(os.freemem())}`,
+          excerpt.length > 0 ? excerpt.join("\n") : "(no stderr output)",
+        ]
+      );
+
+      const now = Date.now();
+      if (!afterCrash || now - crashSeriesStartedAt > CRASH_RESTART_WINDOW_MS) {
+        crashSeriesStartedAt = now;
+        crashRestarts = 0;
+      }
+      if (crashRestarts >= MAX_CRASH_RESTARTS) {
+        onCrashRestartsExhausted(`${MAX_CRASH_RESTARTS} restarts used; last exit ${code}`);
+        markBackendStopped();
+        return;
+      }
+      crashRestarts += 1;
+      appendAppEvent("BACKEND", `unexpected exit ${code}; restarting (${crashRestarts}/${MAX_CRASH_RESTARTS})`);
+      addOutputLine(
+        `[INFO] O programa interno do Xbox 360 Companion parou sozinho e está sendo religado ` +
+        `(tentativa ${crashRestarts} de ${MAX_CRASH_RESTARTS})...`
+      );
+      // Keep the readiness gate closed: requests wait for the new port instead of ECONNREFUSED.
+      markBackendStarting();
+      crashRestartTimer = setTimeout(() => {
+        crashRestartTimer = null;
+        if (!stopRequested) startGodsendSafely(true);
+      }, CRASH_RESTART_DELAY_MS);
+      return;
+    }
+
+    // A restart after a crash that dies before opening its port (the PC is
+    // still out of memory) ends the series instead of leaving the app silent.
+    if (afterCrash && !stopRequested && !heardListenPort) {
+      onCrashRestartsExhausted(
+        `restarted backend exited before listening (${exit ? `code=${exit.code}` : "spawn error"})`
+      );
+    }
     markBackendStopped();
   };
 
@@ -401,6 +498,7 @@ function startGodsend(): void {
       if (line.includes(HOME_LOCK_CONFLICT_MARKER)) {
         sawHomeLockConflict = true;
       }
+      recordStderrLine(line);
       addOutputLine(`[ERR] ${line}`, "err");
     });
   });
@@ -409,7 +507,7 @@ function startGodsend(): void {
     endBackendSession("spawn_error", null, null);
     addOutputLine(`[ERROR] Failed to start process: ${error.message}`);
     reportSpawnFailure((error as NodeJS.ErrnoException).code || "UNKNOWN");
-    finishProcessLifecycle();
+    finishProcessLifecycle(null);
   });
 
   proc.on("close", (code: number | null, signal: NodeJS.Signals | null) => {
@@ -417,7 +515,7 @@ function startGodsend(): void {
     addOutputLine(
       `[INFO] Process closed (code=${code}, signal=${signal || "none"})`
     );
-    finishProcessLifecycle();
+    finishProcessLifecycle({ code, signal });
   });
 }
 
@@ -425,6 +523,7 @@ export function stopGodsend(): void {
   stopRequested = true;
   restartPending = false;
   clearHomeLockRetry();
+  clearCrashRestart();
   const proc = godsendProcess;
   if (!proc) {
     markBackendStopped();
@@ -459,6 +558,7 @@ export async function stopGodsendAndWait(opts?: {
   stopRequested = true;
   restartPending = false;
   clearHomeLockRetry();
+  clearCrashRestart();
 
   const proc = godsendProcess;
   const exitPromise = activeProcessExitPromise;
@@ -487,9 +587,9 @@ export async function stopGodsendAndWait(opts?: {
 // instead of just the backend, which is exactly how a missing logs folder
 // used to kill startup (docs/bugs/closed/electron-main-falha-na-pasta-de-
 // logs-impede-backend-de-subir_2026-09-13T15-59.md).
-export function startGodsendSafely(): void {
+export function startGodsendSafely(afterCrash = false): void {
   try {
-    startGodsend();
+    startGodsend(afterCrash);
   } catch (err: any) {
     markBackendStopped();
     const stack = err?.stack ? String(err.stack) : String(err);
