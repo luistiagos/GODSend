@@ -43,7 +43,9 @@ func TestLikelyLocalStorageError(t *testing.T) {
 
 // systemResourcesMessages sao os textos do Windows para falta de memoria ou de
 // recursos do sistema (1450, 1455, 8/14), em ingles e pt-BR; o primeiro e a
-// linha literal do log do erro 18112.
+// linha literal do log do erro 18112. Os pt-BR com acento sao os que o Windows
+// 11 pt-BR devolve ([ComponentModel.Win32Exception]::new(n).Message); as
+// variantes sem acento cobrem texto ja normalizado.
 // [[electron-main-servidor-local-cai-sozinho-e-o-app-nao-reinicia-nem-avisa_2026-12-30T15-40]]
 var systemResourcesMessages = []string{
 	`iso2god: part 39: write data: write C:\x\Data0039: Não existem recursos de sistema suficientes para concluir o serviço solicitado.`,
@@ -53,8 +55,11 @@ var systemResourcesMessages = []string{
 	`write C:\x\Data0039: O arquivo de paginação é muito pequeno para que esta operação seja concluída.`,
 	`write C:\x\Data0039: O arquivo de paginacao e muito pequeno para que esta operacao seja concluida.`,
 	`write C:\x\Data0039: Not enough memory resources are available to process this command.`,
-	`write C:\x\Data0039: Não há recursos de memória suficientes para processar este comando.`,
-	`write C:\x\Data0039: Nao ha recursos de memoria suficientes para processar este comando.`,
+	`write C:\x\Data0039: Not enough memory resources are available to complete this operation.`,
+	`write C:\x\Data0039: Não há recursos de memória disponíveis suficientes para processar este comando.`,
+	`write C:\x\Data0039: Nao ha recursos de memoria disponiveis suficientes para processar este comando.`,
+	`write C:\x\Data0039: Recursos de memória insuficientes disponíveis para concluir a operação.`,
+	`write C:\x\Data0039: Recursos de memoria insuficientes disponiveis para concluir a operacao.`,
 }
 
 func TestSystemResourcesErrorHaltsChainAsLocalStaging(t *testing.T) {

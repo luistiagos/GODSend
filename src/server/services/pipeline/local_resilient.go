@@ -334,8 +334,11 @@ func isSystemResourcesError(err error) bool {
 		"o arquivo de paginação é muito pequeno",
 		"o arquivo de paginacao e muito pequeno",
 		"not enough memory resources are available",
-		"não há recursos de memória suficientes",
-		"nao ha recursos de memoria suficientes",
+		// 8 e 14 como o Windows pt-BR os escreve (FormatMessage 0x0416).
+		"recursos de memória disponíveis suficientes",
+		"recursos de memoria disponiveis suficientes",
+		"recursos de memória insuficientes",
+		"recursos de memoria insuficientes",
 	} {
 		if strings.Contains(message, fragment) {
 			return true

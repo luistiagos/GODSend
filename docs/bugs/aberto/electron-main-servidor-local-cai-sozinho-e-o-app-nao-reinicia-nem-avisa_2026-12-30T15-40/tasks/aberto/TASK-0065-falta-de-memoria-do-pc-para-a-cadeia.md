@@ -71,10 +71,28 @@ novos falham sem o predicado. A falta de memória real não se reproduz pela UI 
   vaza caminho, `app.FormatErrorForUser(msg) == msg`).
 - `CHANGELOG.md` `[Unreleased]` / `### Fixed`.
 
+### Rodada 2 — reprovada: 8/14 no texto do Windows pt-BR nao eram reconhecidos; correcao:
+
+- Medido nesta maquina (Windows 11 pt-BR, `[ComponentModel.Win32Exception]::new(n).Message`):
+  8 = `Não há recursos de memória disponíveis suficientes para processar este comando`,
+  14 = `Recursos de memória insuficientes disponíveis para concluir a operação`,
+  1450 = `Não existem recursos de sistema suficientes para concluir o serviço solicitado`,
+  1455 = `O arquivo de paginação é muito pequeno para que esta operação seja concluída`.
+- `local_resilient.go::isSystemResourcesError`: os fragmentos pt inventados de 8 (`não há recursos de memória
+  suficientes`, sem "disponíveis") sairam; entraram `recursos de memória disponíveis suficientes` (8) e `recursos de
+  memória insuficientes` (14), com e sem acento.
+- `local_resilient_test.go::systemResourcesMessages`: os textos pt de 8/14 passam a ser os literais do Windows, mais o 14
+  em en e pt (com e sem acento).
+- Novo `system_resources_windows_test.go::TestSystemResourcesErrorMatchesWindowsText` (reservado por `claim`): le o texto
+  do `syscall.FormatMessage` em 0x0409 e 0x0416 para 8, 14, 1450 e 1455, embrulha em `*os.PathError` e exige
+  `isSystemResourcesError` e `ErrLocalStaging` em `convert-god`; pula o idioma que nao estiver instalado.
+- `CHANGELOG.md` ("8/14, em inglês e pt-BR") agora e verdade; sem mudanca.
+
 ## Estado
 
-- Feito: codigo, testes, CHANGELOG (commit `86fdec80`), validacao (abaixo).
-- Falta: `entregar --bug TASK-0065` (abre a revisao do codigo).
+- Feito: codigo, testes, CHANGELOG (commit `86fdec80`), validacao (abaixo). Rodada 1 da revisao reprovada (8/14 em
+  pt-BR nao casavam); corrigido na rodada 2 (abaixo).
+- Falta: `entregar --bug TASK-0065` (a revisao confere o delta).
 
 ## Validacao
 
@@ -88,7 +106,16 @@ novos falham sem o predicado. A falta de memória real não se reproduz pela UI 
   `TestExtractionErrorClassificationsDoNotOverlap` (72 linhas de assercao falhando).
 - `python pipeline.py ... build --bug TASK-0065`: rc=0 (build:server + tsc + renderer:typecheck).
 
-## Revisao (rodada 1)
+Rodada 2 (depois da revisao 1):
+- `go test -count=1 ./services/pipeline/ ./app/` em `src/server`: `ok godsend/services/pipeline 16.444s`,
+  `ok godsend/app 2.206s`; `-run 'SystemResources|LikelyLocalStorage|DoNotOverlap|LocalStaging|FallbackUserMessage' -v`:
+  7 PASS, inclusive `TestSystemResourcesErrorMatchesWindowsText` (nao pulou: en-US e pt-BR instalados); `go vet` ok.
+- Contraprova: `local_resilient.go` da HEAD anterior (`git show HEAD:...`, fragmentos antigos) e restaurado depois: FAIL em
+  `TestLocalStagingMessageForSystemResources`, `TestSystemResourcesErrorHaltsChainAsLocalStaging`,
+  `TestExtractionErrorClassificationsDoNotOverlap` e `TestSystemResourcesErrorMatchesWindowsText`, este com exatamente
+  `pt-BR 8 nao reconhecido` e `pt-BR 14 nao reconhecido` (en-US, 1450 e 1455 passam).
+- `python pipeline.py ... build --bug TASK-0065`: rc=0 (build:server + tsc + renderer:typecheck).
+
 
 **Resultado:** reprovada — 1450, 1451, 1452 e 1455 (pt e en) e 8/14 em inglês param a cadeia com a frase de memória, mas
 8 e 14 no texto que o Windows em português produz não são reconhecidos e continuam virando "internet"; o teste passa com
