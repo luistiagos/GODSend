@@ -294,7 +294,8 @@ export function formatErrorForUser(error: unknown, ctx: UserErrorContext = {}): 
   ) {
     return "O Xbox 360 está ocupado enviando ou recebendo outro jogo no momento. Aguarde a transferência terminar e tente novamente.";
   }
-  if (/530|authentication|login incorrect|credenciais/i.test(raw)) {
+  // "530" so como numero solto: nome de script temporario, GUID ou hex nao sao senha [[xbox-one-series-mensagens-proprias-do-preparo-nunca-chegam-a-tela_2026-12-29T17-55]]
+  if (/\b530\b|authentication|login incorrect|credenciais/i.test(raw)) {
     return "O Xbox 360 recusou o usuário ou a senha da conexão. Confira na Aurora do console e em “Configurações” se o usuário e a senha estão corretos.";
   }
   if (

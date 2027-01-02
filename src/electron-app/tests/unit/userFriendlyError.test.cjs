@@ -308,3 +308,13 @@ test("copia ou mudanca incompleta entre unidades do Xbox chega a tela com o text
   }
   assert.match(messages[1], /espaço livre no destino/);
 });
+
+test("530 dentro de outro numero (nome de script, hex de arquivo GOD) nao vira erro de senha do FTP", () => {
+  const script = formatErrorForUser(
+    "Falha qualquer em C:/Users/cliente/AppData/Local/Temp/godsend_xenia_ntfs_1798530892798.ps1:12 caractere:3",
+    { area: "drive-maintenance" },
+  );
+  const hex = formatErrorForUser("FTP upload: STOR F2A1B5309C: 426 Connection interrupted", { area: "queue" });
+  for (const msg of [script, hex]) assert.doesNotMatch(msg, /senha/i, msg);
+  assert.match(formatErrorForUser("530 Login incorrect", { area: "ftp" }), /usuário ou a senha/i);
+});
