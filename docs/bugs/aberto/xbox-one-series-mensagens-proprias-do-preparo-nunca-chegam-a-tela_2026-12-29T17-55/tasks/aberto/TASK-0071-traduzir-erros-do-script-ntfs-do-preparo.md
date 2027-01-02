@@ -108,3 +108,36 @@ Xbox 360 15 de 15.
   Xbox 360 (`badAvatarPrepareError.ts`) não passa por este bloco (área própria).
 - Nada de disco real: nenhuma parada precisa dele para ser provada (o roteiro E2E da demanda usa o pendrive de teste
   sem formatar).
+
+## Estado
+
+**2027-01-01 (dev, pipeline 20270101-2216) — analise concluida, implementacao a seguir.**
+
+Simbolos abertos (alem dos do plano, que conferem):
+- `userFriendlyError.ts::formatErrorForUser` (inteiro, 143-390): o bloco `CmdletizationQuery` esta na 282; o `\b530\b`
+  da TASK-0070 ja esta na 298 (HEAD `2babf260` contem `2deea6e9`). Bloco novo entra logo depois do `CmdletizationQuery`.
+- `ntfsXboxFormat.ts::buildGuardedWindowsNtfsXeniaScript`: 15 `throw` nas linhas do plano; `catch` 483-489.
+- `fat32Format.ts::readLogTail` (1016): `trim` + linhas `trimEnd` sem vazias + ultimos N caracteres.
+- `XboxOneSeriesUsbPage.tsx:431`: depois do erro a tela chama `refreshDevices(true)` sozinha; `formatRequired` (288)
+  troca o rotulo da caixa para "Formatar em NTFS (obrigatorio)" (768) quando o volume listado nao e NTFS.
+- `ipc/badAvatarHandlers.ts:178` (previa do Xbox 360) e o unico outro `drive-maintenance` perto de `fat32Format`, mas a
+  previa nao roda o script de formatacao; o preparo do Xbox 360 usa `badAvatarPrepareError.ts`, que nao chama
+  `formatErrorForUser` (so importa `hasTechnicalErrorLeak`).
+
+Medicao (`node <jobtmp>/dump.cjs ntfsXboxFormat.ts`: cada `throw` no PowerShell 5.1 com o `catch` real, arquivo
+`godsend_xenia_ntfs_1798530892798.ps1`): 15 textos; o `Out-String` **quebra a linha na coluna ~120**, inclusive no
+meio de palavra na linha `FullyQualifiedErrorId` (ex.: #8 `...555555 \n   555555}`, #9 `...outro \n   s programas`).
+Por isso as regras casam so o comeco de cada frase (primeiros ~60 caracteres da 1a linha).
+
+Correcao do plano (o codigo desmente um detalhe): na parada 11 a tela, ao atualizar a lista, mostra a caixa como
+"Formatar em NTFS (obrigatorio)" (volume nao NTFS), nao "Formatar e preparar do zero (NTFS)". O texto das paradas
+11/13/14/15 cita os dois rotulos ("com a opcao de formatar marcada (“Formatar e preparar do zero (NTFS)” ou “Formatar
+em NTFS (obrigatorio)”)"); o teste continua exigindo "Formatar e preparar do zero" e o nome da tela.
+
+Hipoteses descartadas: casar a frase inteira do `throw` (a quebra de linha do `Out-String` a parte); usar o
+`FullyQualifiedErrorId` (quebra no meio de palavra); rodar 15 processos PowerShell no teste (um script so, com um
+`try/catch` por `throw`, da o mesmo texto: o `catch` e identico e o nome do arquivo tambem).
+
+Proximo passo: `userFriendlyError.ts` — funcao `translateXeniaNtfsScriptError(raw, drive)` chamada na area
+`drive-maintenance` logo depois do bloco `CmdletizationQuery`; testes 1-3 do "Teste que prova"; build do helper;
+`node --test` dos dois arquivos + `xboxOneSeriesUsbService.test.cjs` + `badAvatarPrepareError.test.cjs`; contraprova.
