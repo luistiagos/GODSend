@@ -97,6 +97,28 @@ func TestFallbackUserMessage(t *testing.T) {
 	}
 }
 
+// [[electron-main-servidor-local-cai-sozinho-e-o-app-nao-reinicia-nem-avisa_2026-12-30T15-40]]
+func TestLocalStagingMessageForSystemResources(t *testing.T) {
+	const internetMsg = "Não foi possível baixar o jogo pela internet agora. Verifique se sua internet está funcionando, pause VPN ou antivírus se estiver usando, e clique em tentar novamente."
+	for _, raw := range systemResourcesMessages {
+		err := classifyLocalStorageFailure(nil, "convert-god", errors.New(raw))
+		msg := localStagingMessage(err, `C:\godsend-data\runtime\Temp`)
+		if !strings.Contains(msg, "sem memória") {
+			t.Errorf("%q: frase sem a causa de memoria: %q", raw, msg)
+		}
+		if msg == internetMsg || strings.Contains(msg, "internet") {
+			t.Errorf("%q: falta de memoria do PC virou mensagem de internet: %q", raw, msg)
+		}
+		if strings.Contains(msg, `C:\`) || strings.Contains(msg, "Data0039") {
+			t.Errorf("%q: frase vaza o erro cru: %q", raw, msg)
+		}
+		// LogStatus("Error") passa a mensagem por FormatErrorForUser de novo.
+		if got := app.FormatErrorForUser(msg); got != msg {
+			t.Errorf("FormatErrorForUser muda a frase de memoria: %q", got)
+		}
+	}
+}
+
 func TestAppendIAAuthTelemetryLogsOnlyOnIAFailures(t *testing.T) {
 	events := []string{"[18:00:01] ensure_login_failed: fetch shared credentials: timeout"}
 

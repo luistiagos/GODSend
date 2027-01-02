@@ -41,6 +41,42 @@ func TestLikelyLocalStorageError(t *testing.T) {
 	}
 }
 
+// systemResourcesMessages sao os textos do Windows para falta de memoria ou de
+// recursos do sistema (1450, 1455, 8/14), em ingles e pt-BR; o primeiro e a
+// linha literal do log do erro 18112.
+// [[electron-main-servidor-local-cai-sozinho-e-o-app-nao-reinicia-nem-avisa_2026-12-30T15-40]]
+var systemResourcesMessages = []string{
+	`iso2god: part 39: write data: write C:\x\Data0039: Não existem recursos de sistema suficientes para concluir o serviço solicitado.`,
+	`write C:\x\Data0039: Insufficient system resources exist to complete the requested service.`,
+	`write C:\x\Data0039: Nao existem recursos de sistema suficientes para concluir o servico solicitado.`,
+	`write C:\x\Data0039: The paging file is too small for this operation to complete.`,
+	`write C:\x\Data0039: O arquivo de paginação é muito pequeno para que esta operação seja concluída.`,
+	`write C:\x\Data0039: O arquivo de paginacao e muito pequeno para que esta operacao seja concluida.`,
+	`write C:\x\Data0039: Not enough memory resources are available to process this command.`,
+	`write C:\x\Data0039: Não há recursos de memória suficientes para processar este comando.`,
+	`write C:\x\Data0039: Nao ha recursos de memoria suficientes para processar este comando.`,
+}
+
+func TestSystemResourcesErrorHaltsChainAsLocalStaging(t *testing.T) {
+	for _, message := range systemResourcesMessages {
+		err := errors.New(message)
+		if !isLikelyLocalStorageError(err) {
+			t.Errorf("falta de recursos do PC nao reconhecida como armazenamento: %q", message)
+		}
+		if isArchiveIntegrityError(err) {
+			t.Errorf("falta de recursos do PC apagaria um download integro: %q", message)
+		}
+		for _, phase := range []string{"convert-god", "extract-archive", "download-ia"} {
+			if got := classifyLocalStorageFailure(nil, phase, err); !errors.Is(got, ErrLocalStaging) {
+				t.Errorf("fase %s: esperava ErrLocalStaging, veio %v", phase, got)
+			}
+		}
+	}
+	if isSystemResourcesError(errors.New("write C:\\x\\Data0039: There is not enough space on the disk.")) {
+		t.Error("disco cheio nao e falta de memoria")
+	}
+}
+
 func TestCopyTreeLocalReusesGoodFilesAndRepairsInterruptedFile(t *testing.T) {
 	source := filepath.Join(t.TempDir(), "source")
 	rootParent := t.TempDir()
@@ -931,6 +967,7 @@ func TestExtractionErrorClassificationsDoNotOverlap(t *testing.T) {
 		"read-only file system",
 		"espaco insuficiente no armazenamento temporario",
 	}
+	storage = append(storage, systemResourcesMessages...)
 	for _, message := range storage {
 		err := errors.New(message)
 		if !isLikelyLocalStorageError(err) {

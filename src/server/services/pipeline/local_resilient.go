@@ -316,6 +316,34 @@ func isDiskFullError(err error) bool {
 	return false
 }
 
+// isSystemResourcesError reports Windows running out of memory or kernel
+// resources mid-write (Win32 1450, 1455, 8/14), in English and pt-BR. Another
+// provider would hit the same PC, so it halts the chain like a full disk; before
+// this it fell through and the queue blamed the internet
+// ([[electron-main-servidor-local-cai-sozinho-e-o-app-nao-reinicia-nem-avisa_2026-12-30T15-40]]).
+func isSystemResourcesError(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	for _, fragment := range []string{
+		"insufficient system resources exist to complete the requested service",
+		"não existem recursos de sistema suficientes",
+		"nao existem recursos de sistema suficientes",
+		"the paging file is too small for this operation to complete",
+		"o arquivo de paginação é muito pequeno",
+		"o arquivo de paginacao e muito pequeno",
+		"not enough memory resources are available",
+		"não há recursos de memória suficientes",
+		"nao ha recursos de memoria suficientes",
+	} {
+		if strings.Contains(message, fragment) {
+			return true
+		}
+	}
+	return false
+}
+
 // isLikelyLocalStorageError separates destination/storage failures from bad
 // provider data. Retrying another provider cannot fix a full, read-only or
 // unavailable processing volume, so the downloaded source must be retained.
@@ -327,6 +355,9 @@ func isLikelyLocalStorageError(err error) bool {
 		return true
 	}
 	if isDiskFullError(err) {
+		return true
+	}
+	if isSystemResourcesError(err) {
 		return true
 	}
 	message := strings.ToLower(err.Error())

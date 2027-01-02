@@ -23,6 +23,12 @@ func isFAT32LimitError(err error) bool {
 		strings.Contains(err.Error(), "incompativel com pendrive FAT32")
 }
 
+// systemResourcesMessage is the queue text when Windows ran out of memory while
+// the game was being prepared. It must survive FormatErrorForUser again
+// (LogStatus) and the renderer's formatErrorForUser(area: "queue") unchanged
+// ([[electron-main-servidor-local-cai-sozinho-e-o-app-nao-reinicia-nem-avisa_2026-12-30T15-40]]).
+const systemResourcesMessage = "O computador ficou sem memória enquanto preparava o jogo. Feche outros programas abertos (navegador, jogos) e clique em tentar novamente; o download já concluído é reaproveitado."
+
 // localStagingMessage is the queue text for an ErrLocalStaging halt. A full
 // disk gets one Portuguese sentence naming the volume: the raw chain repeated
 // the sentinel and ended in the OS text in English
@@ -40,6 +46,9 @@ func localStagingMessage(err error, tempDir string) string {
 			volume = tempDir
 		}
 		return fmt.Sprintf("O disco do PC (%s) ficou sem espaço enquanto o jogo era preparado. Libere espaço e tente novamente; o download já concluído é reaproveitado.", volume)
+	}
+	if isSystemResourcesError(err) {
+		return systemResourcesMessage
 	}
 	return "Falha no armazenamento de trabalho do PC, onde o jogo e baixado e montado antes de ir para o destino. Verifique espaco livre e permissoes no disco do aplicativo e tente novamente: " + err.Error()
 }

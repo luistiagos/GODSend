@@ -54,3 +54,24 @@ Não mexer em `fallbackUserMessage` (escolha do primeiro erro é decisão regist
 
 `go test -count=1 ./services/pipeline/ ./app/` em `src/server` verde, e `build` do helper (compila o Go). Os testes
 novos falham sem o predicado. A falta de memória real não se reproduz pela UI nesta máquina: a prova é o teste.
+
+## Correcao (pipeline 20270101-2216, rodada 1)
+
+- `src/server/services/pipeline/local_resilient.go::isSystemResourcesError` (novo): textos do Windows 1450, 1455 e 8/14
+  em en e pt-BR (com e sem acento), em minusculas, por `strings.Contains`, como `isDiskFullError`. Chamado em
+  `isLikelyLocalStorageError` logo apos `isDiskFullError`; com isso `classifyLocalStorageFailure` embrulha as fases
+  `download-*`/`extract-*`/`convert-*` em `ErrLocalStaging` e `haltOnLocalStorageFailure` para a cadeia.
+- `src/server/services/pipeline/fallback.go::localStagingMessage`: ramo `isSystemResourcesError` antes do texto generico,
+  devolvendo a constante `systemResourcesMessage` (a frase do plano, sem mudanca; a sonda do renderer da revisao do
+  plano continua valendo). `fallbackUserMessage` nao foi tocada.
+- Testes: `local_resilient_test.go::TestSystemResourcesErrorHaltsChainAsLocalStaging` (as 9 mensagens, inclusive a
+  literal do log 18112: storage sim, integridade nao, `ErrLocalStaging` em convert-god/extract/download; disco cheio nao
+  e memoria), `TestExtractionErrorClassificationsDoNotOverlap` ganhou as 9 mensagens;
+  `fallback_test.go::TestLocalStagingMessageForSystemResources` (frase tem "sem memória", nao e `internetMsg`, nao
+  vaza caminho, `app.FormatErrorForUser(msg) == msg`).
+- `CHANGELOG.md` `[Unreleased]` / `### Fixed`.
+
+## Estado
+
+- Feito: codigo, testes, CHANGELOG (commit `fix(pipeline)`).
+- Falta: `build` do helper, secao `## Validacao`, commit `validacao:`, `entregar --bug TASK-0065`.
