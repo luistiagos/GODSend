@@ -40,3 +40,14 @@ Em `src/electron-app/tests/unit/userFriendlyError.test.cjs`:
 - `src/electron-app/infrastructure/xboxFtpDiscovery.ts:262` tem o mesmo `/530|.../` sobre o `detailFallback` do teste
   de conexão FTP. Não há cenário concreto medido (o texto ali é resposta do teste de FTP, sem nome de arquivo nem
   GUID); fica fora desta task.
+
+## Validacao
+
+- `python pipeline.py --projeto ... build --bug TASK-0070`: rc=0 (build:server + tsc + renderer:typecheck).
+- `node --test src/electron-app/tests/unit/userFriendlyError.test.cjs`: 19 pass / 0 fail, com o caso novo
+  "530 dentro de outro numero (nome de script, hex de arquivo GOD) nao vira erro de senha do FTP".
+- Contraprova: no `userFriendlyError.js` compilado, `\b530\b` voltou a `530`: 18 pass / 1 fail (o caso novo); restaurado: 19/0.
+
+## Estado
+
+Feito: regex em `userFriendlyError.ts::formatErrorForUser`, teste, CHANGELOG (commit b18ede4d), validacao. Falta: `entregar`.
