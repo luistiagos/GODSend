@@ -82,3 +82,23 @@ a classificacao 550/erro do `size`. Nao mexa nisso aqui.
 - `npm --prefix src/electron-app run test:safety`: sem `fail` novo.
 - A tela com console real nao da para provar nesta maquina (nao ha console): fica no roteiro E2E como
   "falta para close" do dono.
+
+## Correcao (pipeline 20270101-2216, rodada 1)
+
+Commit `d3de51c1`.
+- `src/electron-app/ipc/auroraAssetHandlers.ts::register`, handler `xbox:download-all-covers`: `let failed = false` por jogo; vira `true` quando `rxeaEncodeImage` falha, quando `upResults[1]?.ok` e falso e, no `catch (assetErr)`, quando ja havia imagem (`imgBuf` saiu para fora do `try`). Fim do jogo: `if (failed) errors++; else if (didUpload) uploaded++; else skipped++;`. Imagem nao encontrada continua `skipped`. Retorno inalterado `{ ok, uploaded, skipped, errors }`.
+- `src/electron-app/infrastructure/downloadCoversFeedback.ts::buildDownloadCoversFeedback` (novo): sem `ok` booleano -> `error` generico; `ok: false` -> `error` com `result.error`; `errors > 0` -> "N jogos ficaram sem imagem" + "Confira se o Xbox 360 continua ligado na Aurora e se ha espaco livre no disco dele, e toque em Baixar capas de novo", tom `error` (nada enviado) ou `warning` (com "N jogos receberam as imagens"); `uploaded > 0` -> `success` "Atualize os dados no Aurora..."; nada -> `success` "Nenhuma imagem nova para baixar...".
+- `src/electron-app/renderer/components/LibraryPage.tsx::handleDownloadCovers`: guarda o retorno (`null` no `catch`), estado `dlCoversToast` passa a `DownloadCoversFeedback`; cor por tom (emerald / `bg-amber-500/15 text-amber-300` / `bg-destructive/20 text-destructive`); some em 3 s no sucesso e 15 s no aviso/erro; timer em `useRef`, limpo no proximo clique.
+- `CHANGELOG.md` `[Unreleased]` / `### Fixed`: entrada nova (sem bump, pelo manual).
+
+## Validacao
+
+- `python pipeline.py ... build --bug TASK-0061` -> exit 0 (build:server + `tsc` + `renderer:typecheck`).
+- `node --test tests/unit/downloadAllCovers.test.cjs tests/unit/downloadCoversFeedback.test.cjs tests/unit/auroraCutTransfers.test.cjs` (em `src/electron-app`) -> `tests 18, pass 18, fail 0` (recusado -> `{ok:true, uploaded:0, skipped:0, errors:1}`; `errors: 2` -> texto com "2 jogos ficaram sem imagem" e sem "Atualize os dados no Aurora").
+- Mutacao: no `.js` compilado, `if (failed)` -> `if (false)` (jogo recusado volta a `skipped`) -> o caso "console que recusa o envio..." falha (`pass 2, fail 1`); restaurado -> `pass 3`.
+- `npm --prefix src/electron-app run test:safety` -> exit 0, `tests 806, pass 806, fail 0`.
+- Tela com console real: nao ha console nesta maquina; fica no roteiro E2E ("falta para close" do dono).
+
+## Estado
+
+Feito: codigo, testes, CHANGELOG e validacao individual (acima). Falta: nada desta task. Proximo passo: `entregar --bug TASK-0061` (abre a revisao do codigo).
