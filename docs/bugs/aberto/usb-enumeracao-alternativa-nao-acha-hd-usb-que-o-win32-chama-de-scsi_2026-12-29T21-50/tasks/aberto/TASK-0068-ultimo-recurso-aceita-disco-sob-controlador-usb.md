@@ -56,3 +56,30 @@ Controle: com o filtro antigo o caso 1 falha (rode o teste na base antes de apli
 ## Observacoes
 
 - A linha do último recurso grava `IsSystem = $false` e `DriveType = 'Removable'` fixos. Com o HD UASP passando a entrar por aqui, um HD USB com Windows instalado (Windows To Go) seria linha sem `IsSystem`. Sem cenário concreto medido; não é deste item.
+
+## Nota ao plano (dev, 2027-01-01): o código desmentiu o plano
+
+O plano supunha que o resto do último recurso funciona e que só o filtro `InterfaceType` tirava o HD da lista. Medido na máquina (somente leitura, pendrive de teste `247700023090` plugado, `E:`, `InterfaceType = USB`): **o último recurso não devolve linha nenhuma hoje, nem a do pendrive**, porque a consulta de partições usa um escape que o WMI não aceita.
+
+- `ENUMERATE_USB_SCRIPT` da base, extraído do `.ts` e rodado com só `function Get-Disk {}` como stub (`sonda.cjs`; scripts da medição em `C:\projects\.pg-xbox360\reports\TASK-0068-dev\`) -> `rc=0`, `[]`, com o pendrive USB montado em `E:`.
+- `$safeId = $disk.DeviceID -replace '\\','\\'` transforma `\\.\PHYSICALDRIVE2` em `\\\\.\\PHYSICALDRIVE2`. `Get-CimInstance -Query "ASSOCIATORS OF {Win32_DiskDrive.DeviceID='<id>'} WHERE AssocClass=Win32_DiskDriveToDiskPartition"` (`assoc2.ps1`/`assoc3.ps1`, Windows 11 Pro 10.0.26300):
+  - id cru, aspas simples -> 1 partição (`Disk #2, Partition #0`), lógico `E:`;
+  - id escapado, aspas simples (o do script) -> erro `Não encontrado` (HRESULT 0x80041002);
+  - id escapado, aspas duplas -> 1 partição (o WMI só processa escape dentro de aspas duplas);
+  - `Get-WmiObject` com o id cru e aspas simples -> 1 (as duas pilhas WMI concordam);
+  - `Get-CimAssociatedInstance -InputObject $disk -ResultClassName Win32_DiskPartition` -> 1.
+- A linha existe desde `071bbdf9` (2026-07-02, "atualizações"), e não há medição de que tenha funcionado. `grep "ASSOCIATORS OF"` em `src/`: só estas duas consultas. A de `Win32_DiskPartition` (`Disk #2, Partition #0`, sem barra) funciona como está.
+- Consequência para a demanda: a medição de 2026-12-29 (`[]` com o HD UASP) tinha duas causas, o filtro e o escape. Só com o filtro novo o HD real continuaria fora. O critério da demanda ("o HD USB com `InterfaceType` = `SCSI` aparece pelo último recurso") exige as duas correções, que estão no mesmo bloco e no mesmo arquivo reservado: **o escape entra nesta task** (tirar o `-replace '\\','\\'`, manter aspas simples e o id cru). Não é achado lateral: sem ele, a task não cumpre o objetivo.
+- Efeito além do HD UASP: o pendrive com `InterfaceType = USB` também volta a aparecer pelo último recurso, como o código sempre pretendeu (o plano e a revisão do plano já analisaram esta linha como se funcionasse: `DiskNumber = -1` -> `planRevalidationRetry` `physical`; `assessDeviceSafety` barra a letra do Windows; os formatadores reconferem pelo `Get-Disk`).
+
+Medido também (responde ao "não medido" do plano): `Win32_USBControllerDevice` real -> 23 entradas, e as 23 aparecem **com a mesma caixa** em `Win32_PnPEntity.PNPDeviceID`. O disco do pendrive, `USBSTOR\DISK&VEN_&PROD_USB_DISK_2.0&REV_PMAP\270039F46C714702&0` (neto do controlador: `USB\VID_13FE&PID_4300\...` -> disco), **está na lista**. O nó de disco sob um dispositivo USB entra na árvore, que é a posição do `SCSI\DISK&...` do UASP (filho do `USB\VID_...` com `UASPStor`). Os NVMe (`SCSI\DISK&VEN_NVME...`) não estão.
+
+## Estado
+
+- Feito: análise (acima); teste novo `src/electron-app/tests/unit/usbWin32FallbackUasp.test.cjs` escrito; contraprova na base (build do helper verde sobre a base, `node --test --test-reporter=tap tests/unit/usbWin32FallbackUasp.test.cjs`): `not ok 1` (caso 1: `E:\ ausente`, a saída só traz o `F:\` do pendrive USBSTOR) e `ok 2` (caso 3), `# pass 1 # fail 1`.
+- Falta:
+  1. `windowsUsbDeviceService.ts::ENUMERATE_USB_SCRIPT`, último recurso: a consulta `$usbTree`, o filtro `InterfaceType -eq 'USB' -or ($_.PNPDeviceID -and $usbTree -contains [string]$_.PNPDeviceID)` e o `$safeId` sem o `-replace '\\','\\'`.
+  2. O stub de `-Query` do teste passa a responder só ao id cru (`DeviceID='\\.\PHYSICALDRIVEn'`), como o WMI real: o escape antigo volta a quebrar o teste.
+  3. `CHANGELOG.md` `[Unreleased]` / `### Fixed`.
+  4. Validação: build do helper, `test:safety`, a sonda com o CIM real (com o fix: o pendrive aparece, os NVMe não, `usbTree` > 0 e NVMe `na_arvore=False`; e uma variante da cópia sem o ramo `InterfaceType`, que prova que só a árvore já aceita o disco USB real e recusa os NVMe).
+- Próximo passo: item 1.
