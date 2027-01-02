@@ -18,6 +18,12 @@ var goTechnicalLeakRE = regexp.MustCompile(
 		`\b(?:Access\s+is\s+denied|permission\s+denied|not\s+enough\s+space|cannot\s+find\s+the\s+file|no\s+such\s+file)\b)`,
 )
 
+// ftpAuthCodeRE / httpAuthCodeRE match the auth status codes only as a standalone number, so a
+// file name in hex or a Title ID ("F2A1B5309C", "555308B6") never reads as a refused password or
+// download. [[xbox-one-series-mensagens-proprias-do-preparo-nunca-chegam-a-tela_2026-12-29T17-55]]
+var ftpAuthCodeRE = regexp.MustCompile(`\b530\b`)
+var httpAuthCodeRE = regexp.MustCompile(`\b(?:401|403)\b`)
+
 // installDiscNumberRE reads N from "... do Disco N em Content/..." (companion_content.go::requireInstallContent).
 var installDiscNumberRE = regexp.MustCompile(`(?i)\bdo Disco (\d+) em Content/`)
 
@@ -118,7 +124,7 @@ func FormatErrorForUser(raw string) string {
 	}
 
 	// 4. FTP / Console connection
-	if strings.Contains(lower, "530") || strings.Contains(lower, "login incorrect") {
+	if ftpAuthCodeRE.MatchString(msg) || strings.Contains(lower, "login incorrect") {
 		return "O Xbox 360 recusou o usuário ou a senha da conexão. Confira na Aurora do videogame e em “Configurações” se o usuário e a senha estão corretos."
 	}
 	if strings.Contains(lower, "ftp connect:") ||
@@ -136,7 +142,7 @@ func FormatErrorForUser(raw string) string {
 	if strings.Contains(lower, "minerva sem fontes ativas") {
 		return "Este jogo não tem fontes disponíveis no servidor Minerva no momento (sem seeders ativos). Tente escolher outra versão do jogo na lista ou tente novamente mais tarde."
 	}
-	if strings.Contains(lower, "401") || strings.Contains(lower, "403") || strings.Contains(lower, "unauthorized") {
+	if httpAuthCodeRE.MatchString(msg) || strings.Contains(lower, "unauthorized") {
 		// O app loga sozinho com a conta compartilhada do Internet Archive: o cliente
 		// nunca deve ser mandado criar conta (decisao do dono, chamado #541).
 		return "O servidor onde este jogo está hospedado recusou o download agora. Não precisa criar conta nem fazer login. Tente novamente em alguns minutos ou escolha outra versão do jogo na lista."

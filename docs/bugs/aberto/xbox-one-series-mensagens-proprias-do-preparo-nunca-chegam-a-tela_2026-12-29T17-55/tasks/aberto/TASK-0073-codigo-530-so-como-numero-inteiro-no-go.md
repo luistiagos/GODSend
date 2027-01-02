@@ -50,3 +50,19 @@ contêm 530.
 
 - Offline: `go test -count=1 ./app/` em `src/server`, e a suíte inteira `go test -count=1 ./...` sem `fail` novo.
 - Regressão: `TestLogStatusTranslatesErrorForQueue` e os testes de release incompleta continuam verdes.
+
+## Correcao (pipeline 20270101-2216, rodada 1)
+
+- `src/server/app/user_error.go`: variaveis novas `ftpAuthCodeRE` (`\b530\b`) e `httpAuthCodeRE` (`\b(?:401|403)\b`) ao lado de `goTechnicalLeakRE` (intocada); `FormatErrorForUser` usa as duas no lugar dos tres `strings.Contains` de numero.
+- `src/server/app/user_error_test.go::TestFormatErrorForUserAuthCodesOnlyAsWholeNumber`: os 7 casos do plano.
+
+## Validacao
+
+- `cd src/server && go test -count=1 ./app/` -> `ok godsend/app 2.812s`.
+- `go test -count=1 ./...` -> todos `ok` (nenhuma linha fora de `ok`/`no test files`).
+- Contraprova: com os `strings.Contains` de volta (sed temporario, arquivo restaurado), `go test -run AuthCodesOnly ./app/` teve 3 erros `must not contain` (F2A1B5309C->senha, 555308B6->senha, 14013->recusado).
+- Build do helper: ver `## Estado`.
+
+## Estado
+
+- Feito: codigo, teste, CHANGELOG, validacao Go. Proximo: `build --bug TASK-0073` e `entregar --bug TASK-0073`.

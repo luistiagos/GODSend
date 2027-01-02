@@ -206,3 +206,34 @@ func TestLoadOrCreateInstallID(t *testing.T) {
 		t.Fatalf("expected env override install ID, got %q", envID)
 	}
 }
+
+// Auth status codes count only as a standalone number, never inside a hex file name or Title ID.
+// [[xbox-one-series-mensagens-proprias-do-preparo-nunca-chegam-a-tela_2026-12-29T17-55]]
+func TestFormatErrorForUserAuthCodesOnlyAsWholeNumber(t *testing.T) {
+	const senha = "recusou o usuário ou a senha"
+	const recusado = "recusou o download"
+	cases := []struct {
+		raw       string
+		want      string
+		forbidden []string
+	}{
+		{"FTP upload: STOR F2A1B5309C: 426 Connection interrupted", "Não foi possível enviar o jogo para o seu Xbox 360", []string{senha}},
+		{"530 Login incorrect", senha, nil},
+		{"ftp: 530 not logged in", senha, nil},
+		{"Title 555308B6 falhou: arquivo ausente", "", []string{senha, recusado}},
+		{"arquivo 14013 ausente", "", []string{recusado}},
+		{"HTTP 401", recusado, nil},
+		{"status 403", recusado, nil},
+	}
+	for _, tc := range cases {
+		got := FormatErrorForUser(tc.raw)
+		if tc.want != "" && !strings.Contains(got, tc.want) {
+			t.Errorf("%q: want %q in %q", tc.raw, tc.want, got)
+		}
+		for _, f := range tc.forbidden {
+			if strings.Contains(got, f) {
+				t.Errorf("%q: must not contain %q, got %q", tc.raw, f, got)
+			}
+		}
+	}
+}
