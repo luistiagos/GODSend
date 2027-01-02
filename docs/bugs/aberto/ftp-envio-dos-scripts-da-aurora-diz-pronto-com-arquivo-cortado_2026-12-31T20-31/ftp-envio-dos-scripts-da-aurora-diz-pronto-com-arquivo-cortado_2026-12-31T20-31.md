@@ -1,6 +1,6 @@
 ---
 fecha_por: dono
-tasks: [TASK-0060]
+tasks: [TASK-0060, TASK-0076]
 ---
 
 # Bug: o envio dos scripts da Aurora por FTP diz "pronto" com os arquivos cortados
