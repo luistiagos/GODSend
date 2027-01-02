@@ -137,3 +137,41 @@ Feito: codigo, testes, CHANGELOG e validacao individual (acima). Falta: nada des
 ## Observacoes
 
 - Nenhum achado lateral.
+
+## Revisao (rodada 1)
+
+**Resultado:** aprovada — o `size` em 3 estados e o `/ftp/delete` depois do envio recusado fazem o que a task pede (sonda: 2a rodada reenvia os 3; `GL` com `421` fica intacto), sem regressao nos fluxos vizinhos; so achados menores.
+
+### Achados
+- **menor** `src/electron-app/tests/unit/downloadAllCovers.test.cjs` — nenhum caso fixa o ramo `ok` com tamanho `0` -> `absent` (item 1 do "O que mudar"). O codigo esta certo (sonda S3: os 3 com `size` 0 e console cheio sao enviados e apagados), mas o mutante `r1_zero_vira_unknown` (`n > 0 ? "present" : "unknown"`) passa nos 7 casos. Com ele, um `.asset` de 0 byte (que a versao anterior reenviava) viraria `unknown`: nunca reenviado e contado em `errors` a cada clique. Sugestao para uma proxima mexida: caso com `{ [GC]: 0, [BK]: 0, [GL]: 0 }` -> 3 envios (e 3 `/ftp/delete` com o console cheio). Nao reprova.
+- **menor** `src/electron-app/ipc/auroraAssetHandlers.ts:859-872` — quando o `/ftp/batch` do envio volta sem `results` (backend com 400 ou resposta que nao e JSON: o envio nem rodou), o handler chama `/ftp/delete` para um arquivo que nao mandou e escreve `[WARN] ... could not remove the incomplete GC....asset: 550 File not found` (sonda S11). So uma linha de log enganosa; nada e apagado (o `size` tinha dado 550). Nao reprova.
+
+### O que rodou
+- `python "C:\projects\pipeline-global\skill\scripts\pipeline.py" --projeto "C:\projects\Downloader-XBOX360-XEX-HDD-Games" build --bug TASK-0062` -> `exit=0` (`godsend.exe`, `godsend-windows-x64.exe`, `godsend-windows-ia32.exe` verificados; `tsc`; `renderer:typecheck`).
+- `node --test tests/unit/downloadAllCovers.test.cjs tests/unit/downloadCoversFeedback.test.cjs tests/unit/auroraCutTransfers.test.cjs` (em `src/electron-app`) -> `tests 22, pass 22, fail 0`.
+- `npm --prefix src/electron-app run test:safety` -> `exit=0`, `tests 818, pass 818, fail 0`.
+- Harness do roteiro: `node C:\projects\.pg-xbox360\reports\TASK-0062-revisao\baixar_capas_roteiro.cjs <lane>\src\electron-app` (copia do harness do dev; conferidas as 3 mudancas do `## Roteiro E2E`: `remove` do lote -> `550 No such directory` sem apagar, `/ftp/delete` apaga do console simulado, `envios` contado pelas operacoes `upload_base64` e zerado a cada rodada) -> 1a `{"ok":true,"uploaded":0,"skipped":0,"errors":1} envios: 3 console: {}`; 2a `envios: 3 console: {}`.
+- Sonda `C:\projects\.pg-xbox360\reports\TASK-0062-revisao\sonda.cjs` (13 cenarios, console simulado que guarda o tamanho de cada arquivo). Base = `git show origin/main:src/electron-app/ipc/auroraAssetHandlers.ts` (2babf260) transpilado so para a sonda; lane = HEAD transpilado e o `.js` do build do helper (saida identica, `saida_lane.txt` = `saida_build.txt`). Saidas em `saida_base.txt` / `saida_lane.txt`:
+  - S1 (console cheio; 2a rodada com espaco livre): base 1a `errors: 1`, console com os 3 `.asset` de 2048; 2a `skipped: 1`, `envios=[]` (o sintoma). Lane 1a `deletes` = GC, BK, GL, console `{}`; 2a `{"uploaded":1,...}`, console com os 3 de 4096.
+  - S2b (`GL` existe com 8192, icone+banner, mas `size` responde `421 Timeout`; espaco livre): base regrava o `GL` com 4096 (so o icone: banner apagado); lane nao envia nem apaga o `GL` (continua 8192), envia GC/BK, `errors: 1`.
+  - S2 (`GL` 421, GC/BK 550, cheio): lane envia e apaga so GC/BK; log `could not check icon on the console; not sending it.` e `missing: cover, background`.
+  - S3 (`size` ok 0 nos 3, cheio): lane envia e apaga os 3.
+  - S4 (`/ftp/delete` responde `{state:"Error"}`) e S5 (`/ftp/delete` rejeita, 2 jogos): sem excecao, `errors` 1 e 2, `[WARN] ... could not remove ...` no log; o 2o jogo e processado.
+  - S6 (todo op com `FTP connect ... failed`): lane `errors: 1` sem buscar imagem nem enviar (base buscava as 3).
+  - S7 (`/ftp/batch` do `size` sem `results`): lane `errors: 1`, nada enviado.
+  - S8 (`GL` com `size` -1, GC/BK presentes): `unknown`, nada enviado, `errors: 1` (na Aurora do repo, -1 so sai para arquivo de 4.294.967.295 bytes: doc descartado `ftp-listagem-omite-arquivo-de-2-gib-ou-mais-investigacao_2026-12-30T23-57`).
+  - S9 (GC presente, BK/GL 550, cheio): apaga so BK e GL; GC intacto.
+  - S10 (jogo A com as 3 presentes + jogo B vazio, cheio): `skipped: 1, errors: 1`; `deletes` so nos caminhos do jogo B.
+  - S12 (`GL` 421 e nenhuma imagem na internet): lane `errors: 1, skipped: 0` (base `skipped: 1`). S13 (so `GL` 550, livre): `uploaded: 1`.
+- Mutacao (`C:\projects\.pg-xbox360\reports\TASK-0062-revisao\mutantes.cjs`, mutantes gerados do `.js` do build, rodados com a copia do teste do dev em `reports\TASK-0062-harness`, que difere do teste da lane so no caminho do `.js`): `r3_apaga_tambem_no_sucesso` -> `pass 5, fail 2`; `r4_unknown_entra_em_missing` -> `pass 5, fail 2`; `r1_zero_vira_unknown` -> `pass 7, fail 0` (achado menor acima); `r2_550_sem_ancora` -> `pass 7, fail 0` (sem cenario: o erro do goftp comeca pelo codigo). Os 4 mutantes do dev, reconferidos (diff de cada um contra o `.js` do build = 1 linha): `m1_sem_delete` 6/1, `m2_remove_do_lote` 6/1, `m3_has_antigo` 5/2, `m4_failed_false` 5/2, como o `## Validacao` diz.
+
+### Regressao conferida
+- Jogo com as 3 imagens presentes continua pulado, sem envio nem exclusao: caso "as 3 imagens presentes" e sonda S10.
+- Editor individual (`xbox:upload-asset-to-console`): fora do diff; `auroraCutTransfers.test.cjs` (7 casos) pass.
+- Contagem e tela da TASK-0061: os 3 casos antigos do `downloadAllCovers.test.cjs` e os 8 do `downloadCoversFeedback.test.cjs` pass. O retorno `{ ok, uploaded, skipped, errors }` nao mudou; chamador unico `preload.ts:72` -> `LibraryPage.tsx:2569`, com o botao travado por `dlCoversBusy` (2562, 2672), entao duas rodadas nao correm juntas.
+- 550 do `size` nao e o falso `550 No such directory` do `DELE` absoluto: o `size` do lote manda `SIZE` com caminho absoluto (`manager.go::runBatchOps` -> `client.go::ftpFileSize` -> `conn.FileSize`), e um console real ja respondeu `213 -1262084096` a `SIZE /<drive>/Content/...` absoluto (erro 17988, `client.go::UploadFile` da 2.12.166; doc `ftp-arquivo-de-2-gib-ou-mais-e-dado-como-incompleto-porque-o-size-volta-negativo_2026-12-30T15-40`). Arquivo ausente responde `550 File not found` (doc descartado acima). Entao o `/ftp/delete` so vem depois de um 550 de arquivo ausente de verdade.
+- `/ftp/delete`: `handlers_ftp_manager.go::handleFTPDelete` -> `Manager.Delete` (CWD no pai + `DELE` do nome; `{state:"ok"}` ou `jsonError` `{state:"Error", message}`). Se o `DELE` falha, `removeDirRecursive` -> `ChangeDir` num arquivo falha -> `RemoveDirRecur` (jlaffaye/ftp v0.2.0, `ftp.go:1012`) retorna no mesmo `ChangeDir`: nada e apagado. `backendPost` resolve o JSON em qualquer status e rejeita so em rede/timeout: o `try/catch` cobre (sonda S5; e o 1o caso antigo do teste, sem `ftpDelete` no mock, passa pelo `throw "rota inesperada"` e segue com `errors: 1`).
+- Semaforo do FTP: o `/ftp/delete` pega a conexao por `Manager.connect` -> `ConnectToXboxFTP` (espera o semaforo do IP) so depois de o `/ftp/batch` do envio devolver, e o `QuitConn` do lote ja liberou o IP (`client.go:89-97`): em sequencia, sem travar.
+- Dado de versao anterior: `.asset` com 0 byte chega como `{ok:true, data:0}` (o `Data interface{}` com `omitempty` de `BatchResult` nao omite um `int64(0)`: `encoding/json::isEmptyValue` -> `reflect.Value.IsZero` de `Interface` = `IsNil`, Go 1.26.6) e vira `absent`, como antes (reenviado). Imagem cortada com tamanho > 0 de versao anterior continua pulada: limite (a), registrado no CHANGELOG.
+- Sem mudanca no Go nem em rota/IPC/servico (diff: `CHANGELOG.md`, o handler, o teste e a task): doc-sync nao se aplica; versao nao subiu (manual, secao Dev); entrada em `## [Unreleased]` / `### Fixed` com causa, correcao, limites e contorno.
+- `test:safety` 818/0 (nenhum `fail`).
