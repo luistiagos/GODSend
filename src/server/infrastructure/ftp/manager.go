@@ -1127,8 +1127,18 @@ func (m *Manager) doUploadScripts(ip, scriptsDir, remotePath, serverIP, serverPo
 					j.Error = fmt.Sprintf("open %s: %v", entry.Name(), err)
 					return
 				}
-				err = c.Stor(remotePath+"/"+entry.Name(), f)
+				// The 226 does not prove the whole file was kept, so confirm the size; the Stor
+				// error stays raw on purpose (the 550 the console gives must reach j.Error)
+				// [[ftp-envio-dos-scripts-da-aurora-diz-pronto-com-arquivo-cortado_2026-12-31T20-31]].
+				var info os.FileInfo
+				info, err = f.Stat()
+				if err == nil {
+					err = c.Stor(remotePath+"/"+entry.Name(), f)
+				}
 				f.Close()
+				if err == nil {
+					err = m.confirmStored(c, remotePath+"/"+entry.Name(), info.Size())
+				}
 				if err != nil {
 					j.State = JobError
 					j.Error = fmt.Sprintf("upload %s: %v", entry.Name(), err)
@@ -1167,7 +1177,12 @@ func (m *Manager) uploadPatchedStateLua(c *goftp.ServerConn, localPath, remotePa
 		content = strings.Join(lines, "\n")
 	}
 
-	return c.Stor(remotePath, strings.NewReader(content))
+	// The patch changes the size: confirm what was sent, not the local file
+	// [[ftp-envio-dos-scripts-da-aurora-diz-pronto-com-arquivo-cortado_2026-12-31T20-31]].
+	if err := c.Stor(remotePath, strings.NewReader(content)); err != nil {
+		return err
+	}
+	return m.confirmStored(c, remotePath, int64(len(content)))
 }
 
 // ── Internal directory helpers ────────────────────────────────────────
@@ -1495,7 +1510,7 @@ func (m *Manager) uploadDirSimple(c *goftp.ServerConn, localDir, remoteDir strin
 	MkdirAll(c, remoteDir)
 	return filepath.Walk(localDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
-			return nil
+			return err
 		}
 		rel, _ := filepath.Rel(localDir, path)
 		rel = strings.ReplaceAll(rel, "\\", "/")
@@ -1509,7 +1524,12 @@ func (m *Manager) uploadDirSimple(c *goftp.ServerConn, localDir, remoteDir strin
 			return err
 		}
 		defer f.Close()
-		return c.Stor(remote, f)
+		// Raw Stor error, then the stored size
+		// [[ftp-envio-dos-scripts-da-aurora-diz-pronto-com-arquivo-cortado_2026-12-31T20-31]].
+		if err := c.Stor(remote, f); err != nil {
+			return err
+		}
+		return m.confirmStored(c, remote, info.Size())
 	})
 }
 
