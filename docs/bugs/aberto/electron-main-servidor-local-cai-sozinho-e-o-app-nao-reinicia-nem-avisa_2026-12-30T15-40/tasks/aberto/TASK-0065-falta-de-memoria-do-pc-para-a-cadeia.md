@@ -116,6 +116,7 @@ Rodada 2 (depois da revisao 1):
   `pt-BR 8 nao reconhecido` e `pt-BR 14 nao reconhecido` (en-US, 1450 e 1455 passam).
 - `python pipeline.py ... build --bug TASK-0065`: rc=0 (build:server + tsc + renderer:typecheck).
 
+## Revisao (rodada 1)
 
 **Resultado:** reprovada — 1450, 1451, 1452 e 1455 (pt e en) e 8/14 em inglês param a cadeia com a frase de memória, mas
 8 e 14 no texto que o Windows em português produz não são reconhecidos e continuam virando "internet"; o teste passa com
@@ -187,6 +188,56 @@ um texto pt que o Windows não produz.
   `ErrLocalStaging`: só `fallback.go` (`isLocalStorageHalt`, `haltOnLocalStorageFailure`).
 - Fila do renderer: a frase sai igual de `formatErrorForUser(area: "queue")` (sonda node acima).
 - T3 da suíte: `go test -count=1 ./...` rc 0.
+
+## Revisao (rodada 2)
+
+**Resultado:** aprovada — o bloqueante da rodada 1 foi corrigido: 8 e 14 no texto real do Windows pt-BR agora param a
+cadeia com a frase de memória, e o teste novo, que lê o texto do próprio Windows, derruba os fragmentos antigos.
+
+### Achados
+
+- Bloqueante da rodada 1 (`local_resilient.go`, 8/14 em pt-BR): **corrigido**. `local_resilient.go:338-341` troca o
+  fragmento inventado por `recursos de memória disponíveis suficientes` (8) e `recursos de memória insuficientes` (14),
+  com e sem acento. Os textos são comparados em minúsculas, como os outros, e casam os textos medidos na rodada 1.
+  `local_resilient_test.go:59-62` usa os literais do Windows pt-BR (e o 14 em inglês). O novo
+  `system_resources_windows_test.go::TestSystemResourcesErrorMatchesWindowsText` lê `syscall.FormatMessage` em 0x0409 e
+  0x0416 para 8, 14, 1450 e 1455. O sufixo `_windows` no nome do arquivo o restringe ao Windows, onde `FormatMessage`
+  existe, e o teste pula o idioma que não está instalado. Nesta máquina ele roda os dois. O `CHANGELOG.md` ("8/14, em
+  inglês e pt-BR") agora é verdade.
+- **menor** (doc, já resolvido nesta rodada): o commit `af33c70c` apagou o título `## Revisao (rodada 1)`, e o texto da
+  rodada 1 ficou sem título, dentro de `## Validacao`. Restaurei o título neste commit (só o corpo da task). No
+  `## Correcao`, o título `### Rodada 2 — reprovada: ...` descreve a correção feita depois da rodada 1 reprovada, não uma
+  reprovação nova.
+
+### O que rodou
+
+- `go test -count=1 ./services/pipeline/ ./app/` em `src/server` (validação) -> `ok godsend/services/pipeline 18.347s`,
+  `ok godsend/app 2.326s`, rc 0. O mesmo com
+  `-run 'SystemResources|LikelyLocalStorage|DoNotOverlap|LocalStaging|FallbackUserMessage|MatchesWindowsText' -v` -> 7
+  PASS, inclusive `TestSystemResourcesErrorMatchesWindowsText`, sem SKIP e sem linha "sem texto" (en-US e pt-BR
+  presentes). Saídas em `C:\projects\.pg-xbox360\reports\TASK-0065-revisao\r2-validacao-go-test.txt` e `r2-validacao-v.txt`.
+- `python pipeline.py ... build --bug TASK-0065` -> rc 0 (`r2-build.txt`).
+- `go test -count=1 ./...` em `src/server` -> 15 pacotes `ok`, rc 0 (`r2-go-test-all.txt`).
+- Sonda da rodada 1 (`zz_probe_revisao_test.go`, `TestProbeRevisaoTask0065`) numa cópia nova da HEAD `af33c70c` (`head2\`,
+  via `git archive`) -> `halt=true` com a frase de memória em 8, 14, 1450, 1451, 1452 e 1455, nas três versões (go, pt-BR,
+  en-US). 1453/1454 seguem `halt=false`: fora da task, como na Observação (`r2-sonda-head.txt`).
+- Contraprova (`contraprova2\`: HEAD com o `local_resilient.go` de `e2e877b9`, o dos fragmentos antigos):
+  `go test -count=1 -run 'TestSystemResourcesErrorMatchesWindowsText|TestSystemResourcesErrorHaltsChainAsLocalStaging|TestLocalStagingMessageForSystemResources|TestExtractionErrorClassificationsDoNotOverlap' -v ./services/pipeline/`
+  -> rc 1, os 4 em FAIL. O do Windows acusa exatamente `pt-BR 8 nao reconhecido: "Não há recursos de memória disponíveis
+  suficientes para processar este comando.\r\n"` e `pt-BR 14 nao reconhecido: "Recursos de memória insuficientes
+  disponíveis para concluir a operação.\r\n"`, então o teste novo pega o defeito da rodada 1 (`r2-contraprova.txt`).
+- `node probe-renderer.mjs head2\...\fallback.go` (cópia do `userFriendlyError.ts` da HEAD) -> `IGUAL`. `fallback.go` e
+  `src/electron-app` não mudaram no delta (`git diff e2e877b9..HEAD --quiet`).
+
+### Regressao conferida
+
+- Falso positivo dos fragmentos novos: no `src` só aparecem no predicado e nos testes (`grep -i "recursos de mem"`). São
+  textos de falta de memória do Windows, e erro de rede continua saindo antes do embrulho (`isNetworkError`, sem mudança).
+- O delta não toca `fallback.go`, `isLikelyLocalDeviceError`, `classifyLocalStorageFailure` nem os chamadores: a
+  regressão da rodada 1 (fluxos fora da cadeia iguais à base, integridade, disco cheio, rede, repetição no modo local)
+  continua valendo.
+- origin/main andou para `673b3572` depois da base da lane (`7fa86bd6`), mas só em `src/server/infrastructure/ftp/`
+  (TASK-0060; `git diff --stat 7fa86bd6 origin/main -- src/server`): nada encosta no pipeline nem em `app/`.
 
 ## Observacoes
 
