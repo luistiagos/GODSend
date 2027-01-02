@@ -423,3 +423,25 @@ test("paradas do orquestrador do preparo Xbox One/Series (depois do script) dao 
     assert.equal(formatErrorForUser(msg, ctx), msg, "a tela Jogos Instalados traduz de novo o que o IPC ja traduziu");
   }
 });
+
+// [[ftp-envio-dos-scripts-da-aurora-para-em-could-not-create-file-investigacao_2026-12-30T15-40]]
+test("o 550 dos scripts com o sufixo da pasta de destino vira mensagem propria, nao a de rede", () => {
+  const network = formatErrorForUser('upload GODSend.ini: 550 "Could not create file"', { area: "ftp" });
+  assert.match(network, /pela rede/);
+  const cases = [
+    ['upload GODSend.ini: 550 "Could not create file" [destino: pasta nao existe; unidades: Usb0]', /pasta da Aurora não foi encontrada no HD do console nem no pendrive/],
+    ['upload GODSend.ini: 550 "Could not create file" [destino: pasta existe; unidades: Hdd1, Usb0]', /não deixou gravar os arquivos da loja na pasta da Aurora/],
+    [
+      'upload GODSend.ini: 550 "Could not create file" [destino: pasta nao existe; unidades: Usb0] | nova tentativa em /Usb0/Aurora/User/Scripts/Utility/GODSend: upload GODSend.ini: 550 "Could not create file" [destino: pasta existe; unidades: Usb0]',
+      /não deixou gravar os arquivos da loja/,
+    ],
+  ];
+  for (const [raw, expected] of cases) {
+    const msg = formatErrorForUser(raw, { area: "ftp" });
+    assert.match(msg, expected, raw);
+    assert.notEqual(msg, network);
+    assert.equal(hasTechnicalErrorLeak(msg), false, msg);
+    // SettingsPage.tsx::handleFtpUpload formats the handler's text once more.
+    assert.equal(formatErrorForUser(msg, { area: "ftp" }), msg);
+  }
+});

@@ -15,12 +15,15 @@ const {
   sanitizeFtpTestLogForTelemetry,
   selectXboxCandidateFromScan,
 } = require("../../infrastructure/xboxFtpDiscovery.js");
+const realAuroraPathHelper = require("../../services/auroraPathHelper.js");
 
 // Loads the compiled handler with backend/net/telemetry optionally replaced.
 function createFtpHandlersHarness({
   postReply,
   jobStates = [],
   jobError = "",
+  jobsById = null,
+  discoverAuroraRoot = null,
   netMock = null,
   localIp = "192.168.0.15",
 } = {}) {
@@ -28,6 +31,8 @@ function createFtpHandlersHarness({
   const reports = [];
   const events = [];
   const debugLines = [];
+  const configWrites = [];
+  const discoverCalls = [];
   let polls = 0;
   const mocks = {
     os: {
@@ -41,6 +46,7 @@ function createFtpHandlersHarness({
       getConfiguredFtpPassword: () => "xboxftp",
       getConfiguredFtpScriptsPath: () => "/Hdd1/Aurora/User/Scripts/Utility/GODSend",
       getConfiguredServerPort: () => 8097,
+      writeConfig: (partial) => { configWrites.push(partial); return partial; },
     },
     "../infrastructure/serverLog": { appendAppEvent: (...args) => events.push(args) },
     "../infrastructure/fileSystem": { getAuroraScriptsPath: () => "C:\\app\\aurora-scripts" },
@@ -50,13 +56,25 @@ function createFtpHandlersHarness({
         webContents: { send: (ch, line) => { if (ch === "godsend-ftp-debug") debugLines.push(line); } },
       }),
     },
-    "../services/auroraPathHelper": {},
+    "../services/auroraPathHelper": {
+      xboxAuroraRoot: realAuroraPathHelper.xboxAuroraRoot,
+      xboxAuroraMediaDir: realAuroraPathHelper.xboxAuroraMediaDir,
+      discoverAuroraRoot: async (ip) => {
+        discoverCalls.push(ip);
+        if (!discoverAuroraRoot) throw new Error("discoverAuroraRoot not expected");
+        return discoverAuroraRoot(ip);
+      },
+    },
     "../services/auroraLibraryService": {},
     "../infrastructure/telemetry": { reportError: (...args) => reports.push(args) },
     "../infrastructure/backendHttp": {
       backendPost: async (url, body) => postReply(url, body),
       backendGet: async (url) => {
         assert.equal(url, "/ftp/jobs");
+        if (jobsById) {
+          polls++;
+          return JSON.stringify({ ok: true, jobs: Object.entries(jobsById).map(([id, j]) => ({ id: Number(id), ...j })) });
+        }
         const state = jobStates[Math.min(polls++, jobStates.length - 1)];
         const jobs = state ? [{ id: 7, state, error: state === "Error" ? jobError : undefined }] : [];
         return JSON.stringify({ ok: true, jobs });
@@ -75,13 +93,15 @@ function createFtpHandlersHarness({
   loaded._compile(fs.readFileSync(filename, "utf8"), filename);
   loaded.exports.register({ handle: (name, handler) => handlers.set(name, handler) });
   return {
-    upload: () => handlers.get("xbox:ftp-scripts")(null, {}),
+    upload: (payload = {}) => handlers.get("xbox:ftp-scripts")(null, payload),
     ftpTest: (payload) => handlers.get("xbox:ftp-test")(null, payload),
     ftpScan: (subnet) => handlers.get("xbox:ftp-scan")(null, subnet),
     probeFtpHost: loaded.exports.probeFtpHost,
     reports,
     events,
     debugLines,
+    configWrites,
+    discoverCalls,
     polls: () => polls,
   };
 }
@@ -160,6 +180,116 @@ test("xbox:ftp-scripts devolve o motivo e reporta quando o backend nao responde"
   assert.equal(h.polls(), 0);
   assert.equal(h.reports.length, 1);
   assert.match(h.reports[0][3], /ECONNREFUSED/);
+});
+
+// ── xbox:ftp-scripts: Aurora fora do Hdd1 [[ftp-envio-dos-scripts-da-aurora-para-em-could-not-create-file-investigacao_2026-12-30T15-40]]
+
+const MISSING_DEST_ERROR = 'upload GODSend.ini: 550 "Could not create file" [destino: pasta nao existe; unidades: Usb0]';
+const USB_SCRIPTS_PATH = "/Usb0/Aurora/User/Scripts/Utility/GODSend";
+
+// Two upload jobs: the first on the configured path (id 7), the retry (id 8).
+function createRetryHarness({ secondJob, discover }) {
+  const posts = [];
+  const h = createFtpHandlersHarness({
+    postReply: (url, body) => {
+      assert.equal(url, "/ftp/upload-scripts");
+      posts.push(body);
+      return { ok: true, id: 6 + posts.length };
+    },
+    jobsById: { 7: { state: "Error", error: MISSING_DEST_ERROR }, 8: secondJob },
+    discoverAuroraRoot: discover,
+  });
+  return { h, posts };
+}
+
+test("xbox:ftp-scripts com a pasta inexistente envia de novo para a Aurora achada e grava o caminho", async () => {
+  const { h, posts } = createRetryHarness({ secondJob: { state: "Ready" }, discover: async () => "/Usb0/Aurora" });
+  const r = await h.upload();
+  assert.equal(r.ok, true);
+  assert.equal(r.remotePath, USB_SCRIPTS_PATH);
+  assert.deepEqual(posts.map((b) => b.remote_path), ["/Hdd1/Aurora/User/Scripts/Utility/GODSend", USB_SCRIPTS_PATH]);
+  assert.deepEqual(h.discoverCalls, ["192.168.18.177"]);
+  assert.deepEqual(h.configWrites, [{ ftpScriptsPath: USB_SCRIPTS_PATH }]);
+  assert.equal(h.reports.length, 0);
+  const line = h.events.map((e) => e[1]).find((l) => l.includes(`upload complete path=${USB_SCRIPTS_PATH}`));
+  assert.ok(line, JSON.stringify(h.events));
+  assert.ok(line.includes(MISSING_DEST_ERROR), line);
+  assert.doesNotMatch(line, /192\.168\.18\.177/);
+});
+
+for (const [name, discover] of [
+  ["sem Aurora achada", async () => null],
+  ["com a Aurora achada na mesma raiz", async () => "/Hdd1/Aurora"],
+  ["com a descoberta falhando", async () => { throw new Error("backend batch failed"); }],
+]) {
+  test(`xbox:ftp-scripts com a pasta inexistente e ${name} falha com o erro cru e a mensagem da pasta`, async () => {
+    const { h, posts } = createRetryHarness({ secondJob: { state: "Ready" }, discover });
+    const r = await h.upload();
+    assert.equal(r.ok, false);
+    assert.equal(posts.length, 1);
+    assert.equal(h.discoverCalls.length, 1);
+    assert.deepEqual(h.configWrites, []);
+    assert.equal(h.reports.length, 1);
+    assert.equal(h.reports[0][3], MISSING_DEST_ERROR);
+    assert.match(h.reports[0][3], /^upload GODSend\.ini: 550/);
+    assert.match(r.error, /pasta da Aurora não foi encontrada/);
+  });
+}
+
+test("xbox:ftp-scripts com o segundo envio falhando reporta os dois erros e nao grava a config", async () => {
+  const secondError = 'upload GODSend.ini: 550 "Could not create file" [destino: pasta existe; unidades: Usb0]';
+  const { h, posts } = createRetryHarness({
+    secondJob: { state: "Error", error: secondError },
+    discover: async () => "/Usb0/Aurora",
+  });
+  const r = await h.upload();
+  assert.equal(r.ok, false);
+  assert.equal(posts.length, 2);
+  assert.deepEqual(h.configWrites, []);
+  assert.equal(h.reports.length, 1);
+  assert.equal(h.reports[0][3], `${MISSING_DEST_ERROR} | nova tentativa em ${USB_SCRIPTS_PATH}: ${secondError}`);
+  assert.match(r.error, /não deixou gravar os arquivos da loja/);
+});
+
+test("xbox:ftp-scripts com o segundo envio lancando excecao mantem o primeiro erro no inicio do reporte", async () => {
+  const posts = [];
+  const h = createFtpHandlersHarness({
+    postReply: (_url, body) => {
+      posts.push(body);
+      if (posts.length === 2) throw new Error("socket hang up");
+      return { ok: true, id: 7 };
+    },
+    jobsById: { 7: { state: "Error", error: MISSING_DEST_ERROR } },
+    discoverAuroraRoot: async () => "/Usb0/Aurora",
+  });
+  const r = await h.upload();
+  assert.equal(r.ok, false);
+  assert.deepEqual(h.configWrites, []);
+  assert.equal(h.reports[0][3], `${MISSING_DEST_ERROR} | nova tentativa em ${USB_SCRIPTS_PATH}: socket hang up`);
+});
+
+test("xbox:ftp-scripts com caminho personalizado sem a pasta Aurora nao reescreve o caminho", async () => {
+  for (const ftpScriptsPath of ["/Hdd1/GODSend", "/Hdd1/AuroraScripts/GODSend"]) {
+    const { h, posts } = createRetryHarness({ secondJob: { state: "Ready" }, discover: async () => "/Usb0/Aurora" });
+    const r = await h.upload({ ftpScriptsPath });
+    assert.equal(r.ok, false, ftpScriptsPath);
+    assert.equal(posts.length, 1);
+    assert.deepEqual(h.discoverCalls, []);
+    assert.match(r.error, /pasta da Aurora não foi encontrada/);
+  }
+});
+
+test("xbox:ftp-scripts com erro sem o sufixo da pasta nao procura a Aurora", async () => {
+  const h = createFtpHandlersHarness({
+    postReply: () => ({ ok: true, id: 7 }),
+    jobStates: ["Error"],
+    jobError: "upload state.lua: 530 Login incorrect",
+    discoverAuroraRoot: async () => "/Usb0/Aurora",
+  });
+  const r = await h.upload();
+  assert.equal(r.ok, false);
+  assert.deepEqual(h.discoverCalls, []);
+  assert.deepEqual(h.configWrites, []);
 });
 
 // ── T1 & T3: xbox:ftp-test differentiates dial vs login vs not_xbox + telemetry

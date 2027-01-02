@@ -503,6 +503,8 @@ export default function SettingsPage({
         ftpPassword,
         ftpScriptsPath: ftpScriptsPath.trim(),
       });
+      // The app may have found the Aurora elsewhere and saved that path.
+      if (r.ok && r.remotePath && r.remotePath !== ftpScriptsPath.trim()) setFtpScriptsPath(r.remotePath);
       setFtpScriptsStatus(
         r.ok
           ? `Scripts enviados com sucesso para ${r.remotePath || "(pasta padrão da Aurora)"}.`

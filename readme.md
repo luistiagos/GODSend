@@ -87,7 +87,7 @@ The Aurora scripts are bundled with the installer. The easiest way to install th
 1. Enable Aurora's FTP server: **Aurora → Settings → Network → Enable FTP**.
 2. In the GODsend app, open **⚙ Settings** → set **Backend server port** (if not using the default) and then scroll to **Xbox connection**.
 3. Enter your **Xbox IP address** and click **FTP Aurora Scripts to Xbox**.
-4. The scripts are uploaded to the path you set (default `Hdd1:\Aurora\User\Scripts\Utility\GODSend\`; on USB FTP often shows `Usb0:\Apps\Aurora\User\Scripts\Utility\GODSend\`), and `state.lua` is patched with your computer’s LAN IP + backend port.
+4. The scripts are uploaded to the path you set (default `Hdd1:\Aurora\User\Scripts\Utility\GODSend\`; on USB FTP often shows `Usb0:\Apps\Aurora\User\Scripts\Utility\GODSend\`), and `state.lua` is patched with your computer’s LAN IP + backend port. If that folder does not exist on the console (for example, Aurora runs from the USB drive), the app looks for the Aurora the console has (one that has been opened at least once), uploads there and saves that path in the field.
 5. Launch **GODsend** from Aurora → Scripts.
 
 Alternatively, copy the `aurora-scripts/` folder to the Xbox manually via FTP, then edit `state.lua` to set `BRAIN_IP` and `PORT`. **Where to find it on disk:** Windows — under the install folder (e.g. `resources\aurora-scripts` next to the app); **macOS** — inside `GODsend.app` → **Show Package Contents** → `Contents/Resources/aurora-scripts`; **Linux (AppImage)** — `resources/aurora-scripts` inside the mounted or extracted image (see [Linux runtime notes](#linux-runtime-notes-different-distros)).

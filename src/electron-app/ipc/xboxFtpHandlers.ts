@@ -16,11 +16,12 @@ import {
   getConfiguredFtpPassword,
   getConfiguredFtpScriptsPath,
   getConfiguredServerPort,
+  writeConfig,
 } from "../services/settingsService";
 import { appendAppEvent } from "../infrastructure/serverLog";
 import { getAuroraScriptsPath } from "../infrastructure/fileSystem";
 import { getMainWindow } from "../app/window";
-import { xboxAuroraMediaDir } from "../services/auroraPathHelper";
+import { discoverAuroraRoot, xboxAuroraMediaDir, xboxAuroraRoot } from "../services/auroraPathHelper";
 import { xboxBuildGameNameMap } from "../services/auroraLibraryService";
 import { backendGet, backendPost } from "../infrastructure/backendHttp";
 import { formatErrorForUser } from "../infrastructure/userFriendlyError";
@@ -204,6 +205,28 @@ async function waitForScriptsJob(jobId: number): Promise<string | null> {
     if (Date.now() >= deadline) return `scripts job ${jobId} still ${job.state} after ${SCRIPTS_JOB_TIMEOUT_MS / 1000}s`;
     await new Promise((res) => setTimeout(res, SCRIPTS_JOB_POLL_MS));
   }
+}
+
+/**
+ * The configured scripts path moved to the Aurora the console really has, or null. Only for a path that
+ * starts at its Aurora root (a custom path without an `Aurora` segment is kept), and only when the Aurora
+ * found is another one. A failed discovery is null: the caller reports the first error
+ * [[ftp-envio-dos-scripts-da-aurora-para-em-could-not-create-file-investigacao_2026-12-30T15-40]].
+ */
+async function scriptsPathOnDiscoveredAurora(xboxIp: string, remotePath: string): Promise<string | null> {
+  const p    = remotePath.replace(/\\/g, "/");
+  const root = xboxAuroraRoot(p);
+  const rest = p.slice(root.length);
+  if (p.slice(0, root.length).toLowerCase() !== root.toLowerCase() || (rest && !rest.startsWith("/"))) return null;
+  let found: string | null;
+  try {
+    found = await discoverAuroraRoot(xboxIp);
+  } catch (err: any) {
+    appendAppEvent("FTP", `upload scripts: Aurora discovery failed: ${scrubIpAddresses(err?.message || String(err))}`);
+    return null;
+  }
+  if (!found || found.toLowerCase() === root.toLowerCase()) return null;
+  return found + rest;
 }
 
 function getLocalIPAddress(): string | null {
@@ -412,18 +435,37 @@ export function register(ipcMain: IpcMain): void {
       return { ok: false, remotePath, error: formatErrorForUser(raw, { area: "ftp" }) };
     };
 
-    try {
-      sendProgress("Uploading scripts via backend...");
+    // null when the scripts arrived, else the technical reason.
+    const uploadTo = async (path: string): Promise<string | null> => {
       const r = await backendPost("/ftp/upload-scripts", {
         ip:          xboxIp,
         scripts_dir: scriptsDir,
-        remote_path: remotePath,
+        remote_path: path,
         server_ip:   pcIp,
         server_port: String(serverPort),
       });
-      if (!r.ok) return fail(r.message || r.error || "Upload failed");
-      const jobError = await waitForScriptsJob(r.id);
-      if (jobError) return fail(jobError);
+      if (!r.ok) return r.message || r.error || "Upload failed";
+      return waitForScriptsJob(r.id);
+    };
+
+    try {
+      sendProgress("Uploading scripts via backend...");
+      const jobError = await uploadTo(remotePath);
+      if (jobError) {
+        // The folder does not exist on the console (suffix from manager.go::scriptsDestDiagnosis): try
+        // once more on the Aurora the console has, e.g. the one on the USB drive
+        // [[ftp-envio-dos-scripts-da-aurora-para-em-could-not-create-file-investigacao_2026-12-30T15-40]].
+        const retryPath = jobError.includes("[destino: pasta nao existe;")
+          ? await scriptsPathOnDiscoveredAurora(xboxIp, remotePath)
+          : null;
+        if (!retryPath) return fail(jobError);
+        const retryError = await uploadTo(retryPath).catch((err: any) => err?.message || String(err));
+        if (retryError) return fail(`${jobError} | nova tentativa em ${retryPath}: ${retryError}`);
+        writeConfig({ ftpScriptsPath: retryPath });
+        sendProgress("Upload complete.");
+        appendAppEvent("FTP", `upload complete path=${retryPath} (Aurora found after: ${jobError})`);
+        return { ok: true, remotePath: retryPath };
+      }
       sendProgress("Upload complete.");
       appendAppEvent("FTP", `upload complete host=${xboxIp} path=${remotePath}`);
       return { ok: true, remotePath };
