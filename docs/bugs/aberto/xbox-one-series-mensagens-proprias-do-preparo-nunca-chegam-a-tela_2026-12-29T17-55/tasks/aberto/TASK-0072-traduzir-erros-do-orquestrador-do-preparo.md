@@ -66,4 +66,24 @@ Simbolos abertos:
 - Chamadores: `ipc/xboxOneSeriesHandlers.ts` (l.87/133, com `driveRoot`) e `renderer/components/UsbGamesPage.tsx::handleRepairXeniaPermissions`
   (traduz de novo, area `drive-maintenance`): a saida precisa ser idempotente. Rotulos reais: botao "Corrigir permissões (Xenia)", tela "Jogos Instalados".
 
-Proximo passo: 3 casos no inicio de `translateXeniaNtfsScriptError` + teste em `tests/unit/userFriendlyError.test.cjs`.
+Feito: os 3 casos e o teste (ver Correcao e Validacao). Proximo passo: `entregar --bug TASK-0072` (abre a revisao do codigo).
+
+## Correção (pipeline 20270101-2216, rodada 1)
+
+- `src/electron-app/infrastructure/userFriendlyError.ts::translateXeniaNtfsScriptError`: tres casos no inicio, pelo comeco estavel
+  da frase (nunca pelos `reasons`): acesso nao liberado (reconectar, Atualizar; a letra vem do `driveRoot` ou, sem ele, da propria
+  frase), formato reprovado (tentar de novo formatando na tela "Preparar USB (Xbox One / Series)" ou outro pendrive/HD) e permissoes
+  nao confirmadas (antivirus e acesso controlado a pastas, "Corrigir permissões (Xenia)" da tela "Jogos Instalados", e se continuar
+  formatar na tela do preparo). Os textos lancados em `xboxOneSeriesUsbService.ts` nao mudaram (log e telemetria seguem tecnicos).
+- `src/electron-app/tests/unit/userFriendlyError.test.cjs`: teste novo com os reasons reais (layout: RAW/"precisa ser MBR ou GPT"/
+  "tabela GPT"; ACL: S-1-15-2-1 + Deny; probe com `EPERM` e o nome real `.xbox-companion-acl-probe-<n>.tmp`).
+- `CHANGELOG.md` `[Unreleased]/Fixed`: entrada nova.
+
+## Validacao
+
+- `python pipeline.py --projeto ... build --bug TASK-0072` -> rc=0 (build-server x64/ia32 verificados, `tsc`, `renderer:typecheck`).
+- `node --test src/electron-app/tests/unit/userFriendlyError.test.cjs src/electron-app/tests/unit/xboxOneSeriesUsbService.test.cjs`
+  -> 25 pass / 0 fail; segunda passada -> 25 pass / 0 fail. O teste tambem confere a idempotencia (traduzir de novo da o mesmo texto,
+  como faz `UsbGamesPage.tsx`) e `hasTechnicalErrorLeak` falso, sem S-1-15/Deny/GPT/MBR/EPERM/caminho.
+- Contraprova (no `.js` compilado, restaurado depois): tirando cada um dos 3 casos isoladamente, `userFriendlyError.test.cjs` da
+  `fail 1` (sem o 1o: texto geral "Feche todas as pastas..."; sem o 2o e o 3o: o texto cru com os reasons). Restaurado: `fail 0`.
