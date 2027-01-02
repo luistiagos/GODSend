@@ -51,3 +51,23 @@ Em `src/electron-app/tests/unit/userFriendlyError.test.cjs`:
 ## Estado
 
 Feito: regex em `userFriendlyError.ts::formatErrorForUser`, teste, CHANGELOG (commit b18ede4d), validacao. Falta: `entregar`.
+
+## Revisao (rodada 1)
+
+**Resultado:** aprovada — a regex `\b530\b` tira o falso "senha do Xbox 360" de nome de script, hex de GOD e Title ID, mantem o 530 real do FTP, e o teste novo cai sem o fix.
+
+### Achados
+- Nenhum bloqueante.
+- **menor** `src/electron-app/infrastructure/xboxFtpDiscovery.ts:262` — o mesmo `/530|.../` continua la; ja registrado em `## Observacoes` pelo planning (sem cenario medido); nao reprova.
+
+### O que rodou
+- `python pipeline.py --projeto ... build --bug TASK-0070` -> rc=0 (build:server + tsc + renderer:typecheck).
+- `node --test src/electron-app/tests/unit/userFriendlyError.test.cjs` -> 19 pass / 0 fail (inclui o caso novo).
+- `node --test tests/unit/*.test.cjs` (em `src/electron-app`, depois do build) -> 796 pass / 0 fail; log em `C:\projects\.pg-xbox360\reports\TASK-0070-revisao\unit-all.log`.
+- Contraprova: `reports\TASK-0070-revisao\ctr\` = o `userFriendlyError.js` compilado com `\b530\b` trocado de volta por `530` (unica diferenca do diff na funcao) + o teste da lane + `manager.go` -> 18 pass / 1 fail (o caso novo); o mesmo arranjo com o `.js` do fix -> 19/0.
+- Sonda `reports\TASK-0070-revisao\sonda.cjs` (fix x base): `godsend_xenia_ntfs_1798530892798.ps1` (drive-maintenance), `STOR F2A1B5309C: 426` (queue), `Title 555308B6` (queue) -> base SENHA, fix outro texto; `530 Login incorrect`, `530-User cannot log in.`, `(530)`, `code=530`, `resposta 530.` -> SENHA nos dois (o 530 real do FTP, inclusive resposta multilinha com hifen, segue casando).
+
+### Regressao conferida
+- Textos de senha do FTP (`530 Login incorrect` e variantes com `-`, `(`, `=`, `.`) — sonda acima e o teste da linha 31 verdes.
+- Demais casos da funcao (so a condicao da linha 298 mudou; ordem dos ramos igual) — suite `userFriendlyError.test.cjs` e as 796 de unidade do Electron verdes.
+- Lado Go (`src/server/app/user_error.go:121`, `strings.Contains(lower, "530")`) — fora desta task; e a TASK-0073 da mesma demanda.
