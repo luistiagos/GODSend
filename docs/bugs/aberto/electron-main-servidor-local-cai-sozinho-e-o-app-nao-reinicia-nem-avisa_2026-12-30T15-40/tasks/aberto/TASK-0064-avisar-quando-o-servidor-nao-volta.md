@@ -97,3 +97,55 @@ PrintWindow).
 ## Observacoes
 
 - `autoUpdate.test.cjs` "diagnóstico em copy-failed..." falha sob a carga da suite inteira e passa sozinho (ja conhecido).
+- (revisao, rodada 1) A nova subida depois de uma queda que sai de `startGodsend` por um `return` antecipado (binario
+  ausente, pasta de armazenamento ausente, `spawn` que lanca sincrono) nunca chega a `finishProcessLifecycle`, entao nao
+  passa por `onCrashRestartsExhausted`: sem dialogo, so a linha `[ERROR]` daquele caminho (a do `spawn UNKNOWN` em
+  ingles). Medido na sonda REV-F (`C:\projects\.pg-xbox360\reports\TASK-0064-revisao\extra-cases.cjs`): 0 chamadas do
+  dialogo. Desenho da TASK-0063 (os dois chamadores que esta task pediu estao cobertos); gatilho real (antivirus ou
+  HD desconectado entre a queda e a nova subida 2 s depois) nao observado.
+- (revisao, rodada 1) Com a janela escondida na bandeja (`attachCloseToTray` faz `win.hide()`, a janela nao e
+  destruida), o dialogo sai com `mainWindowRef` como dono. Se o Windows o mostra com o dono oculto nao foi medido aqui
+  (sem UI na revisao): vale conferir na Aceitacao, passo 4 do Roteiro E2E, com a janela na bandeja.
+
+## Revisao (rodada 1)
+
+**Resultado:** aprovada — o aviso sai uma vez nos dois fins de serie pedidos, nunca numa parada pedida, nao lanca sem
+`dialog` nem com dialogo que lanca ou rejeita; a sonda contra a base mostra o sintoma (nenhum aviso) e o HEAD o corrige.
+
+### Achados
+- **menor** `src/electron-app/tests/unit/backendLifecycle.test.cjs:592` — o teste "dialogo que rejeita ou lanca" so
+  exercita o `throw` sincrono; o ramo `.catch(logFailure)` da Promise rejeitada fica sem teste no repo (a sonda REV-C o
+  provou: sem `unhandledRejection` e `crash warning dialog failed: rej` no log); nao reprova.
+- **menor** `src/electron-app/services/backendClient.ts:176` — `BACKEND_GAVE_UP_MESSAGE` e exportada, mas nenhum
+  modulo nem teste a importa (os testes casam a frase por regex); nao reprova.
+
+### O que rodou
+- `npm --prefix src/electron-app run test:safety` -> rc 0, 820 tests / 820 pass / 0 fail (log em
+  `C:\projects\.pg-xbox360\reports\TASK-0064-revisao\test-safety.log`).
+- `python pipeline.py --projeto ... build --bug TASK-0064` -> rc 0 (build:server + tsc + renderer:typecheck; log em
+  `...\TASK-0064-revisao\build.log`).
+- Sonda `C:\projects\.pg-xbox360\reports\TASK-0064-revisao\probe.test.cjs` (copia do `backendLifecycle.test.cjs` + 6 casos
+  `REV-*` de `extra-cases.cjs`, montada por `build_probe.py`; a fonte do `backendClient` vem de `PROBE_SRC`, transpilada
+  fora da lane por `transpile.cjs` com `typescript.transpileModule` a partir de `git show <ref>:src/electron-app/services/backendClient.ts`):
+  - `PROBE_SRC=head-backendClient.js node --test probe.test.cjs` -> 28 pass / 0 fail.
+  - `PROBE_SRC=base-backendClient.js node --test probe.test.cjs` (origin/main) -> 19 pass / 9 fail: os 4 `aviso:`
+    positivos e REV-A..E falham (nenhum dialogo, nenhuma linha `[ERROR]`); os 2 `aviso:` negativos passam, como devem.
+  - REV-A janela viva -> `showMessageBox(win, {type:"error", buttons:["OK"], noLink:true})`; REV-B janela destruida ->
+    `showMessageBox(options)` sem janela; REV-C Promise rejeitada -> sem `unhandledRejection`, falha no `appendAppEvent`;
+    REV-D nova subida presa na trava da pasta (3 retentativas de `GODSEND_HOME is locked`) -> nenhum aviso durante as
+    retentativas, 1 aviso no fim, 5 spawns; REV-E o cliente religa pela Home depois do aviso -> serie nova com 3 religadas
+    e 1 aviso novo (contador zerado); REV-F ver `## Observacoes`.
+- Conferido no JS transpilado: `electron_1.dialog?.showMessageBox` e lido na chamada (`head-backendClient.js` l. 164 e
+  176), o que torna o mock sem `dialog` e o stub do Playwright (`electronApp.evaluate`) validos.
+
+### Regressao conferida
+- Serie de quedas da TASK-0063 (religa ate 3x, telemetria, gate de readiness) — os testes existentes de
+  `backendLifecycle.test.cjs` passam no `test:safety` e na sonda (HEAD); REV-D e REV-E cobrem a trava da pasta e a serie
+  nova depois do aviso.
+- Parada pedida (`stopGodsendAndWait`, `before-quit`) — teste `aviso: parada pedida nao abre dialogo` e os de
+  `createBeforeQuitHandler` no mesmo arquivo, verdes.
+- Chamadores: `onCrashRestartsExhausted` so e chamada em `backendClient.ts:489` (limite) e `:511` (nova subida sem porta),
+  ambos apos `!stopRequested` e sem agendar nova subida (busca por nome em `src/electron-app`); `setMainWindowRef` so em
+  `app/window.ts:484`.
+- Docs: `AGENTS.md` (bullet `backendClient.ts`), `docs/features.md` (linha How) e `CHANGELOG.md` (`[Unreleased]` /
+  `### Fixed`) batem com o comportamento medido.
