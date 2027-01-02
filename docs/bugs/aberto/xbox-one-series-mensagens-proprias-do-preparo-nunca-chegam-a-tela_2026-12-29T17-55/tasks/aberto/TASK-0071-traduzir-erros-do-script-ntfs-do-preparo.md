@@ -186,3 +186,73 @@ Tudo na lane `wt-2`, commit `54a9a119` (fix), 2027-01-01.
 **2027-01-01 — implementacao e validacao concluidas.** Fix em `54a9a119`; falta so o `entregar --bug TASK-0071`
 (abre a revisao do codigo). Retomada por reprovacao: ler `## Revisao (rodada N)` e corrigir em
 `userFriendlyError.ts::translateXeniaNtfsScriptError`.
+
+## Revisao (rodada 1)
+
+**Resultado:** aprovada — as 15 paradas (e a variante Win32 do 7), pelo script REAL gerado, chegam à tela com a própria
+orientação, sem texto geral, senha, GUID, número de disco, icacls ou caminho, e iguais numa segunda passada; a contraprova
+derruba os testes novos; sem regressão nos outros chamadores de `drive-maintenance`.
+
+### Achados
+- **menor** `src/electron-app/infrastructure/userFriendlyError.ts:157` — a parada 2 diz "Clique em Atualizar: a lista
+  mostra o motivo", mas a tela Jogos Instalados ("Corrigir permissões (Xenia)", `UsbGamesPage.tsx:239`, lista do
+  `toolsBadAvatarListDrives`) não mostra motivo de bloqueio. Lá a parada 2 só acontece se o disco mudar entre
+  `requireSafeWindowsUsbTarget` (`xboxOneSeriesUsbService.ts:272`, que já recusa somente leitura/offline/mais de uma
+  partição com "Operação bloqueada: ...") e o script, e a tentativa seguinte mostra o motivo por esse pré-check. É
+  redação, não reprova.
+- **menor** `src/electron-app/infrastructure/userFriendlyError.ts:162` — a parada 7 lê as letras só da primeira linha do
+  `Out-String` (`[^\n]*`). Com várias letras e o sufixo "(so o Win32 devolveu)", a frase passa de 120 colunas e as letras
+  depois da quebra saem do rótulo. Ao menos uma letra aparece sempre, e a orientação ("Atualizar e escolher pela letra")
+  continua certa. Hipótese: não medi um disco "sem letra" com 3 letras ou mais.
+- **menor** `src/electron-app/infrastructure/userFriendlyError.ts:175` — a parada 11 repete à mão "Na tela “Preparar USB
+  (Xbox One / Series)”" em vez de usar `XENIA_PREPARE_SCREEN`. É só estilo: a frase começa com maiúscula.
+
+### O que rodou
+- `python pipeline.py --projeto ... build --bug TASK-0071` -> rc 0 (build:server x64/ia32, `tsc`, `renderer:typecheck`;
+  `reports\TASK-0071-revisao\build.log`).
+- Validação: `node --test tests/unit/ntfsXboxFormat.test.cjs tests/unit/userFriendlyError.test.cjs
+  tests/unit/xboxOneSeriesUsbService.test.cjs tests/unit/badAvatarPrepareError.test.cjs` (em `src/electron-app`) ->
+  `tests 64 / pass 64 / fail 0` (`validacao.log`). `git diff --stat origin/main...HEAD` dos dois últimos: vazio.
+- Suíte unitária inteira, sem o `tsc` (já feito pelo helper): `node --test tests/unit/*.test.cjs` -> `tests 817 / pass
+  817 / fail 0` (`suite-unit.log`).
+- Sonda `reports\TASK-0071-revisao\probe-script-real.cjs`: gera o script com `buildGuardedWindowsNtfsXeniaScript`
+  (JS compilado da lane), põe dublês depois das funções (SystemRoot vazio, nenhum diskpart, icacls ou New-Item real),
+  chega a cada parada pelo caminho de verdade, com o que o script grava antes do throw (3 saídas de diskpart
+  "Acesso negado" no 9, saída do icacls no 13 e no 14), num arquivo `godsend_xenia_ntfs_1798530892798.ps1`, e passa
+  `readLogTail(log, 2500)` pelo `formatErrorForUser` da base (`origin/main`, transpilado) e da HEAD (`drive-maintenance`,
+  `E:\` no volume e vazio no disco sem letra). 16 cenários (1-15 e 7 via Win32):
+  - base: `geral=13`; os outros 3 (9, 13, 14) dão "O Windows ou o antivírus bloqueou o acesso..." (casa o "Acesso
+    negado" do diskpart/icacls); `senha=0`, porque o `\b530\b` da TASK-0070 já está na base;
+  - HEAD: `{"geral":0,"senha":0,"vaza":0,"instavel":0}`. "Não apagou nada" só nas paradas com
+    `tentativa: nao`; o 9, o 14 e o 15 (`sim`) e o 10 não dizem isso; o 7 mostra "(G:)" e o 7 Win32 mostra "(H:)", sem
+    "Win32"; o 11, o 13, o 14 e o 15 citam a tela "Preparar USB (Xbox One / Series)" (`probe-script-real.out.txt`).
+- Sonda `reports\TASK-0071-revisao\largura\`: o mesmo `throw` do 8 lançado como o app faz (`Start-Process -PassThru -Wait
+  -WindowStyle Hidden -File`, sem o `-Verb RunAs`) -> `BufferWidth=120`, linha mais longa 118, `Out-String` quebra o
+  GUID no meio. As regras casam prefixos de até 64 caracteres da 1ª linha: valem em console de 80 colunas.
+- Contraprova sem tocar a worktree: `reports\TASK-0071-revisao\contraprova-hook.cjs` troca na memória o
+  `userFriendlyError.js` da lane pelo da base; `node --require <hook> tests/unit/<arquivo>.test.cjs`:
+  - base: `ntfsXboxFormat` 26 testes, 4 falham ("dispositivo trocado..." e o pai, "cada throw...", "corrigir
+    permissoes num volume que nao esta em NTFS..."); `userFriendlyError` 20 testes, 1 falha ("paradas do script...");
+  - HEAD: 26/0 e 20/0.
+
+### Regressao conferida
+- O caso `CmdletizationQuery_NotFound_*` vem antes do bloco novo. "particao que o Windows nao devolve..." passa, e "validacao
+  nunca acha" continua com "Reinicie o computador".
+- Senha de FTP: "530 dentro de outro numero..." passa (`530 Login incorrect`, área `ftp`, continua pedindo usuário e
+  senha); o bloco novo só roda em `drive-maintenance`.
+- Xbox 360: os `throw` 1-3 também existem em `fat32Format.ts:711-718`, mas o preparo vai por
+  `badAvatarHandlers.ts:143` -> `formatBadAvatarPrepareErrorForUser`, que só importa `hasTechnicalErrorLeak`
+  (`badAvatarPrepareError.ts:8`). O `badAvatarUsbService.ts` tem `PREPARATION_WRITES_ENABLED = false`.
+  `badAvatarPrepareError.test.cjs` passa.
+- Outros chamadores de `drive-maintenance`: `driveMaintenanceHandlers.ts` (diagnóstico, chkdsk, teste de capacidade,
+  ejetar), a prévia do BadAvatar (`badAvatarHandlers.ts:178`), `DriveRepairModal`, `FakeDriveProbeModal`, `HomePage:196`,
+  a lista do Xbox One/Series e o ejetar. Procurei as 12 frases das regras em `src` e `aurora-scripts` (`.go`, `.ts`, `.tsx`
+  e `.lua`): só `ntfsXboxFormat.ts` e `fat32Format.ts` produzem essas frases. `xboxOneSeriesUsbService.test.cjs` passa (o
+  "Clique em Atualizar e selecione novamente" não mudou).
+- Tradução repetida na tela: `UsbGamesPage.tsx:379-389` traduz `res.error` de novo, com a mesma área. As sondas e os
+  testes conferem que o texto sai igual na segunda passada. `XboxOneSeriesUsbPage.tsx:430` mostra o texto como veio e
+  chama `refreshDevices(true)`.
+- Build de `matchAll`, do spread de `Set` e do renderer (o tradutor é compartilhado): `tsc` e `renderer:typecheck` verdes
+  pelo helper.
+- `CHANGELOG.md`: entrada em `## [Unreleased]` / `### Fixed`; versão não sobe (manual); o diff só toca arquivos da
+  reserva, o `CHANGELOG.md` e o doc da task.
