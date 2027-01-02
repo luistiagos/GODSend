@@ -447,8 +447,8 @@ export function formatErrorForUser(error: unknown, ctx: UserErrorContext = {}): 
     return `Um arquivo ou o dispositivo${drive} deixou de responder no meio da operação. Confira a conexão USB (tente outra porta) e tente novamente.`;
   }
 
-  // The console refused the file; manager.go::scriptsDestDiagnosis says whether the folder exists. "existe;" first:
-  // after a retry on another Aurora the text carries both, and the retry's is the last word
+  // The console refused the file; manager.go::scriptsDestDiagnosis says whether the folder exists. After a retry on
+  // another Aurora, xboxFtpHandlers.ts translates only the retry's error, never the joined text
   // [[ftp-envio-dos-scripts-da-aurora-para-em-could-not-create-file-investigacao_2026-12-30T15-40]].
   if (area === "ftp" && raw.includes("[destino: pasta existe;")) {
     return "O Xbox 360 não deixou gravar os arquivos da loja na pasta da Aurora. Reinicie o console, abra a Aurora e tente de novo.";

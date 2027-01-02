@@ -101,6 +101,9 @@ diferenciar maiusculas); caminho personalizado sem segmento `Aurora` nao e reesc
   (formato montado na sonda, não visto em produção) sai cru na tela, com os IPs: `hasTechnicalErrorLeak` não o pega
   (`reports\TASK-0067-revisao\sonda-mensagens.cjs`, bloco "so o erro 2"). O texto cru do prazo de 60 s já tem demanda
   própria ([[electron-envio-dos-scripts-mostra-texto-cru-quando-passa-de-60-s_2027-01-02T00-37]]).
+- *(dev, rodada 2)* Achado menor da revisão, não corrigido: na Home (`HomePage.tsx` l. 338 e 409, fora da reserva) a
+  mensagem nova vem depois de "Conectado ao Xbox 360 (…), mas não foi possível enviar os arquivos da loja para a Aurora: ",
+  e as duas frases repetem "conectou". É só redação; o texto veio do plano.
 
 ## Estado
 
@@ -115,6 +118,9 @@ diferenciar maiusculas); caminho personalizado sem segmento `Aurora` nao e reesc
 
 *(2027-01-02, dev, marco 2)* Feito: as 4 partes do `## O que mudar`, testes e validação (abaixo). Falta: só o `entregar`
 (abre a revisão do código). Próximo passo numa retomada: ler `## Revisao (rodada N)` se houver.
+
+*(2027-01-02, dev, marco 3 — revisão rodada 1 reprovada)* Corrigido o bloqueante e dois menores (ver `### Rodada 2` no fim).
+Falta: só o `entregar` (a revisão confere o delta).
 
 ## Correcao (pipeline 20270101-2216, rodada 1)
 
@@ -200,3 +206,32 @@ diferenciar maiusculas); caminho personalizado sem segmento `Aurora` nao e reesc
 - Mensagens novas sem vazamento e iguais na segunda passada, e o texto sem sufixo ainda na frase de rede (teste e `sonda-mensagens.cjs`). `patch state.lua: 550 … [destino: pasta existe; …]` também cai na regra nova.
 - Telemetria: o `casador` `upload GODSend.ini: 550` continua no início do reporte em toda falha (testes, sondas B e F).
 - Doc-sync: nenhuma rota, IPC, campo de config ou serviço novo. O passo 4 do `readme.md` foi atualizado. O `AGENTS.md` l. 163 só lista a rota. O `CHANGELOG.md` ganhou a entrada em `[Unreleased]`/`### Fixed`, sem versão.
+
+### Rodada 2 — reprovada: com a nova tentativa falhando sem sufixo, a tela dizia que a pasta da Aurora não foi encontrada; correcao: a tela usa o erro 2
+
+- **Bloqueante** — `src/electron-app/ipc/xboxFtpHandlers.ts::xbox:ftp-scripts`: quando a nova tentativa falha, `fail` recebe
+  a mensagem da tela à parte (3º parâmetro novo `userError`), feita só do erro 2: `formatErrorForUser(erro 2, { area: "ftp" })`.
+  Se ela voltar igual ao texto cru (nenhuma regra o traduz, como `scripts job 8 still Processing after 60s`; medido com
+  `node -e` no `userFriendlyError.js` da lane: o do prazo e o `read tcp … wsarecv` voltam crus com `leak false`), entra
+  `SCRIPTS_RETRY_FAILED_MSG` ("O programa achou a pasta da Aurora no Xbox 360, mas o envio dos arquivos da loja para ela
+  não terminou. Confira se o console continua ligado com a Aurora aberta e tente de novo."). Reporte e log continuam com
+  `<erro 1> | nova tentativa em <caminho>: <erro 2>`. O comentário da regra em `userFriendlyError.ts` foi corrigido (o
+  handler não traduz mais o texto combinado).
+- **Menor (writeConfig)** — `writeConfig` depois do `Ready` da nova tentativa em `try/catch`: se lançar, linha
+  `upload scripts: could not save ftpScriptsPath: …` e o envio continua `ok: true` (os scripts já estão no console).
+- **Menor (texto do teste)** — o teste da exceção usa o texto do `backendHttp.ts::networkError`
+  (`ECONNREFUSED ao contatar o servidor local em …`) e confere `r.error` (a regra 4, não "não foi encontrada").
+- **Menor (Home)** — não corrigido (fora da reserva, só redação): em `## Observacoes`.
+- Testes novos em `xboxFtpHandlers.test.cjs`: `com o segundo envio estourando o prazo nao diz que a pasta da Aurora nao foi
+  encontrada` (reporte `=== <erro 1> | nova tentativa em /Usb0/...: scripts job 8 still Processing after 60s`, `r.error`
+  sem `/não foi encontrada/` nem `/still Processing/`, `hasTechnicalErrorLeak` falso, igual na segunda passada) e `com a
+  config que nao grava depois da nova tentativa ainda diz sucesso`.
+
+### Validacao (rodada 2)
+
+- `python <helper> build --bug TASK-0067` -> `rc=0`.
+- Em `src/electron-app`: `node --test tests/unit/xboxFtpHandlers.test.cjs tests/unit/userFriendlyError.test.cjs` ->
+  `tests 51`, `pass 51`, `fail 0` (inclusive `pasta existe` no erro 2 -> "não deixou gravar").
+- Contraprova: os mesmos testes contra o handler da rodada 1 (`git show ac968f98:…/xboxFtpHandlers.ts` transpilado com
+  `ts.transpileModule` em `$CLAUDE_JOB_DIR/tmp/old`) -> `fail 2`: exatamente os dois testes novos.
+- `node --test tests/unit/*.test.cjs` -> `rc=0`, `tests 841`, `pass 841`, `fail 0`.

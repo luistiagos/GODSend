@@ -207,6 +207,9 @@ async function waitForScriptsJob(jobId: number): Promise<string | null> {
   }
 }
 
+const SCRIPTS_RETRY_FAILED_MSG =
+  "O programa achou a pasta da Aurora no Xbox 360, mas o envio dos arquivos da loja para ela não terminou. Confira se o console continua ligado com a Aurora aberta e tente de novo.";
+
 /**
  * The configured scripts path moved to the Aurora the console really has, or null. Only for a path that
  * starts at its Aurora root (a custom path without an `Aurora` segment is kept), and only when the Aurora
@@ -428,11 +431,11 @@ export function register(ipcMain: IpcMain): void {
       return { ok: false, error: formatErrorForUser("local IPv4 unavailable", { area: "ftp" }) };
     }
 
-    const fail = (raw: string, stack?: string) => {
+    const fail = (raw: string, stack?: string, userError?: string) => {
       appendAppEvent("FTP", `upload scripts failed host=${xboxIp} path=${remotePath}: ${raw}`);
       reportError("electron-main", "xboxFtpHandlers.ts", "xbox:ftp-scripts", raw, "",
         [`remotePath=${remotePath}`, ...(stack ? [stack] : [])], false);
-      return { ok: false, remotePath, error: formatErrorForUser(raw, { area: "ftp" }) };
+      return { ok: false, remotePath, error: userError ?? formatErrorForUser(raw, { area: "ftp" }) };
     };
 
     // null when the scripts arrived, else the technical reason.
@@ -460,8 +463,19 @@ export function register(ipcMain: IpcMain): void {
           : null;
         if (!retryPath) return fail(jobError);
         const retryError = await uploadTo(retryPath).catch((err: any) => err?.message || String(err));
-        if (retryError) return fail(`${jobError} | nova tentativa em ${retryPath}: ${retryError}`);
-        writeConfig({ ftpScriptsPath: retryPath });
+        if (retryError) {
+          // The screen speaks of the retry's error: the first one's "pasta nao existe" would deny the
+          // Aurora just found. One left untranslated (it comes back as it is) gets a sentence of its own.
+          const shown = formatErrorForUser(retryError, { area: "ftp" });
+          return fail(`${jobError} | nova tentativa em ${retryPath}: ${retryError}`, undefined,
+            shown === retryError.trim() ? SCRIPTS_RETRY_FAILED_MSG : shown);
+        }
+        try {
+          writeConfig({ ftpScriptsPath: retryPath });
+        } catch (err: any) {
+          // The scripts are on the console already: a config that could not be saved is no failure.
+          appendAppEvent("FTP", `upload scripts: could not save ftpScriptsPath: ${err?.message || String(err)}`);
+        }
         sendProgress("Upload complete.");
         appendAppEvent("FTP", `upload complete path=${retryPath} (Aurora found after: ${jobError})`);
         return { ok: true, remotePath: retryPath };
