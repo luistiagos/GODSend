@@ -127,7 +127,7 @@ Sobre o commit `c07f3f49` (lane `wt-4`):
   - `m3_has_antigo` (todo `!ok` vira `absent`, como o `hasGL = ok && size > 0` antigo) -> `pass 5, fail 2` (os dois casos do `421`);
   - `m4_failed_false` (`unknown` nao marca falha) -> `pass 5, fail 2` (os dois casos do `421`);
   - sem mutante -> `pass 7, fail 0`.
-- `npm --prefix src/electron-app run test:safety` -> `exit=0`, `tests 818, pass 818, fail 0` (a TASK-0061 mediu 806; +4 casos deste arquivo e o que entrou no `origin/main` desde entao; nenhum `fail`).
+- `npm --prefix src/electron-app run test:safety` -> `exit=0`, `tests 818, pass 818, fail 0` (nenhum `fail`; a TASK-0061 mediu 806 numa base anterior, e esta task acrescenta 4 casos: a origem do resto da diferenca nao foi medida).
 - Tela com console real: nao ha console nesta maquina; fica no roteiro E2E ("falta para close" do dono).
 
 ## Estado
