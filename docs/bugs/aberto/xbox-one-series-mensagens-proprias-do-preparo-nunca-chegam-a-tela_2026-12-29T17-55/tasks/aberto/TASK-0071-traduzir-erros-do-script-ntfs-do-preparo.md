@@ -1,0 +1,110 @@
+---
+tipo: implementacao
+demandas: [xbox-one-series-mensagens-proprias-do-preparo-nunca-chegam-a-tela_2026-12-29T17-55]
+depende_de: [TASK-0070]
+---
+# Cada erro do script NTFS do preparo Xbox One/Series chega à tela com a própria orientação
+
+Demanda: [[xbox-one-series-mensagens-proprias-do-preparo-nunca-chegam-a-tela_2026-12-29T17-55]] (tarefa 1 do doc).
+
+## Objetivo
+
+Quando o script elevado de `ntfsXboxFormat.ts` para, a tela do Xbox One/Series mostra sempre o texto geral de
+`drive-maintenance` ("Feche todas as pastas abertas dele, desconecte e conecte em outra porta USB"). Cada parada que o
+cliente pode resolver deve mostrar o que fazer naquele caso, em português simples, sem o texto do script como está.
+
+## Como o erro chega (aberto no código)
+
+- `ntfsXboxFormat.ts::buildGuardedWindowsNtfsXeniaScript`, `catch` (linha ~484): grava `($_ | Out-String)` no log e,
+  por último, `Formatacao iniciada nesta tentativa: sim|nao`. O `Out-String` do PowerShell 5.1 pt-BR junta ao texto do
+  `throw` a linha `No C:\Users\...\godsend_xenia_ntfs_<ms>.ps1:<linha> caractere:<n>`, `CategoryInfo` e
+  `FullyQualifiedErrorId` (esta repete o texto do `throw`).
+- `ntfsXboxFormat.ts::executeWindowsNtfsXeniaSetup`: com `code !== 0` lança `new Error(tail)`, `tail` = últimos 2500
+  caracteres do log (pode ter saída do `diskpart`/`icacls` antes do erro).
+- `ipc/xboxOneSeriesHandlers.ts`, `tools:xenia-prepare` e `tools:xenia-repair-permissions`: logam e mandam à telemetria
+  a mensagem crua, e devolvem `formatErrorForUser(err, { area: "drive-maintenance", driveRoot: request?.driveRoot })`.
+  Para disco sem letra, `driveRoot` vem vazio.
+- `renderer/components/XboxOneSeriesUsbPage.tsx` mostra `res.error` como veio (`setError(err.message)`);
+  `renderer/components/UsbGamesPage.tsx` (corrigir permissões) passa `res.error` **de novo** por `formatErrorForUser`:
+  o texto novo tem de sair igual numa segunda passada.
+- `userFriendlyError.ts::formatErrorForUser`: `hasTechnicalErrorLeak` acha `CategoryInfo`/`FullyQualifiedErrorId`/o
+  caminho `C:\...`, e o texto cai no `defaultFallbackForArea("drive-maintenance")`. O único caso do script já
+  traduzido é `CmdletizationQuery_NotFound_*` (linha ~282); siga o mesmo lugar e o mesmo estilo (só na área
+  `drive-maintenance`, antes do `/530/` da linha ~297 e dos padrões genéricos, que casariam com o diagnóstico anexado).
+
+## As 15 paradas do script (linha em `ntfsXboxFormat.ts`) e o que a tela deve dizer
+
+A lista da tela (`deviceSafetyPolicy.ts::assessDeviceSafety`, textos em `XboxOneSeriesUsbPage.tsx::BLOCK_REASONS`)
+já bloqueia disco não USB, somente leitura, offline e com mais de uma partição montada, e a tela força "Formatar" em
+volume que não é NTFS (`formatRequired`). Então as paradas 1, 2, 4 e 11 só acontecem quando o dispositivo mudou depois
+que a lista foi lida: a orientação certa é atualizar a lista (que então mostra o motivo), não formatar.
+
+| # | linha | texto do script (início) | orientação |
+|---|---|---|---|
+| 1 | 180 | O destino não é um disco USB externo seguro (disco=, barramento=) | mudou/não é USB externo: Atualizar e escolher de novo; usar pendrive ou HD na entrada USB |
+| 2 | 183 | O disco USB está offline, somente leitura ou possui mais de uma partição montada | Atualizar (a lista mostra o motivo); trava física; **não** mandar formatar (a checagem vem antes da formatação) |
+| 3 | 187 | A capacidade da partição mudou antes da operação | dispositivo mudou desde a escolha: Atualizar e escolher de novo |
+| 4 | 216 | (disco sem letra) O destino não é um disco USB externo seguro | como 1 |
+| 5 | 223 | A identidade do disco USB #N mudou antes da formatação | como 3 |
+| 6 | 227 | A capacidade do disco USB #N mudou antes da formatação | como 3 |
+| 7 | 234 | O disco USB #N já possui letra montada: E:, ... | disco escolhido como "sem letra" está montado: Atualizar e escolher pela letra (a letra sai da mensagem; `driveRoot` vem vazio) |
+| 8 | 257 | A unidade E: mudou antes do preparo. Esperado: <GUID>; atual: <GUID> | como 3 (é o erro 17165 da telemetria); nunca mostrar GUID |
+| 9 | 340 | Não foi possível formatar o dispositivo em NTFS. Feche o Explorador... | fechar janelas/programas do dispositivo, pausar antivírus, reconectar; **nunca** dizer que nada foi apagado (o `clean` do diskpart já pode ter rodado; `formatStarted` é `true` aqui) |
+| 10 | 364 | A formatação NTFS concluiu, mas o Windows não atribuiu uma letra | já formatado; desconectar e conectar, Atualizar e preparar de novo |
+| 11 | 371 | O dispositivo em E: está em <FS>, e não em NTFS. Marque 'Formatar e preparar do zero'... | não está em NTFS: marcar "Formatar e preparar do zero (NTFS)" (nome da caixa em `XboxOneSeriesUsbPage.tsx:768`), avisando que apaga tudo |
+| 12 | 378 | A unidade E:\ não está acessível após o preparo | reconectar, Atualizar |
+| 13 | 411 | Falha ao aplicar permissões NTFS na raiz E:\ (icacls codigo N) | o Windows não deixou aplicar as permissões que o Xbox precisa: pausar antivírus, tentar de novo; se continuar, "Formatar e preparar do zero (NTFS)" |
+| 14 | 445 | Falha ao aplicar permissões NTFS na pasta E:\Games (icacls codigo N) | como 13 |
+| 15 | 475 | Sistema de arquivos final inesperado: X (esperado NTFS) | não ficou em NTFS: tentar de novo com formatação ou outro pendrive/HD |
+
+Regras para o texto (AGENTS.md item 7): sem GUID, número de disco, código do `icacls`, caminho, nome de arquivo nem
+"partição"/"NTFS" sem explicação; com a letra (`(E:)`) quando houver; "Esta tentativa não apagou nada" só com
+`Formatacao iniciada nesta tentativa: nao` escrito no log (convenção do caso `CmdletizationQuery` já existente). Copie
+o tom dos `BLOCK_REASONS` da tela. Agrupar casos com a mesma orientação numa regex só é o esperado.
+
+**O mesmo texto aparece em duas telas** (revisão do plano, rodada 1): o script também roda, com `formatDrive: false`,
+pelo botão "Corrigir permissões (Xenia)" da tela **Jogos Instalados** (`UsbGamesPage.tsx::handleRepairXeniaPermissions`,
+IPC `tools:xenia-repair-permissions`), onde não existe a caixa "Formatar e preparar do zero (NTFS)". Por isso, todo
+texto que manda marcar essa caixa (11, 13, 14, 15) diz onde ela fica: "na tela “Preparar USB (Xbox One / Series)”"
+(nome da tela em `renderer/App.tsx`). "Atualizar" existe nas duas telas e dispensa isso.
+
+**Parada 7, variante do Win32:** quando o `Get-Partition` não acha a letra, `$existingMounted` vem de
+`Get-Win32DiskLetters` como `"F: (so o Win32 devolveu)"` (`ntfsXboxFormat.ts`, linha ~231). O texto da tela mostra só a
+letra (`(F:)`), nunca "(so o Win32 devolveu)".
+
+## Teste que prova
+
+1. `src/electron-app/tests/unit/ntfsXboxFormat.test.cjs`, teste novo `onWindows`: lê `ntfsXboxFormat.ts`, extrai todos
+   os `throw "..."` do script (`/^\s*throw (".*")\s*$/gm`: hoje 15), e para cada um roda no PowerShell 5.1, a partir de
+   um arquivo chamado `godsend_xenia_ntfs_1798530892798.ps1` (com 530 de propósito), o mesmo `catch` real
+   (`($_ | Out-String)` + `Formatacao iniciada nesta tentativa: nao`), com as variáveis do `throw` definidas
+   (`$diskNo`, `$disk.BusType`, `$targetLetter='E'`, GUIDs, `$existingMounted=@('E:')`, `$curVol.FileSystem='exFAT'`,
+   `$rootPath='E:\'`, códigos do icacls, `$itemPath`, `$finalVol.FileSystem`). Passa o texto por `formatErrorForUser`
+   (`drive-maintenance`, `driveRoot: "E:\\"`; para o 4/5/6/7, também sem `driveRoot`) e confere, para cada um:
+   diferente do texto geral, sem "senha"/"usuário", `hasTechnicalErrorLeak` falso, sem GUID/`#\d`/"icacls", igual numa
+   segunda passada. Um `throw` novo sem tradução derruba o teste. Confira também a orientação de cada grupo
+   (ex.: o 11 cita "Formatar e preparar do zero"; o 9 não diz "não apagou"; o 7 cita a letra E:).
+   Para o 7, rode também com `$existingMounted = @('F: (so o Win32 devolveu)')` e confira "(F:)" sem "Win32". Para o
+   11, 13, 14 e 15, confira que o texto cita a tela "Preparar USB (Xbox One / Series)".
+2. `src/electron-app/tests/unit/userFriendlyError.test.cjs`: o texto literal do PowerShell 5.1 pt-BR para o 8 (com os
+   dois GUIDs) e para o 11, como o teste "particao que o Windows nao devolve" já faz, para a regra valer fora do Windows.
+3. **Pelo script real** (o teste 1 copia o `catch`; este prova o `catch` de verdade): no harness
+   `runXeniaScript` de `ntfsXboxFormat.test.cjs` (script gerado inteiro, com dublês), que já devolve `r.screen`:
+   - no subteste existente "dispositivo trocado durante a espera da validacao bloqueia o preparo" (parada 8, lançada
+     de dentro de `Get-ValidatedVolumeGuid`), acrescente a asserção de `r.screen` com a orientação nova e sem GUID;
+   - um subteste novo para a parada 11: `formatDrive: false` e, no `setup`,
+     `function Get-Volume { [CmdletBinding()] param($DriveLetter) [pscustomobject]@{ FileSystem = 'exFAT' } }`:
+     `r.status` 1, `r.trace` sem `diskpart`, `r.screen` com a orientação de "não está em NTFS" e "não apagou nada".
+4. Contraprova: remover o bloco novo derruba os três testes.
+
+Medição de 2027-01-01 (planning, `userFriendlyError.ts` transpilado em memória e PowerShell 5.1 desta máquina): os 15
+`throw`, com esse `catch`, dão o texto geral 15 de 15; com `_1798530892798` no nome do script, o texto de senha do
+Xbox 360 15 de 15.
+
+## Plano de teste da task
+
+- Offline: os testes acima, mais `xboxOneSeriesUsbService.test.cjs` e `badAvatarPrepareError.test.cjs` sem mudar.
+- Regressão: o caso `CmdletizationQuery_NotFound_*` (teste "particao que o Windows nao devolve") continua igual; o
+  Xbox 360 (`badAvatarPrepareError.ts`) não passa por este bloco (área própria).
+- Nada de disco real: nenhuma parada precisa dele para ser provada (o roteiro E2E da demanda usa o pendrive de teste
+  sem formatar).
