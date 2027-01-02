@@ -128,8 +128,32 @@ checagem de numero.
   SR IV, count 1 e 2) e no MGSV nu, com `disco de instalacao sem o conteudo ... (TitleID=5451086D disco=1) ... raiz da
   ISO: cache/, AvatarAssetPack (4 B), $SystemUpdate/, AvatarAwards (4 B), nxeart (4 B), default.xex (512 B), videos/`;
   os 4 casos de erro (Full Package, Dragon's Dogma, BioShock, Fallout 3 FR) ja PASS (erro de hoje).
-- Proximo passo: a saida `god` nova em `resolveISOInstallType` + `isSingleDiscEditionName` e a regex
-  `installDiscWordPattern`; depois mutacoes, `go test` completo, doc de compat, CHANGELOG, build do helper.
+- Fix commitado (`87cb67f3`), validacao abaixo toda verde. Proximo passo: `entregar --bug TASK-0069` (abre a revisao).
+
+## Validacao
+
+Todos os comandos em `src/server` da lane, 2027-01-01.
+
+- Vermelho antes do fix (testes ja escritos, `disc_layout.go` original):
+  `go test -count=1 ./services/pipeline -run 'SingleDiscEdition|BareName' -v` -> FAIL em
+  `TestResolveISOInstallTypeSingleDiscEditionWithoutContentGoesGOD` (4 de 4: SR3 USA/Europe `5451086D` e SR IV Japan
+  `4B4D07F6`, count 1 e 2, todos `disco de instalacao sem o conteudo ... disco=1`) e em
+  `TestResolveISOInstallTypeMGSVPlayDiscWithBareNameGoesGOD`.
+- Verde depois: `go test -count=1 ./services/pipeline -run 'ResolveISOInstallType' -v` -> 13 PASS (entre eles GTA V
+  `(Disc 1) (Install)` sem arvore erro e com arvore `content`, MGSV `(Disc 2)` god, MGSV `(Disc 1)` erro, AC4 Disc 2 xex,
+  Batman content sem `default.xex`, ISO corrompida; Full Package, Dragon's Dogma, BioShock Infinite e Fallout 3 FR erro).
+- Mutacoes (cada uma aplicada com `sed` sobre o `disc_layout.go` corrigido, rodando `-run 'ResolveISOInstallType'`, e
+  o arquivo restaurado da copia, `cmp` igual):
+  - sem `&& !installDiscWordPattern.MatchString(name)` -> FAIL `...InstallDiscNamesWithoutContentStillFailEarly`:
+    `BioShock Infinite - The Complete Edition - Bonus Content Disc (USA): esperava falha cedo, veio "god"`;
+  - regex sem `|expansion|extension` -> FAIL no mesmo teste:
+    `Fallout 3 - Extension de Jeu - Broken Steel et Point Lookout (France): esperava falha cedo, veio "god"`;
+  - sem `disc.DiscNumber == 0 &&` -> FAIL `...MGSVWithoutConflictingNameDiscStillFailsEarly`:
+    `Metal Gear Solid V - The Phantom Pain (...) (Disc 1): esperava falha cedo, veio "god"`.
+- `go test -count=1 ./services/pipeline ./models ./utils` -> 3 `ok`, rc 0.
+- `go test -count=1 ./...` -> 15 pacotes `ok` (2 sem testes), rc 0.
+- `python <helper> build --bug TASK-0069` -> rc 0 (build:server das 3 plataformas, `tsc`, `renderer:typecheck`).
+- `gofmt` (sem o CR do checkout): so a linha em branco final do `disc_layout_test.go`, que ja existia antes.
 
 ## Observacoes
 
