@@ -149,6 +149,18 @@ const XENIA_FORMAT_OPTION =
  * [[xbox-one-series-mensagens-proprias-do-preparo-nunca-chegam-a-tela_2026-12-29T17-55]]
  */
 function translateXeniaNtfsScriptError(raw: string, drive: string): string | undefined {
+  // Paradas do orquestrador depois do script (xboxOneSeriesUsbService.ts): casadas pelo começo da frase, nunca pelos
+  // motivos anexados (SID, Deny, MBR/GPT, EPERM), que ficam só no log.
+  if (/O Windows ainda não liberou o acesso à unidade/i.test(raw)) {
+    const letter = drive || extractDriveLabel(raw.match(/unidade ([A-Za-z]:)/i)?.[1]);
+    return `O Windows ainda não liberou o seu pendrive ou HD${letter} para o programa usar. Desconecte e conecte ele de novo (de preferência em outra porta USB), clique em Atualizar e tente novamente.`;
+  }
+  if (/O dispositivo não ficou no formato NTFS esperado para o Xbox One/i.test(raw)) {
+    return `O seu pendrive ou HD${drive} não ficou no formato que o Xbox One/Series lê. Tente de novo ${XENIA_PREPARE_SCREEN}, ${XENIA_FORMAT_OPTION}, ou use outro pendrive ou HD. Atenção: formatar apaga tudo o que está nele.`;
+  }
+  if (/As permissões do Xbox Modo Desenvolvedor não puderam ser confirmadas/i.test(raw)) {
+    return `O Windows não deixou conferir no seu pendrive ou HD${drive} as permissões que o Xbox One/Series precisa para abrir os jogos. Pause o antivírus por alguns minutos (inclusive o “acesso controlado a pastas” do Windows) e tente de novo, ou clique em “Corrigir permissões (Xenia)” na tela “Jogos Instalados”. Se continuar, ${XENIA_PREPARE_SCREEN}, prepare ele ${XENIA_FORMAT_OPTION}; formatar apaga tudo o que está nele.`;
+  }
   const untouched = /Formatacao iniciada nesta tentativa: nao/i.test(raw) ? " Esta tentativa não apagou nada." : "";
   if (/O destino não é um disco USB externo seguro/i.test(raw)) {
     return `O dispositivo escolhido${drive} não foi reconhecido como um pendrive ou HD externo ligado na entrada USB.${untouched} Clique em Atualizar e escolha de novo um pendrive ou HD ligado na entrada USB.`;

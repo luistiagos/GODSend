@@ -375,3 +375,51 @@ test("paradas do script do preparo Xbox One/Series chegam a tela com a propria o
     assert.equal(formatErrorForUser(msg, ctx), msg, "a tela traduz de novo o que o IPC ja traduziu");
   }
 });
+
+test("paradas do orquestrador do preparo Xbox One/Series (depois do script) dao orientacao propria, sem SID, Deny nem GPT", () => {
+  // Frases de xboxOneSeriesUsbService.ts::prepareXboxOneSeriesDevice, com reasons reais de
+  // xboxOneSeriesDiskLayoutPolicy.ts e ntfsAclVerifier.ts.
+  const ctx = { area: "drive-maintenance", driveRoot: "E:\\" };
+  const general = formatErrorForUser("", ctx);
+  const raws = {
+    access: "O Windows ainda não liberou o acesso à unidade E:\\. Reconecte o dispositivo e tente novamente.",
+    layout:
+      "O dispositivo não ficou no formato NTFS esperado para o Xbox One / Series: O disco está em RAW, e precisa ser MBR ou GPT. " +
+      "Discos acima de 2 TB precisam usar tabela GPT para aproveitar toda a capacidade no Xbox One / Series.",
+    acl:
+      "As permissões do Xbox Modo Desenvolvedor não puderam ser confirmadas no dispositivo. " +
+      "A raiz do dispositivo não recebeu permissão Controle Total para ALL APPLICATION PACKAGES (S-1-15-2-1). " +
+      "Existe uma regra de negação (Deny) bloqueando o acesso do Xbox nas permissões NTFS do dispositivo.",
+    aclProbe:
+      "As permissões do Xbox Modo Desenvolvedor não puderam ser confirmadas no dispositivo. " +
+      "Não foi possível gravar o arquivo de teste na pasta Games: EPERM: operation not permitted, open 'E:\\Games\\.xbox-companion-acl-probe-1798530892798.tmp'",
+  };
+  const screens = Object.fromEntries(Object.entries(raws).map(([k, raw]) => [k, formatErrorForUser(new Error(raw), ctx)]));
+
+  assert.match(screens.access, /liberou o seu pendrive ou HD \(E:\)/);
+  assert.match(screens.access, /Desconecte e conecte ele de novo/);
+  assert.match(screens.access, /clique em Atualizar/);
+  assert.match(
+    formatErrorForUser(new Error(raws.access), { area: "drive-maintenance" }),
+    /pendrive ou HD \(E:\)/,
+    "sem driveRoot a letra vem da propria frase",
+  );
+  assert.match(screens.layout, /não ficou no formato que o Xbox One\/Series lê/);
+  assert.match(screens.layout, /na tela “Preparar USB \(Xbox One \/ Series\)”/);
+  assert.match(screens.layout, /“Formatar e preparar do zero \(NTFS\)”/);
+  assert.match(screens.layout, /formatar apaga tudo o que está nele/);
+  for (const k of ["acl", "aclProbe"]) {
+    assert.match(screens[k], /não deixou conferir no seu pendrive ou HD \(E:\) as permissões/);
+    assert.match(screens[k], /Pause o antivírus/);
+    assert.match(screens[k], /acesso controlado a pastas/);
+    assert.match(screens[k], /“Corrigir permissões \(Xenia\)”/);
+    assert.match(screens[k], /na tela “Preparar USB \(Xbox One \/ Series\)”/);
+  }
+  assert.equal(new Set(Object.values(screens)).size, 3, "acl e aclProbe dao o mesmo texto; as outras, cada uma o seu");
+  for (const msg of Object.values(screens)) {
+    assert.notEqual(msg, general);
+    assert.doesNotMatch(msg, /S-1-15|Deny|GPT|MBR|ACL|EPERM|APPLICATION PACKAGES|[A-Za-z]:\\/, msg);
+    assert.equal(hasTechnicalErrorLeak(msg), false, msg);
+    assert.equal(formatErrorForUser(msg, ctx), msg, "a tela Jogos Instalados traduz de novo o que o IPC ja traduziu");
+  }
+});
