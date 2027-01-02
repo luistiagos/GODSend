@@ -44,3 +44,36 @@ Contra o código de hoje, os três casos de corte e o caso do `Walk` têm de fal
 - `services/content/content.go::writeContentMarker` grava o `.godsend.json` com `conn.Stor`, sem conferir. Os três chamadores descartam o erro (`_ =`, l. 1063, 1173, 1187). Um marcador cortado só faz o `ScanInstalledContent` perder o nome, a fonte e o tamanho gravados pelo app: o `json.Unmarshal` falha e o item fica com o nome do cabeçalho. Não é "pronto" falso, e o efeito não foi medido. Fora desta task.
 - `manager.go::downloadDirRecursive`/`::downloadSingleFile` usam `Retr` sem conferir, mas o único chamador de `downloadDirRecursive` é ela mesma (`grep -n "downloadDirRecursive(" manager.go`: l. 1443 e 1462). Parece código morto. Fora desta task.
 - `doUploadScripts` ignora o retorno do `MkdirAll`. Isso é do bug `...could-not-create-file-investigacao_2026-12-30T15-40`: não mexa aqui.
+
+## Correção (pipeline 20270101-2216, rodada 1)
+
+Commit `6eefc91b`.
+
+- `manager.go::doUploadScripts` (arquivo solto): `f.Stat()` antes do `c.Stor`. Depois do `Stor` sem erro vem `m.confirmStored(c, remotePath+"/"+nome, info.Size())`. Em erro: `j.Error = "upload <nome>: <erro>"`, como antes.
+- `manager.go::uploadPatchedStateLua`: primeiro o `Stor` do conteúdo modificado, devolvendo o erro cru. Depois `confirmStored(..., int64(len(content)))`.
+- `manager.go::uploadDirSimple`: o callback do `Walk` devolve o `err` em vez de `nil`. Nos arquivos, o `Stor` cru vem seguido de `confirmStored(..., info.Size())`.
+- O código não usa `storeAndConfirm` nem `uploadFile`: o erro do `Stor` fica cru, de propósito. Também não mexe no `storeAndConfirm`. Os comentários citam `[[ftp-envio-dos-scripts-da-aurora-diz-pronto-com-arquivo-cortado_2026-12-31T20-31]]`.
+- `AGENTS.md`, linha do `ftp/`: o envio dos scripts entra entre os caminhos que conferem o tamanho gravado. A linha registra também que o erro do `Stor` fica cru ali.
+- `CHANGELOG.md`, `[Unreleased]` / `### Fixed`: entrada nova.
+- `scripts_whole_file_test.go` (novo) tem quatro testes:
+  - `TestUploadScriptsFailsWhenTheConsoleKeepsHalf`, com os subtestes `main.lua`, `state.lua` e `sub/a.lua`;
+  - `TestUploadScriptsWholeIsReady`;
+  - `TestUploadScriptsKeepsTheRawStorError`;
+  - `TestUploadScriptsDirReportsWalkError`.
+
+## Validacao
+
+- `go test -count=1 -run Scripts ./infrastructure/ftp/ -v` (em `src/server`): os 4 testes dão `--- PASS`, e os 3 subtestes de corte também. `ok godsend/infrastructure/ftp 1.560s`. O log dos cortes mostra `FTP UPLOAD /Hdd1/S/state.lua: upload incompleto de state.lua: destino tem 500 bytes; esperado 1000`, e o mesmo para `main.lua` e `sub/a.lua`.
+- Contraprova contra a base, por `-overlay` (o `manager.go` de `HEAD~1` numa pasta temporária, sem escrever na lane): `go test -count=1 -overlay <tmp>/overlay.json -run Scripts ./infrastructure/ftp/ -v`.
+  - Os 3 cortes falham com `state = Ready, error = ""; want Error (console kept 500 of 1000 bytes)`.
+  - O caso do `Walk` falha com `uploadDirSimple on a missing local folder returned nil`.
+  - O caso inteiro e o `550` passam.
+  - Depois, `git status --porcelain` só mostrava as mudanças do fix.
+- `go vet ./...`: saída 0, sem mensagens.
+- `go test -count=1 ./...` (em `src/server`): saída 0, os 15 pacotes `ok`.
+- `python pipeline.py ... build --bug TASK-0060`: saída 0 (build-server x64/ia32 verificados, `tsc` e `renderer:typecheck` sem erro).
+
+## Estado
+
+- Feito: a correção, os testes, `AGENTS.md`, `CHANGELOG.md` e a validação individual, toda verde.
+- Próximo passo: `entregar --bug TASK-0060`, que abre a revisão do código.
