@@ -44,6 +44,9 @@ Contra o código de hoje, os três casos de corte e o caso do `Walk` têm de fal
 - `services/content/content.go::writeContentMarker` grava o `.godsend.json` com `conn.Stor`, sem conferir. Os três chamadores descartam o erro (`_ =`, l. 1063, 1173, 1187). Um marcador cortado só faz o `ScanInstalledContent` perder o nome, a fonte e o tamanho gravados pelo app: o `json.Unmarshal` falha e o item fica com o nome do cabeçalho. Não é "pronto" falso, e o efeito não foi medido. Fora desta task.
 - `manager.go::downloadDirRecursive`/`::downloadSingleFile` usam `Retr` sem conferir, mas o único chamador de `downloadDirRecursive` é ela mesma (`grep -n "downloadDirRecursive(" manager.go`: l. 1443 e 1462). Parece código morto. Fora desta task.
 - `doUploadScripts` ignora o retorno do `MkdirAll`. Isso é do bug `...could-not-create-file-investigacao_2026-12-30T15-40`: não mexa aqui.
+- (revisão, rodada 1) Num servidor FTP sem `SIZE`, o envio dos scripts passa de `Ready` a `Error`, com o texto "O arquivo não chegou inteiro... confira se há espaço livre" (sonda `real folder, console without SIZE`). O upload não tem o fallback por `LIST` que o download tem: `client.go::checkStoredSize` usa só `SIZE`, e `manager.go::lookupRemoteFileSize` cai no `LIST`. Os outros uploads (`uploadFile`, `uploadDirRecursive`) já se comportam assim. O FtpDll.xex da Aurora que vem com o app tem o `SIZE` (handler `0x85012578`, em `docs/bugs/descartado/ftp-listagem-omite-arquivo-de-2-gib-ou-mais-investigacao_2026-12-30T23-57/`), e um console real já respondeu a ele (erro 17988). Não há console conhecido sem `SIZE`, por isso fica sem cenário.
+- (revisão, rodada 1) Quando o `Walk` do `uploadDirSimple` falha porque a pasta local não existe, a tela mostra o texto genérico de rede ("Não foi possível concluir a operação no seu Xbox 360 pela rede..."), e o problema é no PC (sonda `msg_probe.cjs`). Com acesso negado, o texto vai para o do antivírus, que está certo. A pasta sumir entre o `ReadDir` e o `Walk` não tem gatilho real conhecido.
+- (revisão, rodada 1) `scripts_whole_file_test.go:44`, `:65` e `:69` leem `s.files` sem o `s.mu`, e os helpers `has`/`count` de `move_game_test.go` usam o lock. O job já terminou quando o teste lê, então não há falha. Com `-race` a leitura poderia ser apontada, mas o detector não roda nesta máquina (`CGO_ENABLED=0`, sem gcc).
 
 ## Correção (pipeline 20270101-2216, rodada 1)
 
@@ -77,3 +80,45 @@ Commit `6eefc91b`.
 
 - Feito: a correção, os testes, `AGENTS.md`, `CHANGELOG.md` e a validação individual, toda verde.
 - Próximo passo: `entregar --bug TASK-0060`, que abre a revisão do código.
+
+## Revisao (rodada 1)
+
+**Resultado:** aprovada. Os três caminhos do envio dos scripts conferem o tamanho gravado, o `550` continua cru nos três, e o envio inteiro fica igual ao da base. Provado com a pasta `aurora-scripts/` real contra o fix e contra a base.
+
+### Achados
+- **menor** `scripts_whole_file_test.go:75`: o teste do erro cru do `Stor` cobre só o arquivo solto (`GODSend.ini`). Se o `Stor`+`confirmStored` do `state.lua` (`manager.go:1182-1185`) ou o da subpasta (`manager.go:1529-1532`) virar `storeAndConfirm`, o `550` dali passa a `errFileNotStored`, e os 4 testes continuam verdes (mutantes M3 e M4 em `mutantes.txt`). O código de hoje está certo nesses dois caminhos: a sonda mostra `patch state.lua: ...550...` e `upload Icon: ...550...` sem o texto do `errFileNotStored`. A task pedia o caso `550` só com o `GODSend.ini`, por isso o achado não reprova. Se o dev mexer de novo nesse trecho, vale acrescentar um subteste `550` com `state.lua` e outro com `sub/a.lua`.
+
+### O que rodou
+- `go test -count=1 -run Scripts ./infrastructure/ftp/ -v` (em `src/server`, a validação da task): os 4 testes e os 3 subtestes de corte dão `--- PASS`, `ok godsend/infrastructure/ftp 1.531s`. O log dos cortes mostra `FTP UPLOAD /Hdd1/S/<arquivo>: upload incompleto de <arquivo>: destino tem 500 bytes; esperado 1000` para `main.lua`, `state.lua` e `sub/a.lua`.
+- Contraprova dos testes do dev contra a base: `go test -count=1 -overlay C:/projects/.pg-xbox360/reports/TASK-0060-revisao/overlay_base_only.json -run Scripts ./infrastructure/ftp/ -v`, com o `manager.go` de `origin/main` (`7fa86bd6`) por `git show`. Os 3 subtestes de corte falham com `state = Ready, error = ""; want Error (console kept 500 of 1000 bytes)`, e o do `Walk` falha com `uploadDirSimple on a missing local folder returned nil`. O inteiro e o `550` passam. Saída em `reports/TASK-0060-revisao/contraprova_base.txt`.
+- Sonda `reports/TASK-0060-revisao/zz_rev_probe_test.go`, posta no pacote por `-overlay` (`overlay_fix.json` = lane; `overlay_base.json` = `manager.go` da base). Ela roda o `doUploadScripts` sobre uma cópia da `aurora-scripts/` real da lane: 10 arquivos, com `Icon/`, e o `state.lua` em CRLF. Saída em `sonda_saida.txt`.
+  - Pasta real, console que guarda metade: com o fix, `Error` com `upload GODSend.ini: O arquivo não chegou inteiro...`. Na base, `Ready`, `error=""`, com os 10 arquivos cortados: é o sintoma do bug.
+  - `state.lua` real sozinho, cortado: com o fix, `Error` com `patch state.lua: <errFileNotStored>`. Na base, `Ready`.
+  - `Icon/` real sozinha, cortada: com o fix, `Error` com `upload Icon: <errFileNotStored>`. Na base, `Ready`.
+  - Pasta real inteira: `Ready` nas duas versões, com os 9 arquivos byte a byte iguais. O `state.lua` mudou só em `BRAIN_IP = "192.168.0.10"` e `PORT = "8080"`.
+  - `550 "Could not create file"` com `main.lua`, com `state.lua` e com `Icon/`: o mesmo texto cru nas duas versões (`upload main.lua: 1 error occurred: * 550...`, `patch state.lua: ...550...`, `upload Icon: ...550...`), sem o `errFileNotStored`.
+  - Arquivo de 0 byte e pasta vazia: `Ready` nas duas versões.
+  - Console sem `SIZE`: com o fix, `Error`; na base, `Ready`. Ver `## Observações`.
+- Mutantes (`mutantes.txt`, cada um num `manager.go` do `reports/`, por `-overlay`):
+  - M1, arquivo solto com `storeAndConfirm`: falha `TestUploadScriptsKeepsTheRawStorError`;
+  - M2, `state.lua` conferido pelo tamanho local (`len(data)`): falha `TestUploadScriptsWholeIsReady`;
+  - M3, `storeAndConfirm` no `state.lua`, e M4, `storeAndConfirm` na subpasta: os 4 testes passam (achado menor acima).
+- `node reports/TASK-0060-revisao/msg_probe.cjs <lane>/src/electron-app/infrastructure/userFriendlyError.js`, com `env -u ELECTRON_RUN_AS_NODE`: o `formatErrorForUser` tira "O arquivo não chegou inteiro ao Xbox 360... tente de novo." com os prefixos `upload GODSend.ini: `, `patch state.lua: ` e `upload Icon: `. O `550` dá o mesmo texto genérico de rede de antes.
+- `go vet ./...`: saída 0.
+- `go test -count=1 ./...` (em `src/server`): saída 0, os 15 pacotes `ok` (`infrastructure/ftp` em 24.460s).
+- `python C:\projects\pipeline-global\skill\scripts\pipeline.py --projeto C:\projects\Downloader-XBOX360-XEX-HDD-Games build --bug TASK-0060`: `exit=0`. O build-server x64/ia32 e o `godsend.exe` foram verificados, e o `tsc` e o `renderer:typecheck` passaram sem erro.
+- `git status --porcelain` na lane ficou vazio depois de cada sonda.
+
+### Regressao conferida
+- Envio inteiro com os scripts reais (Configurações, Home e Browse usam o mesmo IPC `xbox:ftp-scripts` e o mesmo job): `Ready` e bytes iguais, nas duas versões (sonda).
+- O `550` do console no `j.Error` e na telemetria (o `casador` `upload GODSend.ini: 550` do bug vizinho): o texto cru é o mesmo na base e no fix, nos três caminhos (sonda). O teste do dev cobre o arquivo solto.
+- Chamadores (`git grep -n "uploadPatchedStateLua\|uploadDirSimple\|doUploadScripts\|UploadScripts("`):
+  - `doUploadScripts` só tem o `UploadScripts` como chamador, e este só o `handleFTPUploadScripts` (`handlers_ftp_manager.go:386`);
+  - `uploadPatchedStateLua` e `uploadDirSimple` só têm o `doUploadScripts`;
+  - as assinaturas não mudaram.
+  - No Electron, `xboxFtpHandlers.ts::waitForScriptsJob` devolve o `job.error` quando o job dá `Error`. O `fail` faz o `reportError` com o texto cru e devolve o `formatErrorForUser` (aberto).
+- Os outros caminhos do `ftp/` (`storeAndConfirm`, `uploadFile`, `uploadDirRecursive`, `doMoveGame`, lote): o diff não toca neles, e os testes do pacote dão `ok`.
+- Biblioteca `jlaffaye/ftp` v0.2.0 (aberta no cache de módulos):
+  - `Login` passa para `TYPE I`, então o tamanho local e o gravado se comparam sem conversão de fim de linha;
+  - `StorFrom` junta os erros em `multierror`, e isso explica o `1 error occurred` do console falso.
+- `npm --prefix src/electron-app run test:safety` não rodou: o diff não toca em nenhum arquivo do Electron. O `tsc` e o `renderer:typecheck` do build passaram.
