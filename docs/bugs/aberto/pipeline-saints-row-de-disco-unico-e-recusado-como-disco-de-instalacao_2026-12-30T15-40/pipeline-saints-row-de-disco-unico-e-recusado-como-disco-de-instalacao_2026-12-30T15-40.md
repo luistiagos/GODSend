@@ -1,7 +1,7 @@
 ---
 fecha_por: prova
 casador: {texto: "(TitleID=5451086D disco=1)", componente: "xbox-360-companion/pipeline"}
-tasks: [TASK-0069]
+tasks: [TASK-0069, TASK-0078]
 ---
 
 # Bug: Saints Row The Third (edição comum, um disco) baixa inteiro e é recusado como se fosse disco de instalação
