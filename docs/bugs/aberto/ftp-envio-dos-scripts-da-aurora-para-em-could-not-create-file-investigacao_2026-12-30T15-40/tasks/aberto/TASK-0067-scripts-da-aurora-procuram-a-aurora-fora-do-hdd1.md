@@ -235,3 +235,45 @@ Falta: só o `entregar` (a revisão confere o delta).
 - Contraprova: os mesmos testes contra o handler da rodada 1 (`git show ac968f98:…/xboxFtpHandlers.ts` transpilado com
   `ts.transpileModule` em `$CLAUDE_JOB_DIR/tmp/old`) -> `fail 2`: exatamente os dois testes novos.
 - `node --test tests/unit/*.test.cjs` -> `rc=0`, `tests 841`, `pass 841`, `fail 0`.
+
+## Revisao (rodada 2)
+
+**Resultado:** aprovada — o bloqueante da rodada 1 está corrigido. A falha da nova tentativa agora mostra a mensagem do erro dela, ou uma frase própria que não nega a Aurora achada. O teste que prova isso falha no código da rodada 1, e o delta não quebrou nenhum caminho vizinho.
+
+### Bloqueante da rodada 1, conferido
+- **Corrigido** `src/electron-app/ipc/xboxFtpHandlers.ts:466-471`: a mensagem da falha da nova tentativa agora sai só do erro 2 (`formatErrorForUser(retryError, { area: "ftp" })`). Quando ela volta igual ao texto cru, entra `SCRIPTS_RETRY_FAILED_MSG`.
+  - A comparação `shown === retryError.trim()` é segura: `userFriendlyError.ts::extractRawErrorMessage` (l. 76-77) faz `trim()` na string, e a regra 9 devolve esse `raw`. Por isso o texto cru com `\n\n` no fim (o multierror do jlaffaye) também cai na frase própria.
+  - O reporte e a linha do log continuam com `<erro 1> | nova tentativa em <caminho>: <erro 2>` crus, e o `casador` `upload GODSend.ini: 550` continua no início.
+  - Prova: `sonda-console.cjs`, com o handler compilado, o `auroraPathHelper` e o `userFriendlyError` reais e o backend falso. Lane -> rodada 1 (`r1/`, transpilado de `ac968f98`):
+    - F, nova tentativa passa dos 60 s: "O programa achou a pasta da Aurora no Xbox 360, mas o envio dos arquivos da loja para ela não terminou…" -> "…a pasta da Aurora não foi encontrada…".
+    - G2, conexão de dados caída (`1 error occurred:\n\t* write tcp … wsasend …\n\n`): a mesma frase própria -> "não foi encontrada".
+    - Nos dois, sem vazamento (`hasTechnicalErrorLeak` falso), igual na segunda passada e sem `writeConfig`.
+  - O teste novo `com o segundo envio estourando o prazo nao diz que a pasta da Aurora nao foi encontrada` confere o reporte, a ausência de `/não foi encontrada/` e de `/still Processing/`, o vazamento e a segunda passada. Contraprova (`r1tree/`): o `xboxFtpHandlers.test.cjs` da lane contra o handler de `ac968f98` dá `pass 27`, `fail 2`, exatamente os dois testes novos.
+
+### Achados
+- **menor** `src/electron-app/ipc/xboxFtpHandlers.ts:469` — se o próprio erro 2 trouxer `[destino: pasta nao existe;` (a pasta da Aurora achada não pôde ser criada), a tela diz "a pasta da Aurora não foi encontrada no HD do console nem no pendrive", logo depois de o app tê-la achado (sonda G6). Foi o que a rodada 1 pediu ("erro 2 com `[destino: ...]`: usar a regra dele"). O caso exige que o `MKD` falhe dentro de uma Aurora que existe e já rodou, e não há caso medido: não reprova.
+- **menor** `docs/.../TASK-0067-…md` l. 210 e 230 — o `### Rodada 2 — …` e o `### Validacao (rodada 2)` do dev vieram logo depois da `### Regressao conferida` da revisão. Pelo nível do título, ficam dentro de `## Revisao (rodada 1)`. O lugar certo é a `## Correcao …`/`## Validacao` do dev, ou uma seção `##` própria. É só organização do doc.
+- **menor** (da rodada 1, continua) Na Home (`HomePage.tsx:338`/`409`, fora da reserva), a frase fica redundante. O dev registrou em `## Observacoes`.
+
+### O que rodou
+- `python "C:\projects\pipeline-global\skill\scripts\pipeline.py" --projeto "C:\projects\Downloader-XBOX360-XEX-HDD-Games" build --bug TASK-0067` -> `rc=0` (3 binários `verify ✓`, `tsc`, `renderer:typecheck`).
+- Em `src/electron-app`: `node --test tests/unit/xboxFtpHandlers.test.cjs tests/unit/userFriendlyError.test.cjs` -> `tests 51`, `pass 51`, `fail 0` (os 14 do `xbox:ftp-scripts` e o dos sufixos com `✔`).
+- Em `src/electron-app`: `node --test tests/unit/*.test.cjs` -> `rc=0`, `tests 841`, `pass 841`, `fail 0`.
+- Contraprova, em `C:\projects\.pg-xbox360\reports\TASK-0067-revisao\r1tree\`: os `.js` compilados da lane com o `ipc/xboxFtpHandlers.js` de `ac968f98`, rodados com `NODE_PATH=<lane>\src\electron-app\node_modules node --test tests/unit/xboxFtpHandlers.test.cjs` -> `tests 29`, `pass 27`, `fail 2` (os dois testes novos). Saída em `saida-contraprova-r1.txt`.
+- `node sonda-console.cjs <lane>\src\electron-app lane|r1|base` (os 16 cenários). Saídas em `saida2-lane.txt`, `saida2-r1.txt` e `saida2-base.txt`.
+  - A–D iguais aos da rodada 1 (`diff`).
+  - Erro 2 da nova tentativa (G1–G7), como a lane mostra:
+    - G1, `pasta existe`: "não deixou gravar".
+    - G3, arquivo cortado: a frase do `errFileNotStored`.
+    - G4, `backendPost` rejeitando com `networkError`: a regra 4.
+    - G5, `530`: usuário e senha.
+    - G7, `dial tcp`: "Não foi possível se conectar".
+    - Todos sem vazamento e iguais na segunda passada, sem `writeConfig` e com o reporte dos dois erros.
+  - H (nova tentativa `Ready` e `writeConfig` lançando) -> `ok: true` no caminho novo, nenhum reporte, a linha `upload scripts: could not save ftpScriptsPath: …` e a config sem mudança.
+
+### Regressao conferida
+- Outras chamadas de `fail` (`fail(jobError)` e o `catch` de fora): `userError` é `undefined`, então `formatErrorForUser(raw)` roda como antes. Isso vale para os testes antigos do `xbox:ftp-scripts`, os de sem Aurora / mesma raiz / descoberta lançando e o de erro sem sufixo (todos verdes), e para as sondas B, B2 e D.
+- Aurora em `/Hdd1` (sonda C) e campo vazio (sonda E): iguais à rodada 1. C é igual à base (1 POST, sem descoberta, sem `writeConfig`).
+- `userFriendlyError.ts`: o delta mudou só o comentário (`git diff ac968f98..HEAD`). Nenhum lugar traduz mais o texto combinado; o reporte e o log não passam por `formatErrorForUser`.
+- `writeConfig` lançando (H): o envio fica `ok: true` e a config fica no caminho antigo. A Home e a Browse leem o caminho da config a cada conexão (l. 281/359 e 953/1027), então a conexão seguinte repete a falha no caminho antigo, a descoberta e a nova tentativa, sem perder o envio.
+- O doc só ganhou texto no commit do dev (`git show 4522e8ba -- docs/`: 0 linhas removidas). A seção da rodada 1 ficou intacta.
