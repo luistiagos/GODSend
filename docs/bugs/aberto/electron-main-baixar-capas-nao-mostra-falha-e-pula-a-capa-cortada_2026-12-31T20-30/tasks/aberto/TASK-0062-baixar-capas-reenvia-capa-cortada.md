@@ -96,3 +96,19 @@ Casos:
   apaga do console simulado, envios contados pelas operacoes `upload_base64`): 1a rodada `errors: 1` e console
   vazio; 2a rodada `envios: 3`.
 - `npm --prefix src/electron-app run test:safety`: sem `fail` novo.
+
+## Analise do dev (pipeline 20270101-2216, 2027-01-01)
+
+Simbolos abertos antes de editar (HEAD `2babf260`, ja com a TASK-0061):
+- `ipc/auroraAssetHandlers.ts::register`, handler `xbox:download-all-covers` — `has* = ok && Number(data) > 0` (3 linhas), pulo antecipado antes de `missing`, laco com `failed` da TASK-0061 e `if (failed) errors++; else if (didUpload) uploaded++; else skipped++;`. `backendPost` ja importado (linha 45); `batchFtp` devolve `res.results || []` (resultado ausente = falha).
+- `ftp/manager.go::runBatchOps` `case "size"` -> `{ok:false, error: err.Error()}` ou `{ok:true, data: sz}` (numero).
+- `handlers_ftp_manager.go::handleFTPDelete` -> `Manager.Delete` (CWD pai + DELE do nome; falha -> `removeDirRecursive`) -> `jsonSuccess {state:"ok"}` / `middleware.go::jsonError {state:"Error", message}`; corpo `{ip, path}`, igual a `toolsHandlers.ts:223`.
+- `backendHttp.ts::backendPost` -> resolve o JSON em qualquer status, rejeita so em rede/timeout: `try/catch` em volta.
+- Nada desmente o Planejamento. Decisao: `ok` com `data` nao numerico fica `unknown` (nao apaga nem regrava), so `ok` com `0` e `absent`.
+
+## Correcao (pipeline 20270101-2216, rodada 1)
+
+- `src/electron-app/ipc/auroraAssetHandlers.ts::register`, handler `xbox:download-all-covers`: `hasCover`/`hasBackground`/`hasGL` viram `sizeState` por arquivo: `present` (`ok` e tamanho > 0), `absent` (`ok` e tamanho 0, ou `!ok` com `/^550\b/`), `unknown` (outro erro, ou `ok` com tamanho nao numerico). Pulo antecipado so com os 3 `present` (`skipped`); `missing` = so os `absent`; `unknown` escreve `[WARN] ... could not check <tipo> ...; not sending it.` e comeca o jogo com `failed = true` (vai a `errors`, nunca a `skipped`, inclusive com nada a enviar). Envio recusado (`upResults[1]?.ok` falso) de imagem `absent` -> `backendPost("/ftp/delete", { ip: xboxIp, path: remotePath })` em `try/catch`, resultado so no log (`state: "ok"` -> `[INFO] ... removed the incomplete ...`; senao/excecao -> `[WARN] ... could not remove ...`). Comentarios citam `[[electron-main-baixar-capas-nao-mostra-falha-e-pula-a-capa-cortada_2026-12-31T20-30]]`, o 550 e o porque de `/ftp/delete` no lugar do `remove` do lote.
+- `src/electron-app/tests/unit/downloadAllCovers.test.cjs`: `load` aceita `ftpDelete` e registra os caminhos de `/ftp/delete`; `fakeConsole` guarda o tamanho de cada arquivo (cheio: grava metade e recusa; `remove` do lote -> `550 No such directory` sem apagar). 4 casos novos: 1a rodada apaga os 3 por `/ftp/delete` (nenhum `remove`, console vazio) e a 2a reenvia os 3; `GL` com `421` nao e enviado nem apagado (`errors: 1`); `GL` `421` com `GC`/`BK` presentes -> nada enviado, `errors: 1, skipped: 0`; 3 presentes -> `skipped: 1`, sem envio nem exclusao.
+- `CHANGELOG.md` `[Unreleased]` / `### Fixed`: entrada nova, com os limites (imagem cortada por versao anterior; conexao caindo entre o envio e a exclusao) e o contorno (editor do jogo na Biblioteca).
+- Plano de teste: sem ajuste.

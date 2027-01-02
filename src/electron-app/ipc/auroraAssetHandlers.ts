@@ -748,30 +748,50 @@ export function register(ipcMain: IpcMain): void {
           { op: "size", path: `${gameDataPath}/GL${titleId}.asset` },
         ]);
 
-        const hasCover      = sizeResults[0]?.ok && Number(sizeResults[0].data) > 0;
-        const hasBackground = sizeResults[1]?.ok && Number(sizeResults[1].data) > 0;
-        const hasGL         = sizeResults[2]?.ok && Number(sizeResults[2].data) > 0;
+        // Only a 550 from `size` proves the file is missing (AGENTS.md, ftp/). Any other error
+        // (timeout, 421, dropped connection) leaves it unknown: the image may be there and fine,
+        // and rewriting GL with the icon alone erases the banner. So an unknown file is neither
+        // sent nor deleted, and the game counts as a failure
+        // [[electron-main-baixar-capas-nao-mostra-falha-e-pula-a-capa-cortada_2026-12-31T20-30]].
+        const sizeState = (r: any): "present" | "absent" | "unknown" => {
+          if (r?.ok) {
+            const n = Number(r.data);
+            return n > 0 ? "present" : n === 0 ? "absent" : "unknown";
+          }
+          return /^550\b/.test(r?.error || "") ? "absent" : "unknown";
+        };
+        const assets = [
+          { assetType: "cover",      slotKey: "cover",      state: sizeState(sizeResults[0]) },
+          { assetType: "background", slotKey: "background", state: sizeState(sizeResults[1]) },
+          { assetType: "icon",       slotKey: "icon",       state: sizeState(sizeResults[2]) },
+        ];
 
-        if (hasCover && hasBackground && hasGL) {
+        if (assets.every((a) => a.state === "present")) {
           skipped++;
           processed++;
           continue;
         }
 
-        // Build list of missing asset types to search for
-        const missing: { assetType: string; slotKey: string }[] = [];
-        if (!hasCover)      missing.push({ assetType: "cover",      slotKey: "cover" });
-        if (!hasBackground) missing.push({ assetType: "background", slotKey: "background" });
-        if (!hasGL)         missing.push({ assetType: "icon",       slotKey: "icon" });
+        const unknown = assets.filter((a) => a.state === "unknown");
+        if (unknown.length > 0) {
+          addOutputLine(
+            `[WARN] Download covers: ${gameName} — could not check ${unknown.map((a) => a.assetType).join(", ")} on the console; not sending it.`
+          );
+        }
 
-        addOutputLine(
-          `[INFO] Download covers: ${gameName} — missing: ${missing.map((m) => m.assetType).join(", ")}. Searching…`
-        );
+        // Build list of missing asset types to search for
+        const missing = assets.filter((a) => a.state === "absent");
+
+        if (missing.length > 0) {
+          addOutputLine(
+            `[INFO] Download covers: ${gameName} — missing: ${missing.map((m) => m.assetType).join(", ")}. Searching…`
+          );
+        }
 
         let didUpload = false;
         // An image that was found but did not reach the console is a failure, not a skip: the
         // screen must say so [[electron-main-baixar-capas-nao-mostra-falha-e-pula-a-capa-cortada_2026-12-31T20-30]].
-        let failed = false;
+        let failed = unknown.length > 0;
 
         for (const { assetType, slotKey } of missing) {
           let imgBuf: Buffer | null = null;
@@ -830,6 +850,26 @@ export function register(ipcMain: IpcMain): void {
                 `[WARN] Download covers: upload failed ${assetType} for ${titleId}: ${upResults[1]?.error || "unknown"}`
               );
               failed = true;
+              // The refused upload leaves part of the file on the console, and its size > 0 would
+              // make the next run skip it forever. `size` said 550 before the upload, so what is
+              // there now is ours and cut: remove it so "Baixar capas" sends it again. Via
+              // /ftp/delete (CWD + DELE of the name), not the batch `remove`, whose absolute-path
+              // DELE Aurora answers with "550 No such directory" (8b9a311f, Manager.Delete)
+              // [[electron-main-baixar-capas-nao-mostra-falha-e-pula-a-capa-cortada_2026-12-31T20-30]].
+              try {
+                const del = await backendPost("/ftp/delete", { ip: xboxIp, path: remotePath });
+                if (del?.state === "ok") {
+                  addOutputLine(`[INFO] Download covers: removed the incomplete ${assetName} of ${gameName}`);
+                } else {
+                  addOutputLine(
+                    `[WARN] Download covers: could not remove the incomplete ${assetName}: ${del?.message || del?.error || "unknown"}`
+                  );
+                }
+              } catch (delErr: any) {
+                addOutputLine(
+                  `[WARN] Download covers: could not remove the incomplete ${assetName}: ${delErr?.message || delErr}`
+                );
+              }
             }
           } catch (assetErr: any) {
             addOutputLine(
