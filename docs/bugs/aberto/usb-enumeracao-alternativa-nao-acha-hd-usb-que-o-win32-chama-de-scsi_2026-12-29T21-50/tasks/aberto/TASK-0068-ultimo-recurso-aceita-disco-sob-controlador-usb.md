@@ -77,8 +77,30 @@ Medido também (responde ao "não medido" do plano): `Win32_USBControllerDevice`
 ## Estado
 
 - Feito: análise (acima); teste novo; contraprova na base (`not ok 1`, `ok 2`); fix, teste e `CHANGELOG.md` (`## Correcao`, abaixo); build do helper verde; sonda com o CIM real; mutações.
-- Falta: `## Validacao` com o `test:safety`, o commit de validação e o `entregar --bug TASK-0068`.
-- Próximo passo: ler `C:\projects\.pg-xbox360\reports\TASK-0068-dev\test-safety.log`, registrar em `## Validacao` e rodar o `entregar`.
+- Fix commitado em `71a7c9ec`; validação registrada (`## Validacao`).
+- Falta: `entregar --bug TASK-0068` (abre a revisão do código).
+- Próximo passo: se a revisão reprovar, ler `## Revisao (rodada N)` e corrigir cada bloqueante.
+
+## Validacao (2027-01-02)
+
+Logs e scripts em `C:\projects\.pg-xbox360\reports\TASK-0068-dev\`.
+
+1. **Build do helper:** `python pipeline.py --projeto C:\projects\Downloader-XBOX360-XEX-HDD-Games build --bug TASK-0068`, na base (antes do fix) `rc=0` e com o fix `rc=0` (`build-fix.log`).
+2. **Contraprova do teste novo na base** (build da base, fix ainda não aplicado): `node --test --test-reporter=tap tests/unit/usbWin32FallbackUasp.test.cjs` -> `not ok 1` (`E:\ ausente`: só saiu a linha do `F:\`), `ok 2`, `# pass 1 # fail 1`. O caso 1 falha na base, como a task pedia.
+3. **Teste novo com o fix:** o mesmo comando -> `ok 1`, `ok 2`, `# pass 2 # fail 0`.
+4. **Mutações no `.js` compilado** (cópia restaurada depois, `cmp` igual), o mesmo comando:
+   - M1, sem o ramo da árvore -> `not ok 1`;
+   - M2, `-ccontains` (com caixa) -> `not ok 1`, porque a árvore do stub traz o HD em minúsculas;
+   - M3, o escape antigo `-replace '\\','\\'` de volta -> `not ok 1` e `not ok 2`;
+   - M4, sem o ramo `InterfaceType` -> `not ok 1` e `not ok 2`, porque o pendrive some;
+   - M5, aceitar todo `SCSI` -> `not ok 1` (as linhas ganham `C:\`, `D:\`) e `not ok 2`. Os asserts de ausência pegam o NVMe entrando.
+5. **`npm --prefix src/electron-app run test:safety`** (`test-safety.log`): `tests 829`, `pass 829`, `fail 0`, `rc=0`; os dois testes novos `✔`. Nenhum `fail`.
+6. **Sonda somente leitura, CIM real** (`node sonda.cjs <ts> <saida> [diag|sotree]`: o `ENUMERATE_USB_SCRIPT` extraído do `.ts` para uma cópia fora da lane, rodado com `& { function Get-Disk {}; . '<copia>' }`). Nada grava em disco. Pendrive de teste `247700023090` plugado (`E:`, disco 2, `InterfaceType = USB`), sem HD USB:
+   - base -> `rc=0`, `[]`, ~1,2 s: o último recurso da base não lista nem o pendrive;
+   - fix -> `rc=0`, uma linha, `RootPath` `E:\`, `DiskNumber` `-1`, `BusType` `USB`, `DiskPath` `\\.\PHYSICALDRIVE2`, ~1,3 s; os dois NVMe ausentes;
+   - fix `diag` (stderr) -> `usbTree=23`; disco 1 `SCSI ...PATRIOT_M.2_P320... na_arvore=False`; disco 0 `SCSI ...WD_GREEN_SN350_2... na_arvore=False`; disco 2 `USB USBSTOR\DISK&VEN_&PROD_USB_DISK_2.0&REV_PMAP\270039F46C714702&0 na_arvore=True`. Verde pelo critério da `validacao`: contagem maior que 0, nenhum NVMe na lista;
+   - fix `sotree` (a cópia sem o ramo `InterfaceType`, só a árvore decide) -> a mesma linha `E:\` e os NVMe ausentes. No hardware real, a árvore sozinha aceita o disco USB e recusa os dois NVMe.
+7. **Não medido (fica para a Aceitação e para o dono, `fecha_por: dono`):** o HD USB UASP real. Não há um nesta máquina. O que sustenta o fix: o nó de disco `USBSTOR\DISK&...` sob o dispositivo USB está na árvore (item 6), e é a mesma posição do `SCSI\DISK&...` do UASP (filho do `USB\VID_...` com `UASPStor`; fixture Go `eject_test.go`).
 
 ## Correcao (pipeline 20270101-2216, rodada 1)
 
