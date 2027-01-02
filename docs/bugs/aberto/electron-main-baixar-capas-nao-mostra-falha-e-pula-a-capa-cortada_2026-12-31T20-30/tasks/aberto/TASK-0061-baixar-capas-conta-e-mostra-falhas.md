@@ -102,3 +102,43 @@ Commit `d3de51c1`.
 ## Estado
 
 Feito: codigo, testes, CHANGELOG e validacao individual (acima). Falta: nada desta task. Proximo passo: `entregar --bug TASK-0061` (abre a revisao do codigo).
+
+## Revisao (rodada 1)
+
+**Resultado:** aprovada — o jogo com imagem encontrada que nao chegou ao console vai para `errors` (nunca `skipped`), a tela mostra o numero e o que fazer, e `ok: false`/excecao do IPC deixam de aparecer como sucesso; sem achado bloqueante.
+
+### Achados
+- **menor** `src/electron-app/infrastructure/downloadCoversFeedback.ts:30-38` — com `errors > 0` e `uploaded > 0` o aviso diz quantos "receberam as imagens", mas nao lembra de atualizar os dados no Aurora, e sem isso as capas que chegaram nao aparecem. O mesmo vale para o jogo parcial (GC aceito, BK/GL recusados: sonda S2), que conta em `errors` e recebeu uma imagem. A task nao pedia esse texto; nao reprova.
+- **menor** `src/electron-app/infrastructure/downloadCoversFeedback.ts:36` — "toque em Baixar capas de novo": no desktop o botao e so um icone (`LibraryPage.tsx:2668-2676`, `title="Baixar capas para todos os jogos sem imagem"`), e "toque" soa como celular. Poderia ser "clique no botao de baixar capas". Nao reprova.
+- **menor** `src/electron-app/ipc/auroraAssetHandlers.ts:813` — falha de `rxeaEncodeImage` (o backend local) cai no mesmo aviso "Confira se o Xbox 360 continua ligado... espaco livre", que nao e a causa nesse caso. O planejamento escolheu contar como falha; e so a mensagem que nao bate. Nao reprova.
+- **menor** `src/electron-app/renderer/components/LibraryPage.tsx:2582` — o timer do aviso nao e limpo quando o componente sai da tela (`useEffect` de limpeza). Com React 18 nao da aviso nem erro, e antes ja era assim. Nao reprova.
+
+### O que rodou
+- `python pipeline.py --projeto ... build --bug TASK-0061` -> exit 0 (build:server x64/ia32, `tsc`, `renderer:typecheck`).
+- `node --test tests/unit/downloadAllCovers.test.cjs tests/unit/downloadCoversFeedback.test.cjs tests/unit/auroraCutTransfers.test.cjs` (em `src/electron-app`) -> `tests 18, pass 18, fail 0`.
+- `npm --prefix src/electron-app run test:safety` -> exit 0, `tests 806, pass 806, fail 0` (o mesmo total que o dev mediu).
+- Sonda `C:\projects\.pg-xbox360\reports\TASK-0061-revisao\sonda_cenarios.cjs` (handler com console simulado; `node sonda_cenarios.cjs <lane>/src/electron-app [fonte da base]`). Base = `git show origin/main:src/electron-app/ipc/auroraAssetHandlers.ts` transpilado com `typescript.transpileModule` (`base_auroraAssetHandlers.js`, na pasta da sonda). Lane -> base:
+  - S1 console recusa os 3 envios: `{uploaded:0, skipped:0, errors:1}` -> base `{uploaded:0, skipped:1, errors:0}` (o sintoma do bug);
+  - S2 parcial (GC aceito, BK/GL recusados): `errors:1` -> base `uploaded:1` (base: aviso verde de sucesso);
+  - S3 RXEA encode com 500: `errors:1`, 0 envios -> base `skipped:1`;
+  - S4 `backendPost` rejeita no envio (timeout): `errors:1` -> base `skipped:1`;
+  - S5 busca na internet lanca: `skipped:1, errors:0` (igual a base: imagem nao achada continua pulada);
+  - S6 imagem < 100 bytes e depois excecao no fetch: `skipped:1, errors:0` (o `imgBuf` da excecao so conta com imagem valida);
+  - S7 as 3 imagens presentes: `skipped:1`, 0 envios (igual a base);
+  - S8 tres jogos (aceito, recusado, titleId invalido): `{uploaded:1, skipped:1, errors:1}`, aviso `warning` "1 jogo ficou sem imagem. 1 jogo recebeu as imagens. ..." -> base `{uploaded:1, skipped:2, errors:0}`;
+  - S9 console desligado (size e envio com erro de conexao): `errors:1`, aviso `error` com "ligado" e "espaco livre".
+  Na base o aviso da tela era sempre o fixo "Atualize os dados no Aurora" (`git show origin/main:.../LibraryPage.tsx`, `handleDownloadCovers`).
+- Mutacao (fora da worktree): copia do teste `reports\TASK-0061-revisao\downloadAllCovers.mutacao.test.cjs` lendo o fonte de `MUTANTE`; `mutante_auroraAssetHandlers.js` = `.js` da lane com a linha 768 `if (failed)` -> `if (false)` -> o caso "console que recusa o envio..." falha (`pass 2, fail 1`); sem mutante `pass 3, fail 0`.
+
+### Regressao conferida
+- Chamadores do canal: `git grep`/Grep por `download-all-covers|downloadAllCovers` em `src/` -> so `preload.ts:72` (repasse) e `LibraryPage.tsx::handleDownloadCovers`; o formato `{ ok, uploaded, skipped, errors }` nao mudou (`ipc/auroraAssetHandlers.ts:865`), e nao ha canal, preload nem `global.d.ts` novos.
+- Pulo do jogo com as 3 imagens (antes de `missing`) intacto: sonda S7.
+- Imagem nao encontrada continua `skipped`: teste "imagem nao encontrada..." e sondas S5/S6.
+- Editor individual (`xbox:upload-asset-to-console`): `auroraCutTransfers.test.cjs` pass.
+- Cores do aviso: `bg-destructive/20` e `text-destructive` estao em `tests/unit/tailwindColorTokens.test.cjs::SELECTORS` (passou no `test:safety`); `amber-*` e da paleta padrao do Tailwind (`theme.extend`).
+- Import do renderer: `../../infrastructure/downloadCoversFeedback.ts`, no mesmo padrao de `userFriendlyError.ts` no mesmo arquivo; `renderer:typecheck` verde; a funcao nao importa nada do Node.
+- `origin/main` andou (TASK-0070/0073: `userFriendlyError.ts`, `user_error.go`, CHANGELOG): `git merge-tree --write-tree origin/main HEAD` -> sem conflito.
+- CHANGELOG: entrada em `## [Unreleased]` / `### Fixed`, sem bump de versao (manual).
+
+### Observacoes
+- Nenhum achado lateral.
