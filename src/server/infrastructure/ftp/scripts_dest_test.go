@@ -40,8 +40,8 @@ func TestScriptsRefusedFileSaysTheFolderIsMissing(t *testing.T) {
 			defer s.mu.Unlock()
 			// The drives are read before the upload: a LIST after the refused STOR could get the data
 			// connection Aurora never accepted and hang with the console's FTP lock held.
-			if s.lists != 1 {
-				t.Fatalf("console got %d LIST; want 1, the one before the upload", s.lists)
+			if s.lists != 1 || s.listsRefused != 0 {
+				t.Fatalf("console got %d LIST, %d after the refused STOR; want 1, before the upload", s.lists, s.listsRefused)
 			}
 		})
 	}

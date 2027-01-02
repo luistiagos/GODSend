@@ -41,6 +41,8 @@ type auroraConsole struct {
 	missingPath   string // RETR of this file answers 550, as for a file that is not there
 	strictDirs    bool   // STOR into a folder with no file in it answers 550 before 150, like Aurora
 	storRefuse    string // every STOR answers this before 150, without accepting the data connection
+	refused       int    // STOR refused before 150 so far
+	listsRefused  int    // LIST after a refused STOR: on Aurora it could get the data connection never accepted
 }
 
 // storRefusal is the reply of a STOR that Aurora refuses before 150: it never accepts the data
@@ -112,6 +114,9 @@ func (s *auroraConsole) serve(conn net.Conn) {
 			say(fmt.Sprintf("227 Entering Passive Mode (127,0,0,1,%d,%d)", port>>8, port&255))
 		case "LIST":
 			s.lists++
+			if s.refused > 0 {
+				s.listsRefused++
+			}
 			var rows []string
 			seen := map[string]bool{}
 			for name, body := range s.files {
@@ -163,6 +168,7 @@ func (s *auroraConsole) serve(conn net.Conn) {
 			}
 		case "STOR":
 			if reply := s.storRefusal(target); reply != "" {
+				s.refused++
 				dataLn.Close()
 				say(reply)
 				break
