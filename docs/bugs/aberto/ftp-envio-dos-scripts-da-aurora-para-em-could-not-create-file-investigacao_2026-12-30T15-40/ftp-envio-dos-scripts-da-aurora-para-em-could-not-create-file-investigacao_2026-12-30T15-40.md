@@ -1,7 +1,7 @@
 ---
 casador: {texto: "upload GODSend.ini: 550", componente: "xbox-360-companion/electron-main"}
 fecha_por: prova
-tasks: [TASK-0066, TASK-0067]
+tasks: [TASK-0066, TASK-0067, TASK-0077]
 ---
 
 # Bug: enviar os scripts da Aurora por FTP para em `550 "Could not create file"` logo no primeiro arquivo (investigação)
