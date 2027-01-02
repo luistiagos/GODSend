@@ -9,7 +9,7 @@ Visto na revisão da TASK-0065 (pipeline 20270101-2216), por leitura do código 
   `systemResourcesMessage`, falta de memória).
 - `src/server/services/pipeline/pipeline.go::processGameEntryWithErr` (IA, ISO): fora do modo `local`, o arquivo baixado é
   apagado logo depois da extração da ISO (l. 384, `if xboxConn == nil || xboxConn.Mode != "local" { os.Remove(archivePath) }`),
-  e a ISO é apagada quando a conversão GOD falha (l. 429-431, o mesmo `if` antes de `return fmt.Errorf("GOD convert failed: %w", err)`).
+  e a ISO é apagada quando a conversão GOD falha (l. 430-431, o mesmo `if` antes de `return fmt.Errorf("GOD convert failed: %w", err)`).
   Só no modo `local` o arquivo fica (`resolveLocalSourceArchive`, l. 254) e a ISO é preservada.
 - `fallback.go::haltOnLocalStorageFailure` não limpa nada e põe a frase na Fila; em "tentar novamente" a cadeia recomeça e
   `DownloadWithProgress` não acha o arquivo em `TempDir`: baixa tudo de novo.
