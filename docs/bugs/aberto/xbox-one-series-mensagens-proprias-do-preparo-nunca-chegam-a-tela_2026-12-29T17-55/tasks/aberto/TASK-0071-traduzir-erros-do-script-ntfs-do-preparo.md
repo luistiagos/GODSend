@@ -157,3 +157,32 @@ Proximo passo: `userFriendlyError.ts` — funcao `translateXeniaNtfsScriptError(
   `godsend_xenia_ntfs_1798530892798.ps1`, com e sem `driveRoot`; parada 8 pelo script inteiro no subteste "dispositivo
   trocado..."; parada 11 pelo script inteiro, subteste novo) e `userFriendlyError.test.cjs` (texto literal do 8 e do 11).
 - Plano de teste: sem ajuste; o passo 1 do Roteiro E2E ("citando Formatar e preparar do zero (NTFS)") continua valendo.
+
+## Validacao
+
+Tudo na lane `wt-2`, commit `54a9a119` (fix), 2027-01-01.
+
+- `python pipeline.py --projeto ... build --bug TASK-0071` -> rc 0 (build:server x64/ia32, `tsc`, `renderer:typecheck`).
+- `node --test tests/unit/ntfsXboxFormat.test.cjs tests/unit/userFriendlyError.test.cjs tests/unit/xboxOneSeriesUsbService.test.cjs tests/unit/badAvatarPrepareError.test.cjs`
+  (em `src/electron-app`) -> `tests 64 / pass 64 / fail 0`. `git diff` de `xboxOneSeriesUsbService.test.cjs` e
+  `badAvatarPrepareError.test.cjs`: vazio (sem mudar).
+  - "cada throw do script NTFS, pelo catch do script no PowerShell..." — os 15 `throw` extraidos de `ntfsXboxFormat.ts`
+    mais a variante `F: (so o Win32 devolveu)` do 7, rodados no PowerShell 5.1 num arquivo
+    `godsend_xenia_ntfs_1798530892798.ps1`, com e sem `driveRoot`: nenhum da o texto geral, nenhum fala em senha/usuario,
+    `hasTechnicalErrorLeak` falso, sem GUID/`#N`/icacls/Win32/caminho, igual na segunda passada; 11/13/14/15 citam a tela
+    "Preparar USB (Xbox One / Series)"; 9 e 10 nunca dizem "nao apagou"; o 7 Win32 mostra so "(F:)".
+  - script inteiro (`runXeniaScript`): parada 8 ("dispositivo trocado durante a espera...") e parada 11 (subteste novo,
+    `formatDrive: false`, `Get-Volume` exFAT, sem `diskpart` no trace) dao a orientacao nova em `r.screen`.
+- Texto de tela das 15 paradas (`node <jobtmp>/screens.cjs src/electron-app`, mesmo metodo da medicao do planning):
+  `total=15 geral=0 senha=0` (antes: geral=15 com nome sem 530; senha=15 com `_1798530892798`).
+- Contraprova: no `userFriendlyError.js` compilado, `const xenia = translateXeniaNtfsScriptError(raw, drive);` trocado
+  por `const xenia = undefined;` -> `tests 46 / pass 41 / fail 5` nos dois arquivos (caem "dispositivo trocado durante a
+  espera da validacao", "cada throw do script NTFS...", "corrigir permissoes num volume que nao esta em NTFS..." e
+  "paradas do script do preparo Xbox One/Series chegam a tela..."); `.js` restaurado (`cmp` igual) -> 46/0; depois o
+  build do helper o regenerou.
+
+## Estado (atualizado)
+
+**2027-01-01 — implementacao e validacao concluidas.** Fix em `54a9a119`; falta so o `entregar --bug TASK-0071`
+(abre a revisao do codigo). Retomada por reprovacao: ler `## Revisao (rodada N)` e corrigir em
+`userFriendlyError.ts::translateXeniaNtfsScriptError`.
