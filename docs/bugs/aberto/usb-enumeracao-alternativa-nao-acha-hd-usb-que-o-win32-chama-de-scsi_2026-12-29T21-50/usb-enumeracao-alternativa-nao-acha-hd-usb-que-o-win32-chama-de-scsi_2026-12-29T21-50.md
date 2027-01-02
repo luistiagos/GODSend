@@ -1,6 +1,6 @@
 ---
 fecha_por: dono
-tasks: [TASK-0068]
+tasks: [TASK-0068, TASK-0079]
 ---
 # Bug: sem o Go e sem o `Get-Partition`, a busca por dispositivos não acha HD USB que o Win32 chama de "SCSI"
 
