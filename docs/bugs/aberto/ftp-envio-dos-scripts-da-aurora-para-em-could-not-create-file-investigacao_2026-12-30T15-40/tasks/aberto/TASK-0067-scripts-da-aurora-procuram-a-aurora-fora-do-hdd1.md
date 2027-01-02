@@ -96,6 +96,11 @@ diferenciar maiusculas); caminho personalizado sem segmento `Aurora` nao e reesc
   biblioteca derivam a raiz da Aurora de `xboxAuroraRoot(getConfiguredFtpScriptsPath())`, que, com o caminho padrao,
   devolve `/Hdd1/Aurora` antes de olhar a raiz achada por `discoverAuroraRoot` (`auroraPathHelper.ts::xboxAuroraRoot`).
   Esta task reduz o efeito (grava o caminho achado na config), mas nao mede nem muda esses fluxos.
+- *(revisão, rodada 1)* Hipótese não medida, fora desta task: um erro de conexão de dados do Go no formato
+  `upload main.lua: read tcp <ip>:<porta>-><ip>:<porta>: wsarecv: An existing connection was forcibly closed by the remote host.`
+  (formato montado na sonda, não visto em produção) sai cru na tela, com os IPs: `hasTechnicalErrorLeak` não o pega
+  (`reports\TASK-0067-revisao\sonda-mensagens.cjs`, bloco "so o erro 2"). O texto cru do prazo de 60 s já tem demanda
+  própria ([[electron-envio-dos-scripts-mostra-texto-cru-quando-passa-de-60-s_2027-01-02T00-37]]).
 
 ## Estado
 
@@ -144,3 +149,54 @@ diferenciar maiusculas); caminho personalizado sem segmento `Aurora` nao e reesc
   leem `../../../server/.../manager.go` por caminho relativo (ausente na cópia; passam na lane). O "erro sem sufixo" passa
   nos dois (guarda de regressão).
 - `node --test tests/unit/*.test.cjs` -> `rc=0`, `tests 839`, `pass 839`, `fail 0`.
+
+## Revisao (rodada 1)
+
+**Resultado:** reprovada — o caminho feliz, o de sem Aurora e a regressão estão certos e provados, mas quando a nova tentativa falha sem o sufixo `[destino: ...]` a tela diz que a pasta da Aurora não foi encontrada, logo depois de o app tê-la achado.
+
+### Achados
+- **bloqueante** `src/electron-app/ipc/xboxFtpHandlers.ts:463` (o `fail` da nova tentativa) com `src/electron-app/infrastructure/userFriendlyError.ts:456` — a mensagem da falha da nova tentativa sai do sufixo do **primeiro** erro. O texto combinado `<erro 1> | nova tentativa em <caminho>: <erro 2>` sempre leva o `[destino: pasta nao existe;` do erro 1. Quando o erro 2 não tem sufixo nem regra anterior, a regra nova casa por ele. O comentário da regra diz "the retry's is the last word", mas isso só vale quando o erro 2 traz `pasta existe;`.
+  - Cenário: console só com `Usb0` e a Aurora em `/Usb0/Aurora/Data/Databases`, caminho padrão. A descoberta acha `/Usb0/Aurora` e a nova tentativa passa dos 60 s do `waitForScriptsJob`, com o texto do próprio handler, `scripts job 8 still Processing after 60s` (o job segue no backend). A tela mostra então: "O Xbox 360 conectou, mas a pasta da Aurora não foi encontrada no HD do console nem no pendrive. Abra a Aurora no console pelo menos uma vez e tente de novo. Se a sua Aurora fica em outra pasta, informe o caminho em Configurações…". A frase afirma o contrário do que aconteceu (a Aurora foi achada no pendrive, e por isso houve a nova tentativa) e manda o cliente leigo digitar um caminho. Isso contraria o `AGENTS.md` l. 250 (a mensagem mostra exatamente o que fazer). Na Home, a frase vem depois de "Conectado ao Xbox 360 (…), mas não foi possível enviar os arquivos da loja para a Aurora: ".
+  - O teste `com o segundo envio lancando excecao` (`xboxFtpHandlers.test.cjs:254`) passa por esse caminho, mas não confere `r.error`.
+  - Prova:
+    - `sonda-console.cjs`, cenário F (handler compilado da lane, `auroraPathHelper` e `userFriendlyError` reais, backend falso com `cd`/`pwd` e `LIST`/`MKD`/`STOR` como o Go): lane -> `ok: false` com essa frase, 2 POSTs (`/Hdd1/...`, `/Usb0/Aurora/...`), 1 lote de descoberta (45 ops), sem `writeConfig`, e reporte `<erro 1> | nova tentativa em /Usb0/Aurora/User/Scripts/Utility/GODSend: scripts job 8 still Processing after 60s`. Base -> frase de rede.
+    - `sonda-mensagens.cjs`: mesma frase para o erro 2 do prazo e para uma conexão de dados caída (`read tcp … wsarecv`, formato não medido em produção). O erro 2 `dial tcp`, `530`, arquivo cortado ou com sufixo já tem mensagem certa.
+  - Correção esperada: quando a nova tentativa falha, a mensagem da tela vem do **erro 2**.
+    - Erro 2 com `[destino: ...]`: usar a regra dele, como hoje.
+    - Erro 2 sem sufixo: usar uma frase em português simples que não negue a Aurora achada (por exemplo, a de rede da área `ftp`, ou uma própria que diga que a Aurora foi achada e o envio para ela não terminou). Ela não pode ser o texto cru: o do prazo é a demanda [[electron-envio-dos-scripts-mostra-texto-cru-quando-passa-de-60-s_2027-01-02T00-37]]. Tem de sair sem vazamento e igual na segunda passada do `SettingsPage.tsx::handleFtpUpload`.
+    - O reporte (`reportError`) e a linha do log continuam com os dois erros crus, no formato de hoje.
+  - Teste: em `xboxFtpHandlers.test.cjs`, segundo job `Error` com `scripts job 8 still Processing after 60s` deve dar `r.ok` falso, `r.error` que não casa `/não foi encontrada/` nem `/still Processing/`, `hasTechnicalErrorLeak(r.error)` falso, `formatErrorForUser(r.error, { area: "ftp" }) === r.error` e o reporte `=== \`${MISSING_DEST_ERROR} | nova tentativa em ${USB_SCRIPTS_PATH}: scripts job 8 still Processing after 60s\``. Os casos de hoje (inclusive `pasta existe` no erro 2 -> "não deixou gravar") continuam verdes, e o teste deve falhar no código atual.
+- **menor** `src/electron-app/renderer/components/HomePage.tsx:338` e `:409` — com a mensagem nova, a Home fica redundante: "Conectado ao Xbox 360 (…), mas não foi possível enviar os arquivos da loja para a Aurora: O Xbox 360 conectou, mas a pasta da Aurora…" (`sonda-mensagens.cjs`, última linha). O texto veio do plano ("algo como"), e a Home está fora da reserva: não reprova.
+- **menor** `src/electron-app/ipc/xboxFtpHandlers.ts:464` — se o `writeConfig` lançar depois da nova tentativa `Ready` (erro ao gravar a config em `%APPDATA%`), o `catch` de fora devolve falha e reporta, com os scripts já no console. É uma hipótese, sem caso medido.
+- **menor** `src/electron-app/tests/unit/xboxFtpHandlers.test.cjs:259` — o `socket hang up` do teste não é o texto de produção: o `backendPost` rejeita com `networkError` ("… ao contatar o servidor local …", `backendHttp.ts:40`), que cai na regra 4 de `formatErrorForUser`. O reporte que o teste confere continua valendo.
+
+### O que rodou
+- `python "C:\projects\pipeline-global\skill\scripts\pipeline.py" --projeto "C:\projects\Downloader-XBOX360-XEX-HDD-Games" build --bug TASK-0067` -> `rc=0` (`build:server` x64/ia32, `tsc`, `renderer:typecheck`).
+- Em `src/electron-app`: `node --test tests/unit/xboxFtpHandlers.test.cjs tests/unit/userFriendlyError.test.cjs` -> `tests 49`, `pass 49`, `fail 0`. Os 4 antigos do `xbox:ftp-scripts` e os 8 novos deram `✔`, inclusive o "o 550 dos scripts com o sufixo…".
+- Em `src/electron-app`: `node --test tests/unit/*.test.cjs` -> `rc=0`, `tests 839`, `pass 839`, `fail 0`.
+- Sondas em `C:\projects\.pg-xbox360\reports\TASK-0067-revisao\`:
+  - `node transpile-base.cjs <lane>\src\electron-app base`: `xboxFtpHandlers.ts` e `userFriendlyError.ts` de `git show origin/main:…`, transpilados com o `typescript` da lane.
+  - `node sonda-console.cjs <lane>\src\electron-app lane` -> `saida-lane.txt`, e `… base base` -> `saida-base.txt`. Por cenário (lane / base):
+    - A (só `Usb0`, Aurora em `/Usb0/Aurora`) e A2 (em `/Usb0/Apps/Aurora`): a lane dá `ok: true` no caminho achado, 2 POSTs, `writeConfig` com ele, o campo com ele, os arquivos lá, nenhum reporte e a linha `upload complete path=… (Aurora found after: <erro 1 cru>)` sem IP; a base dá a frase de rede, sem arquivo.
+    - B (sem Aurora) e B2 (Aurora nunca aberta, sem `Data/Databases`): a lane dá a mensagem da pasta não encontrada, 1 POST e o reporte `upload GODSend.ini: 550 … [destino: pasta nao existe; unidades: Usb0]`; a base dá a frase de rede.
+    - C (Aurora em `/Hdd1`): nas duas, `ok: true` em `/Hdd1/...`, sem lote de descoberta e sem `writeConfig`.
+    - D (personalizado `/Hdd1/GODSend`): sem descoberta, com a mensagem nova.
+    - E (campo vazio): `ok` no padrão.
+    - F: o bloqueante.
+  - `node sonda-mensagens.cjs <lane>\src\electron-app` -> `saida-mensagens.txt`: a tela para cada erro 2 na nova tentativa, a segunda passada e a frase da Home.
+
+### Regressao conferida
+- Aurora em `/Hdd1` (o caso de hoje): sonda C, igual à base (1 POST, nenhuma descoberta, config sem mudança).
+- Erro sem sufixo (`530`): sem descoberta, pelo teste `com erro sem o sufixo` e pelos 4 testes antigos do `xbox:ftp-scripts`, verdes. Backend caído ou job sumido saem como antes: `uploadTo` mantém o `r.message || r.error || "Upload failed"` e a exceção vai ao mesmo `catch`.
+- Caminho personalizado (`/Hdd1/GODSend`, `/Hdd1/AuroraScripts/GODSend`): não reescreve, pelo teste e pela sonda D. A fronteira de segmento em `scriptsPathOnDiscoveredAurora` cobre o *fallback* `/Hdd1/Aurora` de `xboxAuroraRoot`.
+- Home e Browse:
+  - São quatro chamadas. Na Home: conexão automática (l. 281/323) e manual (l. 359/395). Na Browse: l. 953/993 e l. 1027/1061.
+  - Cada uma lê `ftpScriptsPath` da config por `getXboxConnection` a cada conexão e grava a conexão **antes** do IPC, nunca depois. Com a config regravada pela nova tentativa, a conexão seguinte já vai ao caminho novo, e o `ok: true` mostra "Conectado com sucesso" (lido nos call-sites).
+- Backend Go:
+  - No primeiro envio, o job vira `Error` e o `defer QuitConn` solta o semáforo do IP (`client.go::acquireIP`/`releaseIP`).
+  - A descoberta (`/ftp/batch` sem `lock_wait_ms` -> `manager.go::Batch` -> `ConnectToXboxFTP`, aquisição bloqueante) espera essa sessão e usa só o canal de controle (`cd`/`pwd`, `runBatchOps`).
+  - A nova tentativa abre outra sessão, com o `LIST` antes do envio (TASK-0066).
+- `SettingsPage.tsx:507`: com o campo vazio, depois de um envio normal o campo passa a mostrar o caminho usado (o padrão), e a config continua `""`. O efeito é o mesmo (sonda E); é o que a task pede ("diferente do campo").
+- Mensagens novas sem vazamento e iguais na segunda passada, e o texto sem sufixo ainda na frase de rede (teste e `sonda-mensagens.cjs`). `patch state.lua: 550 … [destino: pasta existe; …]` também cai na regra nova.
+- Telemetria: o `casador` `upload GODSend.ini: 550` continua no início do reporte em toda falha (testes, sondas B e F).
+- Doc-sync: nenhuma rota, IPC, campo de config ou serviço novo. O passo 4 do `readme.md` foi atualizado. O `AGENTS.md` l. 163 só lista a rota. O `CHANGELOG.md` ganhou a entrada em `[Unreleased]`/`### Fixed`, sem versão.
