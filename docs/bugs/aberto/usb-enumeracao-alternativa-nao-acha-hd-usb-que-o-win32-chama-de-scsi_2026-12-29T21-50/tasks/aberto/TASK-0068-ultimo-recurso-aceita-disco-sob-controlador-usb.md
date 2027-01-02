@@ -76,10 +76,20 @@ Medido também (responde ao "não medido" do plano): `Win32_USBControllerDevice`
 
 ## Estado
 
-- Feito: análise (acima); teste novo `src/electron-app/tests/unit/usbWin32FallbackUasp.test.cjs` escrito; contraprova na base (build do helper verde sobre a base, `node --test --test-reporter=tap tests/unit/usbWin32FallbackUasp.test.cjs`): `not ok 1` (caso 1: `E:\ ausente`, a saída só traz o `F:\` do pendrive USBSTOR) e `ok 2` (caso 3), `# pass 1 # fail 1`.
-- Falta:
-  1. `windowsUsbDeviceService.ts::ENUMERATE_USB_SCRIPT`, último recurso: a consulta `$usbTree`, o filtro `InterfaceType -eq 'USB' -or ($_.PNPDeviceID -and $usbTree -contains [string]$_.PNPDeviceID)` e o `$safeId` sem o `-replace '\\','\\'`.
-  2. O stub de `-Query` do teste passa a responder só ao id cru (`DeviceID='\\.\PHYSICALDRIVEn'`), como o WMI real: o escape antigo volta a quebrar o teste.
-  3. `CHANGELOG.md` `[Unreleased]` / `### Fixed`.
-  4. Validação: build do helper, `test:safety`, a sonda com o CIM real (com o fix: o pendrive aparece, os NVMe não, `usbTree` > 0 e NVMe `na_arvore=False`; e uma variante da cópia sem o ramo `InterfaceType`, que prova que só a árvore já aceita o disco USB real e recusa os NVMe).
-- Próximo passo: item 1.
+- Feito: análise (acima); teste novo; contraprova na base (`not ok 1`, `ok 2`); fix, teste e `CHANGELOG.md` (`## Correcao`, abaixo); build do helper verde; sonda com o CIM real; mutações.
+- Falta: `## Validacao` com o `test:safety`, o commit de validação e o `entregar --bug TASK-0068`.
+- Próximo passo: ler `C:\projects\.pg-xbox360\reports\TASK-0068-dev\test-safety.log`, registrar em `## Validacao` e rodar o `entregar`.
+
+## Correcao (pipeline 20270101-2216, rodada 1)
+
+- `src/electron-app/infrastructure/windowsUsbDeviceService.ts::ENUMERATE_USB_SCRIPT`, bloco `if ($rows.Count -eq 0)`:
+  - `$usbTree = @(Get-CimInstance -ClassName Win32_USBControllerDevice -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Dependent.DeviceID } | Where-Object { $_ })`, antes do filtro (como a task pediu);
+  - o filtro agora é `$_.InterfaceType -eq 'USB' -or ($_.PNPDeviceID -and $usbTree -contains [string]$_.PNPDeviceID)` (`-contains`, sem caixa);
+  - `$safeId = $disk.DeviceID -replace "'","''"`: saiu o `-replace '\\','\\'`, que fazia a consulta `ASSOCIATORS OF` dar "Não encontrado" (nota ao plano, acima). O `-replace` das aspas ficou como estava: um `DeviceID` `\\.\PHYSICALDRIVEn` não tem aspas;
+  - comentário citando `[[usb-enumeracao-alternativa-nao-acha-hd-usb-que-o-win32-chama-de-scsi_2026-12-29T21-50]]`.
+  - Intocados, como a task mandou: `BusType = 'USB'`, `DiskNumber = -1`, `DriveType = 'Removable'`, nenhum `Get-Disk`/`Get-PnpDeviceProperty`/`MediaType` no bloco.
+- `src/electron-app/tests/unit/usbWin32FallbackUasp.test.cjs` (novo): roda o script real no `powershell.exe`. O mock de `spawn` regrava o arquivo do `-File` com `& { <stubs> <script> }`, guarda o stdout da execução (as linhas inteiras) e chama o spawn real. Stubs: `Get-Disk` vazio; `Get-CimInstance` com 4 discos (NVMe 0/1 com os `PNPDeviceID` reais, HD UASP 2 `SCSI`, pendrive 3 `USBSTOR` `InterfaceType = USB`), cada um com `DeviceID` próprio e letras `C:`/`D:`/`E:`/`F:`; a árvore USB traz o HD **em minúsculas** e deixa o pendrive de fora. A consulta de partições só responde ao id cru entre aspas simples, como o WMI real.
+  - Teste 1 (casos 1, 2 e 4, uma execução): `readWindowsUsbDiskLayout("E:\\")` não é `null`, com `busType` `USB`, `diskNumber` `-1` e `diskPath` `\\.\PHYSICALDRIVE2`; as linhas da mesma execução são exatamente `["E:\\","F:\\"]` (sem `C:`/`D:`).
+  - Teste 2 (caso 3): a árvore lança (`throw`); `readWindowsUsbDiskLayout("F:\\")` não é `null`, e as linhas são exatamente `["F:\\"]` (sem `E:`, sem NVMe).
+- `CHANGELOG.md`: entrada em `## [Unreleased]` / `### Fixed`.
+- Ajuste ao Plano de teste: o `roteiro_e2e` da Aceitação continua valendo. Com o pendrive de teste plugado, a base **já não** lista o pendrive pelo último recurso (`[]`), e o fix lista. É um controle positivo nesta máquina, sem o HD do dono (ver `## Validacao`).

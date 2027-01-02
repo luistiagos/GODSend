@@ -379,9 +379,17 @@ try {
 } catch {}
 
 if ($rows.Count -eq 0) {
-  $usbDrives = @(Get-CimInstance -ClassName Win32_DiskDrive -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceType -eq 'USB' })
+  # [[usb-enumeracao-alternativa-nao-acha-hd-usb-que-o-win32-chama-de-scsi_2026-12-29T21-50]]: a USB HDD
+  # on UASP has InterfaceType SCSI, like the internal NVMe drives, so the field alone drops it. A disk
+  # counts as USB when it is also in the USB controller's device tree (Win32_USBControllerDevice lists
+  # descendants, the disk node included). MediaType and the PnP parent were measured and rejected (see
+  # the bug). If that query fails the list is empty and only InterfaceType USB is left.
+  $usbTree = @(Get-CimInstance -ClassName Win32_USBControllerDevice -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Dependent.DeviceID } | Where-Object { $_ })
+  $usbDrives = @(Get-CimInstance -ClassName Win32_DiskDrive -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceType -eq 'USB' -or ($_.PNPDeviceID -and $usbTree -contains [string]$_.PNPDeviceID) })
   foreach ($disk in $usbDrives) {
-    $safeId = $disk.DeviceID -replace '\\','\\' -replace "'","''"
+    # The id goes in raw: inside single quotes WMI does not unescape, so a doubled \\ is "not found"
+    # (measured: the fallback returned no row at all, not even for an InterfaceType USB pendrive).
+    $safeId = $disk.DeviceID -replace "'","''"
     $parts = @(Get-CimInstance -Query "ASSOCIATORS OF {Win32_DiskDrive.DeviceID='$safeId'} WHERE AssocClass=Win32_DiskDriveToDiskPartition" -ErrorAction SilentlyContinue)
     foreach ($part in $parts) {
       $logicals = @(Get-CimInstance -Query "ASSOCIATORS OF {Win32_DiskPartition.DeviceID='$($part.DeviceID)'} WHERE AssocClass=Win32_LogicalDiskToPartition" -ErrorAction SilentlyContinue)
