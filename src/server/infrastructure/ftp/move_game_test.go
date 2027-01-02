@@ -39,6 +39,25 @@ type auroraConsole struct {
 	cutPath       string // RETR sends half of this file only
 	dropPath      string // CWD to this folder drops the connection
 	missingPath   string // RETR of this file answers 550, as for a file that is not there
+	strictDirs    bool   // STOR into a folder with no file in it answers 550 before 150, like Aurora
+	storRefuse    string // every STOR answers this before 150, without accepting the data connection
+}
+
+// storRefusal is the reply of a STOR that Aurora refuses before 150: it never accepts the data
+// connection the client already opened. Empty means the STOR goes on.
+func (s *auroraConsole) storRefusal(target string) string {
+	if s.storRefuse != "" {
+		return s.storRefuse
+	}
+	if s.strictDirs {
+		for name := range s.files {
+			if strings.HasPrefix(name, path.Dir(target)+"/") {
+				return ""
+			}
+		}
+		return "550 Could not create file"
+	}
+	return ""
 }
 
 func (s *auroraConsole) serve(conn net.Conn) {
@@ -143,6 +162,11 @@ func (s *auroraConsole) serve(conn net.Conn) {
 				return
 			}
 		case "STOR":
+			if reply := s.storRefusal(target); reply != "" {
+				dataLn.Close()
+				say(reply)
+				break
+			}
 			say("150 Opening connection")
 			data, _ := dataLn.Accept()
 			body, _ := io.ReadAll(data)

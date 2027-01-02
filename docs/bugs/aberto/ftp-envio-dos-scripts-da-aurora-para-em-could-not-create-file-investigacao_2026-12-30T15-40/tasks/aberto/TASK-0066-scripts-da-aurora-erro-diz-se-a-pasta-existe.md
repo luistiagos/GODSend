@@ -105,3 +105,22 @@ Contra o codigo de hoje os casos 1 e 2 tem de falhar (o sufixo nao existe).
 - `go test -count=1 ./...` em `src/server`: sem falha nova.
 - O build do helper (`build`) sai 0.
 - O caminho do cliente pela UI fica para a Aceitacao (`## Roteiro E2E` do doc).
+
+## Estado
+
+2027-01-02 (dev, execucao 20270101-2216):
+
+- Aberto: `manager.go::doUploadScripts` (tres pontos de `JobError` por envio: arquivo solto com `Stor` + `confirmStored`,
+  `uploadPatchedStateLua`, `uploadDirSimple`; hoje o estado vem antes do texto), `client.go::MkdirAll` (ignora o `MKD`),
+  `manager.go::ListDrives`/`List` (raiz lida com `c.List`), `jlaffaye/ftp@v0.2.0 ftp.go::cmdDataConnFrom` (disca a porta
+  de dados, manda o comando e, com resposta que nao e 125/150, fecha a conexao e devolve `*textproto.Error`) e
+  `::ChangeDir` (`cmd(250, "CWD")`: resposta 550 vira `*textproto.Error`).
+- Descoberta que o plano nao dizia: `net/textproto.Error.Error()` (Go 1.26.6) e `fmt.Sprintf("%03d %q", ...)`. O console
+  manda `550 Could not create file` e o texto no job/log sai `550 "Could not create file"`: o falso novo responde sem aspas.
+- Feito: `scripts_dest_test.go` (4 testes com `Scripts` no nome; caso 1 cobre os tres pontos) e, em `move_game_test.go`,
+  os campos opcionais `strictDirs`/`storRefuse` + `auroraConsole::storRefusal` (recusa antes do `150`, fecha o `dataLn` sem
+  `Accept`). Contraprova no codigo de hoje (`go test -count=1 -run Scripts -v ./infrastructure/ftp/`): caso 1 (3 subtestes)
+  e caso 2 FALHAM (texto sem sufixo); casos 3 e 4 passam; os 4 testes antigos de scripts passam.
+- Proximo: `manager.go::doUploadScripts` le as unidades com `c.List("")` antes do `MkdirAll`; helper novo
+  `scriptsDestDiagnosis`; texto montado antes de `j.State = JobError`; depois `AGENTS.md` (linha do `ftp/`), `CHANGELOG.md`,
+  validacao e `entregar`.
