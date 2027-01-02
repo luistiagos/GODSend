@@ -114,6 +114,13 @@ Retail installers using `FFED2000/FFFFFFFF` are normalized to the same path.
   ISO has no `content/` tree and the catalog name says another disc that the
   table does not call an install disc, the disc in the name decides: GOD
   (`disc_layout.go::resolveISOInstallType`).
+- Saints Row: The Third and Saints Row IV also have one-disc editions with the
+  same TitleID as the Disc 1 install row above, and their XEX also declares
+  disc 1. When the ISO has no `content/` tree, has an executable, and the
+  catalog name has no disc number, no disc role and no install word
+  (`install`, `content`, `bonus`, `dlc`, `add-on`, `expansion`, `extension`...),
+  the ISO decides: GOD (`disc_layout.go::resolveISOInstallType`). Install discs
+  such as "(Disc 1) (DLC Installer)" keep the early error.
 - Splinter Cell Blacklist Disc 2 is mixed: it is playable as GOD and also has
   embedded content. The GOD path is retained to avoid losing the playable disc.
 - Assassin's Creed IV: Black Flag Disc 2 is explicitly No-GOD and is routed to

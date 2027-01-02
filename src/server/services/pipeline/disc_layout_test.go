@@ -338,14 +338,16 @@ func TestResolveISOInstallTypeMGSVPlayDiscWhoseXEXSaysDisc1GoesGODByTheNameDisc(
 	}
 }
 
-// Without a name that contradicts the XEX (Disc 1, or no disc marker), nothing measured says
-// the XEX is wrong: the early failure stays.
+// A name that says the same disc as the XEX (Disc 1) says nothing against the install row:
+// the early failure stays. The bare name ("Metal Gear Solid V The Phantom Pain") was here
+// too; it moved to TestResolveISOInstallTypeMGSVPlayDiscWithBareNameGoesGOD, because a name
+// with no disc number and no disc role is a one-disc edition in the catalog
+// ([[pipeline-saints-row-de-disco-unico-e-recusado-como-disco-de-instalacao_2026-12-30T15-40]]).
 func TestResolveISOInstallTypeMGSVWithoutConflictingNameDiscStillFailsEarly(t *testing.T) {
 	service := &Service{App: app.NewApp()}
 	isoPath := buildMGSVPlayDiscISO(t)
 	for _, gameName := range []string{
 		"Metal Gear Solid V - The Phantom Pain (USA, Europe) (En,Ja,Fr,De,Es,It,Pt,Ru) (Disc 1)",
-		"Metal Gear Solid V The Phantom Pain",
 	} {
 		resolved, err := service.resolveISOInstallType(gameName, isoPath, "god")
 		if err == nil {
@@ -355,6 +357,114 @@ func TestResolveISOInstallTypeMGSVWithoutConflictingNameDiscStillFailsEarly(t *t
 		for _, want := range []string{"disco de instalacao sem o conteudo", "4B4E085E", "no content/ dir in ISO", "Default.xex (512 B)", "master/"} {
 			if !strings.Contains(msg, want) {
 				t.Fatalf("%s: erro sem %q: %v", gameName, want, err)
+			}
+		}
+	}
+}
+
+// The ISO is the playable MGSV disc (executable, no content/): under a bare name, with no disc
+// number and no disc role, nothing says it is the install disc, so it is GOD.
+func TestResolveISOInstallTypeMGSVPlayDiscWithBareNameGoesGOD(t *testing.T) {
+	service := &Service{App: app.NewApp()}
+	isoPath := buildMGSVPlayDiscISO(t)
+
+	resolved, err := service.resolveISOInstallType("Metal Gear Solid V The Phantom Pain", isoPath, "god")
+	if err != nil {
+		t.Fatalf("disco jogavel do MGSV com nome nu recusado: %v", err)
+	}
+	if resolved != "god" {
+		t.Fatalf("esperava god, veio %q", resolved)
+	}
+}
+
+// buildSaintsRowSingleDiscISO lays out the root measured on the one-disc edition of Saints Row
+// The Third (telemetria 17947): cache/, AvatarAssetPack, $SystemUpdate/, AvatarAwards, nxeart,
+// default.xex and videos/, and no content/ tree. The XEX carries titleID, disc 1 of discCount.
+func buildSaintsRowSingleDiscISO(t *testing.T, titleID uint32, disc, discCount byte) string {
+	t.Helper()
+	const sectorSz = 2048
+	const rootSector = 0x21
+	image := make([]byte, 0x30*sectorSz)
+	descriptor := image[0x20*sectorSz:]
+	copy(descriptor, "MICROSOFT*XBOX*MEDIA")
+	binary.LittleEndian.PutUint32(descriptor[20:], rootSector)
+	binary.LittleEndian.PutUint32(descriptor[24:], sectorSz)
+
+	writeTestDirEntries(image, rootSector,
+		testISODirEntry{name: "cache", sector: 0x22, size: sectorSz, directory: true},
+		testISODirEntry{name: "AvatarAssetPack", sector: 0x23, size: 4},
+		testISODirEntry{name: "$SystemUpdate", sector: 0x24, size: sectorSz, directory: true},
+		testISODirEntry{name: "AvatarAwards", sector: 0x25, size: 4},
+		testISODirEntry{name: "nxeart", sector: 0x26, size: 4},
+		testISODirEntry{name: "default.xex", sector: 0x27, size: 0x200},
+		testISODirEntry{name: "videos", sector: 0x28, size: sectorSz, directory: true},
+	)
+	writeTestDirEntries(image, 0x22)
+	writeTestDirEntries(image, 0x24)
+	writeTestDirEntries(image, 0x28)
+	writeTestXEX2(image, 0x27, titleID, disc, discCount)
+
+	path := filepath.Join(t.TempDir(), "single_disc.iso")
+	if err := os.WriteFile(path, image, 0644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// [[pipeline-saints-row-de-disco-unico-e-recusado-como-disco-de-instalacao_2026-12-30T15-40]]:
+// the one-disc editions of Saints Row The Third and Saints Row IV share the TitleID of the
+// Disc 1 install row of another edition (Full Package, National Treasure) and their XEX also
+// says disc 1. The ISO has an executable and no content/, and the name has no disc number and
+// no disc role: GOD. The disc count of the real XEX was not measured; the rule does not use it.
+func TestResolveISOInstallTypeSingleDiscEditionWithoutContentGoesGOD(t *testing.T) {
+	service := &Service{App: app.NewApp()}
+	for _, tc := range []struct {
+		name    string
+		titleID uint32
+	}{
+		{"Saints Row - The Third (USA, Europe)", 0x5451086D},
+		{"Saints Row IV - Ultra Super Ultimate Deluxe Edition (Japan)", 0x4B4D07F6},
+	} {
+		for _, discCount := range []byte{1, 2} {
+			isoPath := buildSaintsRowSingleDiscISO(t, tc.titleID, 1, discCount)
+			resolved, err := service.resolveISOInstallType(tc.name, isoPath, "god")
+			if err != nil {
+				t.Errorf("%s (disco 1 de %d): edicao de um disco recusada: %v", tc.name, discCount, err)
+				continue
+			}
+			if resolved != "god" {
+				t.Errorf("%s (disco 1 de %d): esperava god, veio %q", tc.name, discCount, resolved)
+			}
+		}
+	}
+}
+
+// Install discs keep the early failure when the ISO has no content/: a disc number in the name
+// that agrees with the XEX (Full Package), a disc role in parentheses (Dragon's Dogma), or an
+// install word outside them (BioShock Infinite "Bonus Content Disc", Fallout 3 "Extension de
+// Jeu", the French DLC disc that has neither number nor role).
+func TestResolveISOInstallTypeInstallDiscNamesWithoutContentStillFailEarly(t *testing.T) {
+	service := &Service{App: app.NewApp()}
+	for _, tc := range []struct {
+		name    string
+		titleID uint32
+		disc    byte
+		tid     string
+	}{
+		{"Saints Row - The Third - The Full Package (USA, Europe) (Disc 1) (DLC Installer)", 0x5451086D, 1, "5451086D"},
+		{"Dragon's Dogma - Dark Arisen (World) (Install Disc)", 0x43430814, 2, "43430814"},
+		{"BioShock Infinite - The Complete Edition - Bonus Content Disc (USA)", 0x5454085D, 2, "5454085D"},
+		{"Fallout 3 - Extension de Jeu - Broken Steel et Point Lookout (France)", 0x425307D5, 2, "425307D5"},
+	} {
+		isoPath := buildSaintsRowSingleDiscISO(t, tc.titleID, tc.disc, 2)
+		resolved, err := service.resolveISOInstallType(tc.name, isoPath, "god")
+		if err == nil {
+			t.Fatalf("%s: esperava falha cedo, veio %q sem erro", tc.name, resolved)
+		}
+		msg := err.Error()
+		for _, want := range []string{"disco de instalacao sem o conteudo", tc.tid, "no content/ dir in ISO", "default.xex (512 B)", "videos/"} {
+			if !strings.Contains(msg, want) {
+				t.Fatalf("%s: erro sem %q: %v", tc.name, want, err)
 			}
 		}
 	}

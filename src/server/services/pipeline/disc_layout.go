@@ -3,6 +3,7 @@ package pipeline
 import (
 	"errors"
 	"fmt"
+	"regexp"
 
 	"godsend/models"
 	"godsend/utils"
@@ -62,17 +63,30 @@ func (s *Service) resolveISOInstallType(gameName, isoPath, requested string) (st
 		probeInfo := *info
 		probeInfo.TitleID = compatTitleID
 		if err := utils.ProbeISOContentSource(isoPath, &probeInfo); err != nil {
+			nameDisc := models.DiscNumberFromName(gameName)
+			switch {
+			case execErr != nil:
+				return "", fmt.Errorf("disco de instalacao sem o conteudo que a tabela de compatibilidade espera (TitleID=%08X disco=%d): %w", compatTitleID, compatDiscNumber, err)
 			// The playable MGSV Disc 2 ships a Default.xex that declares disc 1, so the row
 			// for the install disc matched. When the disc in the name contradicts the XEX and
 			// the table does not call that disc an install disc, the name decides: a disc with
 			// an executable and no content tree is playable
 			// ([[pipeline-disc-layout-forca-content-em-disco-jogavel-mgsv-disc-2_2026-11-17T22-26]]).
-			nameDisc := models.DiscNumberFromName(gameName)
-			if execErr != nil || nameDisc == 0 || nameDisc == compatDiscNumber || models.DiscCompat(compatTitleID, nameDisc).InstallType == "content" {
+			case nameDisc != 0 && nameDisc != compatDiscNumber && models.DiscCompat(compatTitleID, nameDisc).InstallType != "content":
+				s.App.Logf("DISC LAYOUT [%s]: TitleID=%08X XEX declara disco=%d, nome diz disco=%d, a ISO nao tem content/ -> god",
+					gameName, compatTitleID, compatDiscNumber, nameDisc)
+			// The one-disc editions of Saints Row The Third and Saints Row IV share the TitleID
+			// of the Disc 1 install row of another edition (Full Package, National Treasure),
+			// and their XEX also says disc 1. In the catalog every install disc names itself —
+			// a disc number, a disc role, or an install word — so a name with none of them is a
+			// one-disc edition, and a disc with an executable and no content tree is playable
+			// ([[pipeline-saints-row-de-disco-unico-e-recusado-como-disco-de-instalacao_2026-12-30T15-40]]).
+			case isSingleDiscEditionName(gameName):
+				s.App.Logf("DISC LAYOUT [%s]: TitleID=%08X disco=%d pela tabela, nome sem numero nem papel de disco, a ISO nao tem content/ -> god",
+					gameName, compatTitleID, compatDiscNumber)
+			default:
 				return "", fmt.Errorf("disco de instalacao sem o conteudo que a tabela de compatibilidade espera (TitleID=%08X disco=%d): %w", compatTitleID, compatDiscNumber, err)
 			}
-			s.App.Logf("DISC LAYOUT [%s]: TitleID=%08X XEX declara disco=%d, nome diz disco=%d, a ISO nao tem content/ -> god",
-				gameName, compatTitleID, compatDiscNumber, nameDisc)
 			resolved = "god"
 		}
 	}
@@ -84,4 +98,18 @@ func (s *Service) resolveISOInstallType(gameName, isoPath, requested string) (st
 			gameName, requested, resolved, info.TitleID, info.DiscNumber, info.DiscCount, layout.HasInstallableContent)
 	}
 	return resolved, nil
+}
+
+// installDiscWordPattern names an install disc anywhere in a catalog name, whole words only:
+// discSubtitlePattern only sees roles inside parentheses, and the catalog also has
+// "BioShock Infinite - The Complete Edition - Bonus Content Disc (USA)",
+// "Borderlands 2 - Add-On Installation Disc (USA)" and the French and Spanish Fallout 3 DLC
+// discs ("Extension de Jeu", "Pack de Expansion del Juego").
+var installDiscWordPattern = regexp.MustCompile(`(?i)\b(?:install(?:er|ation)?|content|bonus|dlc|add-?on|expansion|extension)\b`)
+
+// isSingleDiscEditionName reports whether a catalog name has no disc number, no disc role and
+// no install word: in the catalog that is a one-disc edition, never an install disc.
+func isSingleDiscEditionName(name string) bool {
+	disc := models.ExtractDiscInfo(name)
+	return disc.DiscNumber == 0 && disc.Subtitle == "" && !installDiscWordPattern.MatchString(name)
 }

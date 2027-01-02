@@ -92,6 +92,45 @@ checagem de numero.
 - `npm --prefix src/electron-app run test:safety` nao e afetado (so Go), mas roda na regressao da Aceitacao.
 - E2E: so na Aceitacao (roteiro no doc da demanda).
 
+## Correcao (pipeline 20270101-2216, rodada 1)
+
+- `src/server/services/pipeline/disc_layout.go::resolveISOInstallType`, ramo de falha cedo: o `if` unico virou um
+  `switch` com as mesmas saidas de antes (sem executavel -> erro; regra do MGSV, condicao identica negada -> `god` com o
+  log de sempre) e a saida nova `case isSingleDiscEditionName(gameName)` -> `god` com o log
+  `DISC LAYOUT [...]: TitleID=%08X disco=%d pela tabela, nome sem numero nem papel de disco, a ISO nao tem content/ -> god`;
+  o resto cai no `default`, com a mesma mensagem de erro de hoje. Fora do ramo nada mudou.
+- `disc_layout.go::isSingleDiscEditionName` (novo): `ExtractDiscInfo(name).DiscNumber == 0`, `Subtitle == ""` e
+  `!installDiscWordPattern.MatchString(name)`; `installDiscWordPattern` =
+  `(?i)\b(?:install(?:er|ation)?|content|bonus|dlc|add-?on|expansion|extension)\b` (a regex do plano corrigido).
+- `disc_layout_test.go`: fixture `buildSaintsRowSingleDiscISO(t, titleID, disc, discCount)` com a raiz medida
+  (cache/, AvatarAssetPack, $SystemUpdate/, AvatarAwards, nxeart, default.xex, videos/; sem content/);
+  `TestResolveISOInstallTypeSingleDiscEditionWithoutContentGoesGOD` (SR3 `5451086D` e SR IV Japan `4B4D07F6`, count 1 e 2
+  -> god); `TestResolveISOInstallTypeInstallDiscNamesWithoutContentStillFailEarly` (Full Package, Dragon's Dogma,
+  BioShock Infinite, Fallout 3 FR -> erro com `disco de instalacao sem o conteudo`, o TitleID e a raiz).
+  **Mudanca deliberada de teste existente:** o nome nu `Metal Gear Solid V The Phantom Pain` saiu de
+  `TestResolveISOInstallTypeMGSVWithoutConflictingNameDiscStillFailsEarly` (fica so o `(Disc 1)`) e foi para
+  `TestResolveISOInstallTypeMGSVPlayDiscWithBareNameGoesGOD` (a ISO e o disco jogavel: `god` e o certo).
+- `docs/reference/multi-disc-compatibility.md`, "Playable continuation and special cases": item do Saints Row.
+- `CHANGELOG.md` `[Unreleased]` / `### Fixed` (sem subir versao, regra do manual).
+- Plano de teste: sem ajuste.
+
+## Estado
+
+- 2027-01-01 (dev, execucao 20270101-2216). Simbolos abertos: `disc_layout.go::resolveISOInstallType` (l. 14-87,
+  ramo de falha cedo l. 61-77 como o plano diz), `models/compat.go::ExtractDiscInfo` (l. 127-188: `DiscNumber` 1-20 por
+  `discTagPattern`/`discTrailingPattern`; `Subtitle` so de grupo entre parenteses/colchetes), `DiscNumberFromName`
+  (= `ExtractDiscInfo(...).DiscNumber`), `DiscCompat`, `utils/iso2god.go::ProbeISOContentSource` (erro
+  `no content/ dir in ISO; raiz da ISO: ...`), e os helpers de teste `writeTestDirEntries`/`writeTestXEX2`.
+- Testes escritos ANTES do fix (`disc_layout_test.go`): `buildSaintsRowSingleDiscISO` (raiz da telemetria 17947),
+  `TestResolveISOInstallTypeSingleDiscEditionWithoutContentGoesGOD`, `...InstallDiscNamesWithoutContentStillFailEarly`,
+  `...MGSVPlayDiscWithBareNameGoesGOD` (o nome nu saiu do teste de erro do MGSV). Contra o codigo de antes:
+  `go test -count=1 ./services/pipeline -run 'SingleDiscEdition|BareName' -v` -> FAIL nos 4 casos Saints Row (SR3 e
+  SR IV, count 1 e 2) e no MGSV nu, com `disco de instalacao sem o conteudo ... (TitleID=5451086D disco=1) ... raiz da
+  ISO: cache/, AvatarAssetPack (4 B), $SystemUpdate/, AvatarAwards (4 B), nxeart (4 B), default.xex (512 B), videos/`;
+  os 4 casos de erro (Full Package, Dragon's Dogma, BioShock, Fallout 3 FR) ja PASS (erro de hoje).
+- Proximo passo: a saida `god` nova em `resolveISOInstallType` + `isSingleDiscEditionName` e a regex
+  `installDiscWordPattern`; depois mutacoes, `go test` completo, doc de compat, CHANGELOG, build do helper.
+
 ## Observacoes
 
 - `handlers.go::handleDiscInfo` (dica do Catalogo com a ISO local) usa a mesma busca `DiscCompat(TitleID, disco do XEX)`
