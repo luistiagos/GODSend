@@ -96,3 +96,51 @@ diferenciar maiusculas); caminho personalizado sem segmento `Aurora` nao e reesc
   biblioteca derivam a raiz da Aurora de `xboxAuroraRoot(getConfiguredFtpScriptsPath())`, que, com o caminho padrao,
   devolve `/Hdd1/Aurora` antes de olhar a raiz achada por `discoverAuroraRoot` (`auroraPathHelper.ts::xboxAuroraRoot`).
   Esta task reduz o efeito (grava o caminho achado na config), mas nao mede nem muda esses fluxos.
+
+## Estado
+
+*(2027-01-02, dev)* Análise antes de editar (símbolos abertos):
+- `ipc/xboxFtpHandlers.ts::xbox:ftp-scripts` (l. 385) — `backendPost("/ftp/upload-scripts")`, `!r.ok` -> `fail`; `waitForScriptsJob(r.id)` devolve `null` (Ready) ou o texto do erro; exceção cai no `catch` -> `fail(err.message, stack)`. `fail` loga com `host=<IP>` e reporta o texto cru.
+- `server/infrastructure/ftp/manager.go::scriptsDestDiagnosis` (TASK-0066) — sufixo exato ` [destino: pasta nao existe; unidades: X]` / ` [destino: pasta existe; unidades: X]`.
+- `services/auroraPathHelper.ts::xboxAuroraRoot` — sem segmento `Aurora` devolve `_lastDiscoveredAuroraRoot` ou `/Hdd1/Aurora`; por isso a comparação do prefixo precisa de fronteira (`/Hdd1/AuroraScripts` começa com `/Hdd1/Aurora` como texto). `discoverAuroraRoot` pode lançar (o `backendPost` lança).
+- `services/settingsService.ts::writeConfig` (l. 91) — grava parcial, síncrono.
+- `userFriendlyError.ts::formatErrorForUser` — nenhuma regra até a 8 casa o texto com sufixo (sonda da revisão do plano); as regras novas entram antes da 9. Ordem: `pasta existe;` antes de `pasta nao existe;` (no texto combinado da nova tentativa, o sufixo do segundo envio é o mais recente; os dois textos não se contêm).
+- `SettingsPage.tsx::handleFtpUpload` (l. 485) — `r.ok` mostra `r.remotePath`; falta `setFtpScriptsPath`.
+- O `auroraPathHelper.js` real carrega no `node` sem Electron (`node -e require(...)` -> as 4 exportações), então o teste usa o `xboxAuroraRoot` real.
+
+*(2027-01-02, dev, marco 2)* Feito: as 4 partes do `## O que mudar`, testes e validação (abaixo). Falta: só o `entregar`
+(abre a revisão do código). Próximo passo numa retomada: ler `## Revisao (rodada N)` se houver.
+
+## Correcao (pipeline 20270101-2216, rodada 1)
+
+- `src/electron-app/ipc/xboxFtpHandlers.ts::xbox:ftp-scripts` — o envio virou `uploadTo(path)` (mesmo `POST` + `waitForScriptsJob`).
+  Com `[destino: pasta nao existe;` no erro, `::scriptsPathOnDiscoveredAurora` dá o caminho na Aurora achada; um segundo envio
+  (exceção dele vira texto, para o primeiro erro continuar no começo do reporte); `Ready` -> `writeConfig({ ftpScriptsPath })`,
+  linha `upload complete path=<novo> (Aurora found after: <erro 1 cru>)` sem IP, `{ ok: true, remotePath: <novo> }`; falha ->
+  `fail("<erro 1> | nova tentativa em <novo>: <erro 2>")`. Sem caminho novo -> `fail(<erro 1>)` como antes.
+- `::scriptsPathOnDiscoveredAurora` (novo) — só reescreve quando o caminho começa, com fronteira de segmento, pela raiz que
+  `xboxAuroraRoot` devolve (sem a fronteira, `/Hdd1/AuroraScripts/...` passaria por `/Hdd1/Aurora`, o fallback do
+  `xboxAuroraRoot`); exceção do `discoverAuroraRoot` -> log sem IP e `null`; raiz achada igual à de hoje -> `null`.
+- `src/electron-app/infrastructure/userFriendlyError.ts::formatErrorForUser` — duas regras `area === "ftp"` logo antes da 9
+  (`pasta existe;` primeiro: no texto da nova tentativa o sufixo do segundo envio é o mais recente).
+- `src/electron-app/renderer/components/SettingsPage.tsx::handleFtpUpload` — `r.ok` com `r.remotePath` diferente do campo ->
+  `setFtpScriptsPath(r.remotePath)`.
+- `readme.md` (o git rastreia em minúsculas; a reserva diz `README.md`), passo 4 da seção 4 — a procura da Aurora; `CHANGELOG.md`, `[Unreleased]` `### Fixed`.
+- Plano de teste: sem ajuste. Acrescentei dois casos além do rascunho: exceção no segundo envio e caminho personalizado
+  (`/Hdd1/GODSend`, `/Hdd1/AuroraScripts/GODSend`) sem reescrita.
+
+## Validacao
+
+- `python <helper> build --bug TASK-0067` -> `rc=0` (`build:server` + `tsc` + `renderer:typecheck`).
+- Em `src/electron-app`: `node --test tests/unit/xboxFtpHandlers.test.cjs tests/unit/userFriendlyError.test.cjs` -> todos `✔`,
+  entre eles os 4 antigos do `xbox:ftp-scripts` e os novos: Aurora achada em `/Usb0/Aurora` (2 POSTs, `writeConfig` com o
+  caminho novo, 0 reportes, linha do log com o erro cru e sem IP); `null` / mesma raiz / descoberta lançando (1 POST, reporte
+  `=== 'upload GODSend.ini: 550 ... [destino: pasta nao existe; unidades: Usb0]'`, mensagem da pasta não encontrada);
+  segundo envio falhando e lançando (reporte com os dois erros, sem `writeConfig`); caminho personalizado; erro sem sufixo
+  (`discoverAuroraRoot` nunca chamado); as duas mensagens sem vazamento (`hasTechnicalErrorLeak` falso) e iguais na segunda
+  passada; o texto sem sufixo continua na frase de rede.
+- Contraprova: os mesmos dois arquivos de teste contra o `HEAD` (`xboxFtpHandlers.ts` e `userFriendlyError.ts` transpilados com
+  `ts.transpileModule` numa cópia em `$CLAUDE_JOB_DIR/tmp/old`, com stub de `electron`) -> `fail 10`: os 8 casos novos + 2 que
+  leem `../../../server/.../manager.go` por caminho relativo (ausente na cópia; passam na lane). O "erro sem sufixo" passa
+  nos dois (guarda de regressão).
+- `node --test tests/unit/*.test.cjs` -> `rc=0`, `tests 839`, `pass 839`, `fail 0`.
