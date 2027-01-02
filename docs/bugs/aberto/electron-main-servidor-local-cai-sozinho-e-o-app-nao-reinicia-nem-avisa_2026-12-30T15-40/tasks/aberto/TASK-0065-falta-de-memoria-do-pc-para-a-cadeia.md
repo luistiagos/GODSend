@@ -73,5 +73,17 @@ novos falham sem o predicado. A falta de memória real não se reproduz pela UI 
 
 ## Estado
 
-- Feito: codigo, testes, CHANGELOG (commit `fix(pipeline)`).
-- Falta: `build` do helper, secao `## Validacao`, commit `validacao:`, `entregar --bug TASK-0065`.
+- Feito: codigo, testes, CHANGELOG (commit `86fdec80`), validacao (abaixo).
+- Falta: `entregar --bug TASK-0065` (abre a revisao do codigo).
+
+## Validacao
+
+- `go test -count=1 ./services/pipeline/ ./app/` em `src/server`: `ok godsend/services/pipeline 18.608s`,
+  `ok godsend/app 1.482s`. Com `-run 'SystemResources|LikelyLocalStorage|DoNotOverlap|LocalStaging|FallbackUserMessage' -v`:
+  PASS em `TestSystemResourcesErrorHaltsChainAsLocalStaging`, `TestLocalStagingMessageForSystemResources`,
+  `TestExtractionErrorClassificationsDoNotOverlap`, `TestLikelyLocalStorageError`, `TestLocalStagingMessageHidesRawDiskFullText`,
+  `TestFallbackUserMessage`.
+- Contraprova: `isSystemResourcesError` forcado a `false` (copia restaurada depois, `git diff` so com o fix): FAIL em
+  `TestLocalStagingMessageForSystemResources`, `TestSystemResourcesErrorHaltsChainAsLocalStaging` e
+  `TestExtractionErrorClassificationsDoNotOverlap` (72 linhas de assercao falhando).
+- `python pipeline.py ... build --bug TASK-0065`: rc=0 (build:server + tsc + renderer:typecheck).
