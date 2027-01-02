@@ -22,7 +22,7 @@ const {
 
 const fat32Format = require("../../infrastructure/fat32Format.js");
 const serverLog = require("../../infrastructure/serverLog.js");
-const { formatErrorForUser } = require("../../infrastructure/userFriendlyError.js");
+const { formatErrorForUser, hasTechnicalErrorLeak } = require("../../infrastructure/userFriendlyError.js");
 const { powerShellExe } = require("../../infrastructure/windowsSystemExecutables.js");
 
 const VALID_VOLUME_GUARD = {
@@ -320,6 +320,9 @@ test("particao que o Windows nao devolve no preparo do Xbox One/Series", onWindo
       assert.equal(r.status, 1);
       assert.equal(r.trace, "mountvol DriveLetter refresh DriveLetter mountvol");
       assert.match(r.log, /A unidade E: mudou antes do preparo/);
+      // [[xbox-one-series-mensagens-proprias-do-preparo-nunca-chegam-a-tela_2026-12-29T17-55]]
+      assert.match(r.screen, /pendrive ou HD \(E:\) mudou depois que você o escolheu.*não apagou nada.*Clique em Atualizar/);
+      assert.doesNotMatch(r.screen, /Volume|ffffffff|12345678/);
     }),
 
     t.test("validacao nunca acha: para sem apagar, com diagnostico no log e texto proprio na tela", async () => {
@@ -469,4 +472,119 @@ test("a recuperacao do cache vai para o log do app e o erro leva 2500 caracteres
     (err) => err.message.length === 2500 && err.message.endsWith("Formatacao iniciada nesta tentativa: sim"),
   );
   assert.deepEqual(events, [["xenia-usb", recovery]]);
+});
+
+// ---- cada parada do script chega a tela com a propria orientacao ----
+// [[xbox-one-series-mensagens-proprias-do-preparo-nunca-chegam-a-tela_2026-12-29T17-55]]
+
+const PREPARE_SCREEN = /na tela “Preparar USB \(Xbox One \/ Series\)”/i;
+// Pelo texto do throw. Parada nova sem linha aqui (ou que case com duas) derruba o teste.
+const SCRIPT_STOPS = [
+  { name: "nao e USB externo (1, 4)", throw: /O destino não é um disco USB externo seguro/, screen: [/entrada USB/, /clique em Atualizar/i] },
+  { name: "offline, somente leitura ou dividido (2)", throw: /O disco USB está offline/, screen: [/Atualizar: a lista mostra o motivo/], not: /formatar/i },
+  { name: "dispositivo mudou (3, 5, 6, 8)", throw: /mudou antes d/, screen: [/mudou depois que você o escolheu/, /Clique em Atualizar, escolha ele de novo/] },
+  { name: "sem letra que esta montado (7)", throw: /já possui letra montada/, letter: true, screen: [/clique em Atualizar/i] },
+  { name: "formatar falhou (9)", throw: /Não foi possível formatar/, formatted: true, screen: [/antivírus/, /clique em Atualizar/i] },
+  { name: "formatado sem letra (10)", throw: /não atribuiu uma letra/, formatted: true, noDrive: true, screen: [/já foi formatado/, /clique em Atualizar/i] },
+  { name: "fora de NTFS (11)", throw: /e não em NTFS/, screen: [/não está em NTFS/, PREPARE_SCREEN, /Formatar e preparar do zero/, /apaga tudo/] },
+  { name: "unidade sumiu (12)", throw: /não está acessível após o preparo/, screen: [/bem conectado/, /clique em Atualizar/i] },
+  { name: "permissoes (13, 14)", throw: /Falha ao aplicar permissões/, screen: [/permissões/, /antivírus/, PREPARE_SCREEN, /Formatar e preparar do zero/] },
+  { name: "formato final errado (15)", throw: /Sistema de arquivos final inesperado/, screen: [PREPARE_SCREEN, /Formatar e preparar do zero/, /outro pendrive ou HD/] },
+];
+
+test("cada throw do script NTFS, pelo catch do script no PowerShell, chega a tela com a propria orientacao", onWindows, async () => {
+  const source = fs.readFileSync(path.join(__dirname, "../../infrastructure/ntfsXboxFormat.ts"), "utf8");
+  const throws = [...source.matchAll(/^\s*throw (".*")\s*$/gm)].map((m) => m[1]);
+  assert.ok(throws.length >= 15, `throws no script: ${throws.length}`);
+  const runs = throws.map((code) => ({ code, letter: "E" }));
+  // Parada 7 quando a letra veio da segunda via (Get-Win32DiskLetters): a tela mostra so a letra.
+  runs.push({ code: throws.find((c) => /letra montada/.test(c)), letter: "F", setup: "$existingMounted = @('F: (so o Win32 devolveu)')" });
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "xenia-throws-"));
+  const q = (value) => `'${value.replace(/'/g, "''")}'`;
+  // 530 no nome de proposito: o nome do script aparece no texto que chega ao tradutor.
+  const ps1Path = path.join(dir, "godsend_xenia_ntfs_1798530892798.ps1");
+  const vars = [
+    "$ErrorActionPreference = 'Stop'",
+    "$diskNo = 4",
+    "$disk = [pscustomobject]@{ BusType = 'SCSI' }",
+    "$targetLetter = 'E'",
+    "$expectedVolumeGuid = '\\\\?\\Volume{11111111-2222-3333-4444-555555555555}\\'",
+    "$currentVolumeGuid = '\\\\?\\Volume{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}\\'",
+    "$existingMounted = @('E:')",
+    "$curVol = [pscustomobject]@{ FileSystem = 'exFAT' }",
+    "$rootPath = 'E:\\'",
+    "$rcRootGrant = 5",
+    "$rcSub = 1332",
+    "$itemPath = 'E:\\Games'",
+    "$finalVol = [pscustomobject]@{ FileSystem = 'FAT32' }",
+  ];
+  // O catch e o do script; o teste pelo script inteiro (runXeniaScript) cobre o 8 e o 11.
+  const blocks = runs.map((run, i) => [
+    `$log = ${q(path.join(dir, `${i}.log`))}`,
+    "try {",
+    `  ${run.setup || ""}`,
+    `  throw ${run.code}`,
+    "} catch {",
+    "  ($_ | Out-String) | Out-File -FilePath $log -Append -Encoding utf8",
+    "  \"Formatacao iniciada nesta tentativa: nao\" | Out-File -FilePath $log -Append -Encoding utf8",
+    "}",
+  ].join("\n"));
+  try {
+    fat32Format.writePowerShellScript(ps1Path, [...vars, ...blocks, ""].join("\n"));
+    const status = await new Promise((resolve, reject) => {
+      const child = spawn(powerShellExe(), [
+        "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", ps1Path,
+      ], { windowsHide: true, stdio: "ignore", timeout: 120_000 });
+      child.on("error", reject);
+      child.on("close", resolve);
+    });
+    assert.equal(status, 0);
+
+    runs.forEach((run, i) => {
+      const sent = fat32Format.readLogTail(path.join(dir, `${i}.log`), 2500);
+      assert.match(sent, /CategoryInfo[\s\S]*FullyQualifiedErrorId[\s\S]*Formatacao iniciada nesta tentativa: nao$/, sent);
+      assert.match(sent, /godsend_xenia_ntfs_1798530892798\.ps1/);
+      const stops = SCRIPT_STOPS.filter((s) => s.throw.test(run.code));
+      assert.equal(stops.length, 1, `parada sem orientacao propria, ou com duas: ${run.code}`);
+      const [stop] = stops;
+      for (const ctx of [{ area: "drive-maintenance", driveRoot: "E:\\" }, { area: "drive-maintenance" }]) {
+        const screen = formatErrorForUser(new Error(sent), ctx);
+        const label = `${stop.name}, ${ctx.driveRoot ? "com" : "sem"} driveRoot: ${screen}`;
+        assert.notEqual(screen, formatErrorForUser("", ctx), label);
+        assert.doesNotMatch(screen, /senha|usuário|Volume\{|[0-9a-f]{8}-|#\d|icacls|Win32|exFAT|FAT32|caractere|\\/i, label);
+        assert.equal(hasTechnicalErrorLeak(screen), false, label);
+        assert.equal(formatErrorForUser(screen, ctx), screen, `segunda passada: ${label}`);
+        for (const re of stop.screen) assert.match(screen, re, label);
+        if (stop.not) assert.doesNotMatch(screen, stop.not, label);
+        if (stop.formatted) assert.doesNotMatch(screen, /não apagou/, label);
+        else assert.match(screen, /Esta tentativa não apagou nada\./, label);
+        if (stop.letter) {
+          const L = run.letter;
+          assert.match(screen, new RegExp(`aberto no Windows \\(${L}:\\)\\..*pela letra \\(${L}:\\)\\.`), label);
+          if (L !== "E") assert.doesNotMatch(screen, /\(E:\)/, label);
+        } else if (ctx.driveRoot && !stop.noDrive) {
+          assert.match(screen, /\(E:\)/, label);
+        }
+      }
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("corrigir permissoes num volume que nao esta em NTFS: para antes de mexer e a tela manda formatar", onWindows, async () => {
+  const r = await runXeniaScript({
+    formatDrive: false,
+    setup: "function Get-Volume { [CmdletBinding()] param($DriveLetter) [pscustomobject]@{ FileSystem = 'exFAT' } }",
+  });
+  assert.equal(r.status, 1, r.log);
+  assert.doesNotMatch(r.trace, /diskpart/);
+  assert.match(r.sent, /está em exFAT, e não em NTFS/);
+  assert.match(r.sent, /Formatacao iniciada nesta tentativa: nao$/);
+  assert.match(
+    r.screen,
+    /pendrive ou HD \(E:\) não está em NTFS.*Esta tentativa não apagou nada\..*Na tela “Preparar USB \(Xbox One \/ Series\)”.*Formatar e preparar do zero/,
+  );
+  assert.doesNotMatch(r.screen, /exFAT|senha/);
 });

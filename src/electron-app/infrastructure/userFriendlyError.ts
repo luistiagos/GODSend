@@ -136,6 +136,56 @@ export function hasTechnicalErrorLeak(message: string): boolean {
   return TECHNICAL_LEAK_PATTERN.test(message);
 }
 
+const XENIA_PREPARE_SCREEN = "na tela “Preparar USB (Xbox One / Series)”";
+const XENIA_FORMAT_OPTION =
+  "com a opção de formatar marcada (“Formatar e preparar do zero (NTFS)” ou “Formatar em NTFS (obrigatório)”)";
+
+/**
+ * Paradas do script elevado do preparo Xbox One/Series (ntfsXboxFormat.ts). O catch do script junta ao throw a
+ * linha do script, CategoryInfo e FullyQualifiedErrorId, e o Out-String quebra a linha na coluna ~120: por isso
+ * só o começo de cada frase é casado. O mesmo script roda pela tela Jogos Instalados ("Corrigir permissões"),
+ * então o texto que manda formatar diz em que tela a opção fica. "Não apagou nada" só com a linha que o script
+ * escreve, e nunca depois do clean do diskpart (formatar falhou, ou formatou sem letra).
+ * [[xbox-one-series-mensagens-proprias-do-preparo-nunca-chegam-a-tela_2026-12-29T17-55]]
+ */
+function translateXeniaNtfsScriptError(raw: string, drive: string): string | undefined {
+  const untouched = /Formatacao iniciada nesta tentativa: nao/i.test(raw) ? " Esta tentativa não apagou nada." : "";
+  if (/O destino não é um disco USB externo seguro/i.test(raw)) {
+    return `O dispositivo escolhido${drive} não foi reconhecido como um pendrive ou HD externo ligado na entrada USB.${untouched} Clique em Atualizar e escolha de novo um pendrive ou HD ligado na entrada USB.`;
+  }
+  if (/O disco USB está offline, somente leitura/i.test(raw)) {
+    return `O seu pendrive ou HD${drive} mudou depois que a lista foi lida: ele pode estar travado contra gravação, não estar pronto no Windows ou estar dividido em mais de uma unidade.${untouched} Clique em Atualizar: a lista mostra o motivo. Se ele tiver uma chavinha de trava, destrave antes de tentar de novo.`;
+  }
+  if (/A capacidade da partição mudou antes|A (?:identidade|capacidade) do disco USB #\d+ mudou antes|A unidade [A-Za-z]: mudou antes do preparo/i.test(raw)) {
+    return `O seu pendrive ou HD${drive} mudou depois que você o escolheu (por exemplo, foi desconectado, trocado por outro ou voltou com outra letra).${untouched} Clique em Atualizar, escolha ele de novo na lista e tente novamente.`;
+  }
+  const mounted = raw.match(/O disco USB #\d+ já possui letra montada:([^\n]*)/i);
+  if (mounted) {
+    const letters = [...new Set([...mounted[1].matchAll(/\b([A-Za-z]):/g)].map((m) => `${m[1].toUpperCase()}:`))];
+    const label = letters.length ? ` (${letters.join(", ")})` : "";
+    return `O pendrive ou HD escolhido como “sem letra” já está aberto no Windows${label}.${untouched} Clique em Atualizar e escolha ele na lista pela letra${label}.`;
+  }
+  if (/Não foi possível formatar o dispositivo em NTFS/i.test(raw)) {
+    return `Não foi possível formatar o seu pendrive ou HD${drive}. Feche as pastas e os programas que estejam usando ele, pause o antivírus por alguns minutos, desconecte e conecte ele de novo, clique em Atualizar e tente novamente.`;
+  }
+  if (/A formatação NTFS concluiu, mas o Windows não atribuiu uma letra/i.test(raw)) {
+    return "O seu pendrive ou HD já foi formatado, mas o Windows não deu uma letra a ele. Desconecte e conecte ele de novo, clique em Atualizar, escolha ele na lista e prepare de novo.";
+  }
+  if (/O dispositivo em [A-Za-z]: está em [^\n]*e não em NTFS/i.test(raw)) {
+    return `O seu pendrive ou HD${drive} não está em NTFS, o formato que o Xbox One/Series precisa.${untouched} Na tela “Preparar USB (Xbox One / Series)”, clique em Atualizar, escolha ele e prepare ${XENIA_FORMAT_OPTION}. Atenção: formatar apaga tudo o que está nele.`;
+  }
+  if (/A unidade [A-Za-z]:\\ não está acessível após o preparo/i.test(raw)) {
+    return `O Windows deixou de mostrar o seu pendrive ou HD${drive} no meio do preparo.${untouched} Confira se ele está bem conectado (desconecte e conecte de novo, de preferência em outra porta USB), clique em Atualizar e tente novamente.`;
+  }
+  if (/Falha ao aplicar permissões NTFS na (?:raiz|pasta)/i.test(raw)) {
+    return `O Windows não deixou aplicar no seu pendrive ou HD${drive} as permissões que o Xbox One/Series precisa para abrir os jogos.${untouched} Pause o antivírus por alguns minutos e tente de novo. Se continuar, ${XENIA_PREPARE_SCREEN}, prepare ele ${XENIA_FORMAT_OPTION}; formatar apaga tudo o que está nele.`;
+  }
+  if (/Sistema de arquivos final inesperado:/i.test(raw)) {
+    return `O seu pendrive ou HD${drive} não ficou em NTFS, o formato que o Xbox One/Series precisa.${untouched} Tente de novo ${XENIA_PREPARE_SCREEN}, ${XENIA_FORMAT_OPTION}, ou use outro pendrive ou HD. Atenção: formatar apaga tudo o que está nele.`;
+  }
+  return undefined;
+}
+
 /**
  * Translates any error into a clear, layman-friendly Portuguese message that
  * tells the user exactly what happened and what to do next.
@@ -286,6 +336,11 @@ export function formatErrorForUser(error: unknown, ctx: UserErrorContext = {}): 
     }
     const untouched = /Formatacao iniciada nesta tentativa: nao/i.test(raw) ? " Esta tentativa não apagou nada." : "";
     return `O Windows mostra o seu pendrive ou HD${drive}, mas não deixou o programa chegar até ele.${untouched} ${nextSteps}`;
+  }
+  // Antes do 530 e dos padrões genéricos: o texto do script traz linha e caminho, e o do formatar, saída do diskpart.
+  if (area === "drive-maintenance") {
+    const xenia = translateXeniaNtfsScriptError(raw, drive);
+    if (xenia) return xenia;
   }
 
   // 6. Xbox 360 FTP / Network errors

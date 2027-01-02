@@ -318,3 +318,60 @@ test("530 dentro de outro numero (nome de script, hex de arquivo GOD) nao vira e
   for (const msg of [script, hex]) assert.doesNotMatch(msg, /senha/i, msg);
   assert.match(formatErrorForUser("530 Login incorrect", { area: "ftp" }), /usuário ou a senha/i);
 });
+
+// [[xbox-one-series-mensagens-proprias-do-preparo-nunca-chegam-a-tela_2026-12-29T17-55]]
+test("paradas do script do preparo Xbox One/Series chegam a tela com a propria orientacao, sem GUID nem caminho", () => {
+  // Texto real do PowerShell 5.1 em portugues (catch do script, Out-String quebra na coluna ~120), com o nome do
+  // usuario trocado. O 530 no nome do arquivo e de proposito.
+  const psError = (message, code, category, idLines) => [
+    "=== xenia-ntfs E: (format=false) ===",
+    ...message,
+    "No C:\\Users\\cliente\\AppData\\Local\\Temp\\godsend_xenia_ntfs_1798530892798.ps1:257 caractere:5",
+    `+     throw ${code}`,
+    "+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+    `    + CategoryInfo          : OperationStopped: (${category}:String) [], RuntimeException`,
+    ...idLines,
+    "Formatacao iniciada nesta tentativa: nao",
+  ].join("\n");
+  const changed = psError(
+    [
+      "A unidade E: mudou antes do preparo. Esperado: \\\\?\\Volume{11111111-2222-3333-4444-555555555555}\\; atual:",
+      "\\\\?\\Volume{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}\\",
+    ],
+    "\"A unidade $($targetLetter): mudou antes do preparo. Esperado ...",
+    "A unidade E: mu...-eeeeeeeeeeee}\\",
+    [
+      "    + FullyQualifiedErrorId : A unidade E: mudou antes do preparo. Esperado: \\\\?\\Volume{11111111-2222-3333-4444-555555",
+      "   555555}\\; atual: \\\\?\\Volume{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}\\",
+    ],
+  );
+  const notNtfs = psError(
+    ["O dispositivo em E: está em exFAT, e não em NTFS. Marque 'Formatar e preparar do zero' para convertê-lo para NTFS."],
+    "\"O dispositivo em $($targetLetter): está em $($curVol.FileSys ...",
+    "O dispositivo e...ê-lo para NTFS.",
+    [
+      "    + FullyQualifiedErrorId : O dispositivo em E: está em exFAT, e não em NTFS. Marque 'Formatar e preparar do zero' p",
+      "   ara convertê-lo para NTFS.",
+    ],
+  );
+  const ctx = { area: "drive-maintenance", driveRoot: "E:\\" };
+  const general = formatErrorForUser("", ctx);
+  const screens = {
+    changed: formatErrorForUser(new Error(changed), ctx),
+    notNtfs: formatErrorForUser(new Error(notNtfs), ctx),
+  };
+
+  assert.match(screens.changed, /pendrive ou HD \(E:\) mudou depois que você o escolheu/);
+  assert.match(screens.changed, /Clique em Atualizar, escolha ele de novo/);
+  assert.match(screens.notNtfs, /pendrive ou HD \(E:\) não está em NTFS, o formato que o Xbox One\/Series precisa/);
+  assert.match(screens.notNtfs, /Na tela “Preparar USB \(Xbox One \/ Series\)”/);
+  assert.match(screens.notNtfs, /“Formatar e preparar do zero \(NTFS\)”/);
+  assert.match(screens.notNtfs, /formatar apaga tudo o que está nele/);
+  for (const msg of Object.values(screens)) {
+    assert.notEqual(msg, general);
+    assert.match(msg, /Esta tentativa não apagou nada\./);
+    assert.doesNotMatch(msg, /senha|usuário|Volume\{|[0-9a-f]{8}-|#\d|icacls|exFAT|caractere/i, msg);
+    assert.equal(hasTechnicalErrorLeak(msg), false, msg);
+    assert.equal(formatErrorForUser(msg, ctx), msg, "a tela traduz de novo o que o IPC ja traduziu");
+  }
+});

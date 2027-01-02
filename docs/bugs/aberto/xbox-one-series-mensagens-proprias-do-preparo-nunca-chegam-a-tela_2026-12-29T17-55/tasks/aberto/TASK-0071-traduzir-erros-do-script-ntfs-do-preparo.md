@@ -141,3 +141,19 @@ Hipoteses descartadas: casar a frase inteira do `throw` (a quebra de linha do `O
 Proximo passo: `userFriendlyError.ts` — funcao `translateXeniaNtfsScriptError(raw, drive)` chamada na area
 `drive-maintenance` logo depois do bloco `CmdletizationQuery`; testes 1-3 do "Teste que prova"; build do helper;
 `node --test` dos dois arquivos + `xboxOneSeriesUsbService.test.cjs` + `badAvatarPrepareError.test.cjs`; contraprova.
+
+## Correcao (pipeline 20270101-2216, rodada 1)
+
+- `src/electron-app/infrastructure/userFriendlyError.ts::translateXeniaNtfsScriptError` (nova) — uma regra por grupo de
+  parada, casando so o comeco da frase do `throw` (o `Out-String` quebra na coluna ~120): nao USB (1, 4); offline/somente
+  leitura/dividido (2, manda Atualizar e nao formatar); dispositivo mudou (3, 5, 6, 8, sem GUID); "sem letra" montado
+  (7, letras tiradas da propria mensagem, sem o sufixo "(so o Win32 devolveu)"); formatar falhou (9); formatado sem letra
+  (10); fora de NTFS (11); unidade sumiu (12); permissoes (13, 14); formato final (15). "Esta tentativa nao apagou nada"
+  so com `Formatacao iniciada nesta tentativa: nao` e nunca no 9 e no 10. 11/13/14/15 citam a tela "Preparar USB (Xbox
+  One / Series)" e os dois rotulos da caixa (ver `## Estado`).
+- `userFriendlyError.ts::formatErrorForUser` — chama a funcao na area `drive-maintenance` logo depois do caso
+  `CmdletizationQuery` (antes do `\b530\b` e dos padroes genericos, que casariam com a saida do diskpart no tail).
+- Testes: `ntfsXboxFormat.test.cjs` (os 15 `throw` + a variante Win32 do 7 num script PowerShell 5.1 chamado
+  `godsend_xenia_ntfs_1798530892798.ps1`, com e sem `driveRoot`; parada 8 pelo script inteiro no subteste "dispositivo
+  trocado..."; parada 11 pelo script inteiro, subteste novo) e `userFriendlyError.test.cjs` (texto literal do 8 e do 11).
+- Plano de teste: sem ajuste; o passo 1 do Roteiro E2E ("citando Formatar e preparar do zero (NTFS)") continua valendo.
