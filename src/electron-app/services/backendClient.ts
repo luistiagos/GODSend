@@ -2,7 +2,7 @@ import { spawn, ChildProcess } from "child_process";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { BrowserWindow } from "electron";
+import { BrowserWindow, dialog } from "electron";
 import {
   getGodsendExePath,
   prepareWritableRuntime,
@@ -172,11 +172,37 @@ function clearCrashRestart(): void {
   }
 }
 
-// The one place a crash series ends without a backend: the customer warning
-// (task avisar-quando-o-servidor-nao-volta) goes here.
+// Plain Portuguese for a lay customer (AGENTS.md item 7); the exit code stays in the log and telemetry.
+export const BACKEND_GAVE_UP_MESSAGE =
+  "O programa interno do Xbox 360 Companion parou várias vezes seguidas e não conseguiu voltar. " +
+  "Isso costuma acontecer quando o computador fica sem memória. Feche outros programas abertos " +
+  "(navegador, jogos) e abra o Xbox 360 Companion de novo.";
+
+// The one place a crash series ends without a backend: warns the customer once
+// ([[electron-main-servidor-local-cai-sozinho-e-o-app-nao-reinicia-nem-avisa_2026-12-30T15-40]]).
+// Both callers already require !stopRequested and schedule no further start.
 function onCrashRestartsExhausted(reason: string): void {
   crashRestarts = 0;
   appendAppEvent("BACKEND", `crash restarts exhausted (${reason})`);
+  addOutputLine(`[ERROR] ${BACKEND_GAVE_UP_MESSAGE}`);
+  // Resolved at call time: tests (plain Node) have no `dialog`. Not awaited: the
+  // close handler must not wait for the customer to click OK.
+  if (typeof dialog?.showMessageBox !== "function") return;
+  const options: Electron.MessageBoxOptions = {
+    type: "error",
+    title: "Xbox 360 Companion",
+    message: BACKEND_GAVE_UP_MESSAGE,
+    buttons: ["OK"],
+    noLink: true,
+  };
+  const logFailure = (err: any) =>
+    appendAppEvent("BACKEND", `crash warning dialog failed: ${err?.message || err}`);
+  try {
+    const win = mainWindowRef && !mainWindowRef.isDestroyed() ? mainWindowRef : null;
+    void Promise.resolve(win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)).catch(logFailure);
+  } catch (err) {
+    logFailure(err);
+  }
 }
 
 function forceKillProcessTree(proc: ChildProcess, pid: number | undefined, timeoutMs = FORCE_KILL_WAIT_MS): Promise<void> {

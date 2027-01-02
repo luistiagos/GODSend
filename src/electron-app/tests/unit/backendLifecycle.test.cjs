@@ -16,6 +16,7 @@ function loadBackendClientHarness({
   storagePath = "",
   configuredPort = 8080,
   spawnImpl = null,
+  dialog = undefined,
 } = {}) {
   const spawned = [];
   const spawnCalls = [];
@@ -39,7 +40,7 @@ function loadBackendClientHarness({
   };
 
   const mocks = {
-    electron: { BrowserWindow: { getAllWindows: () => [] } },
+    electron: { BrowserWindow: { getAllWindows: () => [] }, ...(dialog ? { dialog } : {}) },
     child_process: {
       spawn: (cmd, args, opts) => {
         spawnCalls.push({ cmd, args, opts });
@@ -494,4 +495,129 @@ test("falha de subida fora de uma serie de quedas continua como antes", (t) => {
   assert.equal(reports.length, 0);
   assert.equal(crashEvents(appEvents).length, 0);
   assert.equal(readiness.isBackendStarting(), false);
+});
+
+// Aviso ao cliente quando as novas subidas acabam
+// ([[electron-main-servidor-local-cai-sozinho-e-o-app-nao-reinicia-nem-avisa_2026-12-30T15-40]]).
+function fakeDialog() {
+  const calls = [];
+  return {
+    calls,
+    dialog: {
+      showMessageBox: (...args) => {
+        calls.push(args[args.length - 1]);
+        return Promise.resolve({ response: 0 });
+      },
+    },
+  };
+}
+
+function assertGaveUpWarning(calls, output) {
+  assert.equal(calls.length, 1, "um aviso por serie");
+  assert.match(calls[0].message, /parou várias vezes/);
+  assert.match(calls[0].message, /abra o Xbox 360 Companion de novo/);
+  assert.deepEqual(calls[0].buttons, ["OK"]);
+  const errors = output.filter((l) => l.startsWith("[ERROR] "));
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0], `[ERROR] ${calls[0].message}`);
+}
+
+test("aviso: quatro quedas seguidas abrem o dialogo uma vez e a linha [ERROR] na Home", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => readiness.markBackendStopped());
+  const d = fakeDialog();
+  const { client, spawned, output } = loadBackendClientHarness({ dialog: d.dialog });
+
+  client.startGodsendSafely();
+  for (let i = 0; i < 4; i++) {
+    listen(spawned[i]);
+    spawned[i].emit("close", 2, null);
+    t.mock.timers.tick(CRASH_RESTART_DELAY_MS);
+  }
+  t.mock.timers.tick(CRASH_RESTART_DELAY_MS * 5);
+
+  assert.equal(spawned.length, 4);
+  assertGaveUpWarning(d.calls, output);
+});
+
+test("aviso: uma queda que religa nao abre dialogo", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => readiness.markBackendStopped());
+  const d = fakeDialog();
+  const { client, spawned, output } = loadBackendClientHarness({ dialog: d.dialog });
+
+  client.startGodsendSafely();
+  listen(spawned[0]);
+  spawned[0].emit("close", 2, null);
+  t.mock.timers.tick(CRASH_RESTART_DELAY_MS);
+  listen(spawned[1]);
+
+  assert.equal(spawned.length, 2);
+  assert.equal(d.calls.length, 0);
+  assert.equal(output.filter((l) => l.startsWith("[ERROR] ")).length, 0);
+});
+
+test("aviso: nova subida que fecha sem abrir a porta abre o dialogo uma vez", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => readiness.markBackendStopped());
+  const d = fakeDialog();
+  const { client, spawned, output } = loadBackendClientHarness({ dialog: d.dialog });
+
+  client.startGodsendSafely();
+  listen(spawned[0]);
+  spawned[0].emit("close", 2, null);
+  t.mock.timers.tick(CRASH_RESTART_DELAY_MS);
+  spawned[1].emit("close", 2, null);
+  t.mock.timers.tick(CRASH_RESTART_DELAY_MS * 5);
+
+  assertGaveUpWarning(d.calls, output);
+});
+
+test("aviso: sem dialog no electron nada lanca e a linha [ERROR] sai", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => readiness.markBackendStopped());
+  const { client, spawned, output } = loadBackendClientHarness();
+
+  client.startGodsendSafely();
+  listen(spawned[0]);
+  spawned[0].emit("close", 2, null);
+  t.mock.timers.tick(CRASH_RESTART_DELAY_MS);
+  assert.doesNotThrow(() => spawned[1].emit("close", 2, null));
+
+  const errors = output.filter((l) => l.startsWith("[ERROR] "));
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /parou várias vezes/);
+});
+
+test("aviso: dialogo que rejeita ou lanca nao derruba o close", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => readiness.markBackendStopped());
+  const { client, spawned, appEvents } = loadBackendClientHarness({
+    dialog: { showMessageBox: () => { throw new Error("boom"); } },
+  });
+
+  client.startGodsendSafely();
+  listen(spawned[0]);
+  spawned[0].emit("close", 2, null);
+  t.mock.timers.tick(CRASH_RESTART_DELAY_MS);
+  assert.doesNotThrow(() => spawned[1].emit("close", 2, null));
+  assert.equal(readiness.isBackendStarting(), false);
+  assert.ok(appEvents.some((e) => e.msg === "crash warning dialog failed: boom"));
+});
+
+test("aviso: parada pedida nao abre dialogo", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => readiness.markBackendStopped());
+  const d = fakeDialog();
+  const { client, spawned, output } = loadBackendClientHarness({ dialog: d.dialog });
+
+  client.startGodsendSafely();
+  listen(spawned[0]);
+  const stopPromise = client.stopGodsendAndWait();
+  spawned[0].emit("close", 1, null);
+  await stopPromise;
+  t.mock.timers.tick(CRASH_RESTART_DELAY_MS * 5);
+
+  assert.equal(d.calls.length, 0);
+  assert.equal(output.filter((l) => l.startsWith("[ERROR] ")).length, 0);
 });
