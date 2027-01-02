@@ -49,3 +49,21 @@ cita a tela "Preparar USB (Xbox One / Series)". Contraprova: tirar o caso derrub
 
 - Offline: o teste acima e `xboxOneSeriesUsbService.test.cjs` sem mudar.
 - Regressão: os casos da task anterior continuam verdes.
+
+## Estado
+
+2027-01-01 (dev, execucao 20270101-2216) — analise feita, implementacao a seguir.
+
+Simbolos abertos:
+- `services/xboxOneSeriesUsbService.ts::waitForDriveAccessible` (l.235) lanca `O Windows ainda não liberou o acesso à unidade ${driveRoot}. ...`;
+  `prepareXboxOneSeriesDevice` l.358 lanca `O dispositivo não ficou no formato NTFS esperado para o Xbox One / Series: ${reasons}` e
+  l.386 `As permissões do Xbox Modo Desenvolvedor não puderam ser confirmadas no dispositivo. ${reasons}` (log `appendAppEvent` antes).
+- `infrastructure/xboxOneSeriesDiskLayoutPolicy.ts::assessXboxOneSeriesLayout` (reasons: NTFS, "precisa ser MBR ou GPT", "tabela GPT",
+  particoes, superfloppy, setor); `infrastructure/ntfsAclVerifier.ts::evaluateNtfsAclAudits` (reasons com S-1-15-2-1, Deny, heranca,
+  "Pastas obrigatórias ausentes ... E:\Games") e l.332 `Não foi possível gravar o arquivo de teste na pasta Games: <EPERM...>`.
+- `infrastructure/userFriendlyError.ts::translateXeniaNtfsScriptError` (TASK-0071) e chamada no bloco `drive-maintenance` de
+  `formatErrorForUser`, antes do 530 e dos padroes genericos (EPERM -> antivirus; caminho -> texto geral). Lugar dos 3 casos novos.
+- Chamadores: `ipc/xboxOneSeriesHandlers.ts` (l.87/133, com `driveRoot`) e `renderer/components/UsbGamesPage.tsx::handleRepairXeniaPermissions`
+  (traduz de novo, area `drive-maintenance`): a saida precisa ser idempotente. Rotulos reais: botao "Corrigir permissões (Xenia)", tela "Jogos Instalados".
+
+Proximo passo: 3 casos no inicio de `translateXeniaNtfsScriptError` + teste em `tests/unit/userFriendlyError.test.cjs`.
