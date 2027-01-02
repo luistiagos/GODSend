@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/textproto"
 	"os"
 	"path/filepath"
 	"sort"
@@ -1093,6 +1094,15 @@ func (m *Manager) doUploadScripts(ip, scriptsDir, remotePath, serverIP, serverPo
 	}
 	defer m.FTP.QuitConn(c)
 
+	// Read before the upload: after a refused STOR no data channel is opened again in this session
+	// (scriptsDestDiagnosis) [[ftp-envio-dos-scripts-da-aurora-para-em-could-not-create-file-investigacao_2026-12-30T15-40]].
+	drives := m.scriptsDrives(c)
+	// The whole text goes in before the state: the Electron returns job.error as soon as it sees Error.
+	fail := func(text string, err error) {
+		j.Error = text + scriptsDestDiagnosis(c, err, remotePath, drives)
+		j.State = JobError
+	}
+
 	MkdirAll(c, remotePath)
 
 	entries, err := os.ReadDir(scriptsDir)
@@ -1108,16 +1118,14 @@ func (m *Manager) doUploadScripts(ip, scriptsDir, remotePath, serverIP, serverPo
 
 		if entry.IsDir() {
 			if err := m.uploadDirSimple(c, localFile, remotePath+"/"+entry.Name()); err != nil {
-				j.State = JobError
-				j.Error = fmt.Sprintf("upload %s: %v", entry.Name(), err)
+				fail(fmt.Sprintf("upload %s: %v", entry.Name(), err), err)
 				return
 			}
 		} else {
 			// For state.lua, patch BRAIN_IP and PORT before uploading
 			if entry.Name() == "state.lua" && serverIP != "" {
 				if err := m.uploadPatchedStateLua(c, localFile, remotePath+"/state.lua", serverIP, serverPort); err != nil {
-					j.State = JobError
-					j.Error = "patch state.lua: " + err.Error()
+					fail("patch state.lua: "+err.Error(), err)
 					return
 				}
 			} else {
@@ -1140,8 +1148,7 @@ func (m *Manager) doUploadScripts(ip, scriptsDir, remotePath, serverIP, serverPo
 					err = m.confirmStored(c, remotePath+"/"+entry.Name(), info.Size())
 				}
 				if err != nil {
-					j.State = JobError
-					j.Error = fmt.Sprintf("upload %s: %v", entry.Name(), err)
+					fail(fmt.Sprintf("upload %s: %v", entry.Name(), err), err)
 					return
 				}
 			}
@@ -1152,6 +1159,50 @@ func (m *Manager) doUploadScripts(ip, scriptsDir, remotePath, serverIP, serverPo
 	j.State = JobReady
 	j.Progress = 100
 	m.App.Logf("FTP SCRIPTS: upload complete to %s:%s", ip, remotePath)
+}
+
+// scriptsDrives names the folders at the root, in listing order: after login Aurora is at the root and
+// ignores the LIST path. "?" when the LIST fails, which never stops the upload.
+func (m *Manager) scriptsDrives(c *goftp.ServerConn) string {
+	entries, err := c.List("")
+	if err != nil {
+		m.App.Logf("FTP SCRIPTS: could not list the drives: %v", err)
+		return "?"
+	}
+	var names []string
+	for _, e := range entries {
+		if e.Type == goftp.EntryTypeFolder {
+			names = append(names, e.Name)
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
+// scriptsDestDiagnosis is the suffix of a 550 the console gave to a script: whether remotePath exists
+// (CWD; Aurora's MKD answers 550 for a folder that exists too) and the drives listed before the upload.
+// Control channel only: Aurora's PASV reuses the session's listening socket, and the STOR it refused left
+// the data connection the client had opened queued there, so a LIST now could read a connection Aurora
+// never accepts, with no read deadline, holding the console's FTP lock. Any other error, here or in the
+// CWD, gives no suffix and the original error goes out as it is [[ftp-envio-dos-scripts-da-aurora-para-em-could-not-create-file-investigacao_2026-12-30T15-40]].
+func scriptsDestDiagnosis(c *goftp.ServerConn, err error, remotePath, drives string) string {
+	if !isFTPReply(err, 550) {
+		return ""
+	}
+	dest := "pasta existe"
+	if cwdErr := c.ChangeDir(remotePath); cwdErr != nil {
+		if !isFTPReply(cwdErr, 550) {
+			return ""
+		}
+		dest = "pasta nao existe"
+	}
+	return fmt.Sprintf(" [destino: %s; unidades: %s]", dest, drives)
+}
+
+// isFTPReply reports whether err is the console answering code; errors.As also unwraps the
+// *multierror.Error of a reply that came after the data.
+func isFTPReply(err error, code int) bool {
+	var reply *textproto.Error
+	return errors.As(err, &reply) && reply.Code == code
 }
 
 // uploadPatchedStateLua reads state.lua, patches BRAIN_IP and PORT, and uploads.

@@ -124,3 +124,15 @@ Contra o codigo de hoje os casos 1 e 2 tem de falhar (o sufixo nao existe).
 - Proximo: `manager.go::doUploadScripts` le as unidades com `c.List("")` antes do `MkdirAll`; helper novo
   `scriptsDestDiagnosis`; texto montado antes de `j.State = JobError`; depois `AGENTS.md` (linha do `ftp/`), `CHANGELOG.md`,
   validacao e `entregar`.
+
+## Correcao (pipeline 20270101-2216, rodada 1)
+
+- `manager.go::doUploadScripts`: le as unidades (`scriptsDrives`) logo depois de conectar, antes do `MkdirAll`; os tres
+  pontos de erro de envio passam pelo closure `fail`, que monta `texto + scriptsDestDiagnosis(...)` em `j.Error` e so
+  depois poe `j.State = JobError` (o `waitForScriptsJob` do Electron devolve o erro assim que ve `Error`).
+- `manager.go::scriptsDrives` (novo): `c.List("")` na raiz, so pastas, na ordem, separadas por `, `; `?` se o `LIST`
+  falhar (loga e segue).
+- `manager.go::scriptsDestDiagnosis` (novo): so para `*textproto.Error` 550 (`isFTPReply`, via `errors.As`); `CWD` ok ->
+  `pasta existe`, 550 -> `pasta nao existe`, outro erro -> sem sufixo. So canal de controle depois do 550.
+- `AGENTS.md` (linha do `ftp/`): MKD da Aurora responde 550 para pasta que existe; a prova e o `CWD`; nada de canal de
+  dados novo depois de `STOR` recusado (PASV reaproveita o socket de escuta). `CHANGELOG.md`: entrada em `### Fixed`.
