@@ -115,3 +115,49 @@ Logs e scripts em `C:\projects\.pg-xbox360\reports\TASK-0068-dev\`.
   - Teste 2 (caso 3): a árvore lança (`throw`); `readWindowsUsbDiskLayout("F:\\")` não é `null`, e as linhas são exatamente `["F:\\"]` (sem `E:`, sem NVMe).
 - `CHANGELOG.md`: entrada em `## [Unreleased]` / `### Fixed`.
 - Ajuste ao Plano de teste: o `roteiro_e2e` da Aceitação continua valendo. Com o pendrive de teste plugado, a base **já não** lista o pendrive pelo último recurso (`[]`), e o fix lista. É um controle positivo nesta máquina, sem o HD do dono (ver `## Validacao`).
+
+## Revisao (rodada 1)
+
+**Resultado:** aprovada — o filtro novo aceita só disco na árvore do controlador USB (sem caixa, por igualdade), o escape retirado faz o último recurso voltar a achar partições, e o teste derruba a base e as mutações; nenhum bloqueante.
+
+### Achados
+- **menor** `TASK-0068-...md`, `## Validacao` item 2 — a contraprova registrada ("na base: `not ok 1`, só saiu a linha do `F:\`; `ok 2`") não é a do teste commitado. Com o teste final e o script da base (filtro **e** escape antigos), o último recurso não devolve linha nenhuma, nem o `F:\`: `not ok 1` **e** `not ok 2`, `# pass 0 # fail 2` (`mirror-base`, abaixo). A contraprova anotada foi feita com uma versão anterior do stub, que ainda aceitava o id escapado. O que a `validacao` pede continua valendo: o caso 1 falha na base. Não reprova.
+
+### O que rodou
+Sondas e logs em `C:\projects\.pg-xbox360\reports\TASK-0068-revisao\`. Nada grava em disco: só consultas CIM, e o `mountvol /L`, que só lê.
+- `python pipeline.py --projeto C:\projects\Downloader-XBOX360-XEX-HDD-Games build --bug TASK-0068` -> `rc=0` (`build.log`: `build:server` x64/ia32, `tsc`, `renderer:typecheck`).
+- `npm --prefix src/electron-app run test:safety`, 1ª rodada (`test-safety.log`) -> `tests 829`, `pass 828`, `fail 1`: `backendReadiness.test.cjs:40` ("controle: sem o gate, a porta ainda fechada recusa a conexão") recebeu `HPE_INVALID_CONSTANT` na porta 63451, quando esperava `ECONNREFUSED`. O teste libera uma porta efêmera e espera que ninguém a ocupe; outro processo a pegou no intervalo. Fora do diff, que não toca `backendHttp`/`backendReadiness`. O arquivo sozinho, 3 vezes (`node --test tests/unit/backendReadiness.test.cjs`) -> `pass 10 fail 0` nas três.
+- `npm --prefix src/electron-app run test:safety`, 2ª rodada (`test-safety-2.log`) -> `tests 829`, `pass 829`, `fail 0`, `rc=0`; os dois testes novos `✔`. Nenhum `fail` novo.
+- Teste novo contra a base e contra mutações, **fora da lane** (`node mirror.cjs <lane>\src\electron-app <destino> <variante>` copia o fecho de `require` relativo do teste e troca só o bloco do último recurso no `.js` copiado; `NODE_PATH=<lane>\node_modules node --test --test-reporter=tap tests/unit/usbWin32FallbackUasp.test.cjs`; `mirror-saida.txt`):
+  - `fix` (o `.js` da lane) -> `ok 1`, `ok 2`;
+  - `base` (filtro `InterfaceType -eq 'USB'` e `-replace '\\','\\'`) -> `not ok 1`, `not ok 2`;
+  - `M1` (sem o ramo da árvore) -> `not ok 1`, `ok 2`;
+  - `M2` (`-ccontains`) -> `not ok 1`, `ok 2`;
+  - `M5` (aceita todo `SCSI`) -> `not ok 1`, `not ok 2`.
+- Sonda com stubs próprios da revisão, independentes dos do teste (`node sonda.cjs <ts> <rótulo> stubs|stubsfail`, `sonda-saida*.txt`). São 4 discos como no bug, e a consulta de partições só responde ao id cru entre aspas simples. A árvore traz o HD em caixa mista e um NVMe com um `X` a mais no fim (para provar igualdade, não substring); o pendrive fica fora dela:
+  - base `stubs` -> `[]`; stderr `consulta recusada: ...DeviceID='\\\\.\\PHYSICALDRIVE3'...`: só o pendrive passava no filtro antigo, e o escape o perdia;
+  - fix `stubs` -> `E:\` (HD, `disk=-1`, `bus=USB`, `PHYSICALDRIVE2`) e `F:\` (pendrive); sem `C:`/`D:`;
+  - fix `stubsfail` (árvore lançando) -> só `F:\`.
+- Sonda com o CIM real e só `function Get-Disk {}` como stub (`sonda.cjs <ts> <rótulo> real|diag|sotree`). Pendrive de teste `247700023090` plugado (disco 2, `E:`, `InterfaceType = USB`); `Get-Disk` mostra só ele e os dois NVMe:
+  - base `real` -> `rc=0`, `[]`;
+  - fix `real` -> `rc=0`, `E:\|disk=-1|bus=USB|path=\\.\PHYSICALDRIVE2`, ~1,0 s; os NVMe ausentes;
+  - fix `diag` (stderr de uma cópia fora da lane) -> `usbTree=23`; disco 1 `SCSI ...PATRIOT_M.2_P320... na_arvore=False`; disco 0 `SCSI ...WD_GREEN_SN350_2... na_arvore=False`; disco 2 `USB USBSTOR\DISK&VEN_&PROD_USB_DISK_2.0&REV_PMAP\270039F46C714702&0 na_arvore=True`. Verde pelo critério da `validacao`: contagem maior que 0 e nenhum NVMe na árvore;
+  - fix `sotree` (sem o ramo `InterfaceType`) -> a mesma linha `E:\`, os NVMe ausentes: no hardware real, a árvore sozinha aceita o disco USB e recusa os internos.
+- Escape, conferido direto no WMI (`escape.ps1`, `escape-saida.txt`, PS 5.1.26100, Windows NT 10.0.26300) nos 3 discos: id cru com aspas simples -> partições e letras (`D:`, `C:` com 3 partições, `E:`); escape antigo com aspas simples -> `particoes=0`, `Nao encontrado`; escape antigo com aspas duplas -> as mesmas partições. Confirma a nota do dev.
+- Não medido (não há HD UASP nesta máquina): que o `SCSI\DISK&...` de um HD UASP real está em `Win32_USBControllerDevice`. Sustentam a conclusão o `USBSTOR\DISK&...` neto do controlador na lista (medido acima) e o pai `USB\VID_...`/`UASPStor` do disco UASP (fixture Go `eject_test.go`). Fica com o dono (`fecha_por: dono`) e com o passo 4 do Roteiro E2E.
+
+### Regressao conferida
+- `readWindowsUsbDiskLayout`, que antes recebia `null` do último recurso e agora recebe a linha (`partitionStyle` vazio, `partitionCount` 0, `logicalSectorSize` 0). Chamadores abertos:
+  - `fixedBadAvatarPreparationService.ts::requireXboxReadableLayout`: `assessXboxLayout` devolve `unknown` sem estilo, contagem ou setor (`xboxDiskLayoutPolicy.ts:45-48`), o mesmo veredito da linha nativa; a linha só vai ao recibo (diagnóstico, dentro de `try`);
+  - `xboxOneSeriesUsbService.ts:343`: `assessXboxOneSeriesLayout` também dá `unknown` (`xboxOneSeriesDiskLayoutPolicy.ts:69-77`), então nada reprova. `partitionStyle` e `partitionBytes` do retorno caem em `execResult` como antes.
+- `enumerateSafeWindowsUsbDevices`:
+  - `finishNative` descarta a linha física de raiz já listada pela nativa (`windowsUsbDeviceService.ts:934`), então o pendrive do último recurso não duplica;
+  - no ramo "só a física lista", o HD UASP passa a aparecer (o objetivo). Sem disco USB, o custo é `Win32_USBControllerDevice`: fix `real` ~1,0 s contra ~0,6-0,8 s na base, longe do teto de 12 s.
+- `requireSafeWindowsUsbTarget`: uma linha com `diskNumber -1` vai a `planRevalidationRetry` -> `physical` (`deviceSafetyPolicy.ts:276`). Se a nativa não confere e a física responde pelo último recurso, o fingerprint é outro (serial e modelo do Win32, e não o GUID), `assertDeviceStillMatches` lança e cai no `catch` que relata a falha original: o mesmo desfecho do `null` de antes. `driveType` (`Removable` fixo na linha) só é lido ali, depois do teste do `-1` (grep de `driveType` em `src/electron-app`).
+- Segurança: `assessDeviceSafety` barra a letra do Windows e `AMBIGUOUS_IDENTITY` sem serial. Os formatadores reconferem pelo Storage Management antes de apagar (`fat32Format.ts:708-713` e `ntfsXboxFormat.ts:178-182`: disco 0, `BusType -ne 'USB'`, `IsBoot`/`IsSystem`, `$mountedCount -ne 1`).
+- Usos de `ENUMERATE_USB_SCRIPT` (`windowsUsbDeviceService.ts:929, 1010, 1079, 1501`): os quatro só leem a lista. `test:safety` verde nos testes vizinhos: `usbFixedDriveMerge`, `usbFixedOnlyPhysicalDeadline`, `usbNativeWin32Provider`, `xboxDiskLayoutPolicy`, `xboxOneSeriesUsbService`, `usbRevalidationMountvolReread`.
+- Escopo: o escape está fora do texto da task, mas está no bloco e no arquivo reservados, e a demanda só fecha com ele (HD real continuaria fora, medido acima: `base stubs` e `base real` dão `[]`). Foi declarado na `## Nota ao plano` e coberto pelo teste (o `F:\` presente nos dois casos; a mutação M3 do dev). Intocados, como a task mandou: `BusType`, `DiskNumber`, `DriveType`, e nenhum `Get-Disk`/`Get-PnpDeviceProperty`/`MediaType` no bloco. `CHANGELOG.md` em `[Unreleased]`/`### Fixed`, com o link do doc; versão não subiu (manual). doc-sync: sem rota, IPC, serviço ou env nova.
+
+### Observacoes
+- A linha do último recurso fixa `MountedPartitionCount = 1`. Um HD UASP com duas letras, que agora entra por ali, fica `allowed` na lista, onde a via `Get-Disk` daria `MULTIPLE_MOUNTED_PARTITIONS`. Apagar continua barrado pelos formatadores (`$mountedCount -ne 1`, acima); só a cópia sem formatar passaria. Sem caso medido, e a task manda deixar o resto da linha como está. Não é deste item.
+- Para quem mexer no teste: `throw` dentro do `Get-CimInstance` stub (`[CmdletBinding()]`, chamado com `-ErrorAction SilentlyContinue`) **não interrompe a função**, e a linha seguinte roda (medido: `stub continuou depois do throw`, `sonda-saida-stubsfail.txt`). O caso 3 do teste só simula a falha porque `return` vem logo depois do `throw`. Um stub com saída depois do `throw` devolveria a árvore.
