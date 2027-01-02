@@ -13,6 +13,7 @@ import { cn } from "../lib/utils";
 import XboxBoxCover from "./XboxBoxCover";
 import MainNav from "./MainNav";
 import { formatErrorForUser } from "../../infrastructure/userFriendlyError.ts";
+import { buildDownloadCoversFeedback, type DownloadCoversFeedback } from "../../infrastructure/downloadCoversFeedback.ts";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -2542,7 +2543,8 @@ export default function LibraryPage({
   // ── Download Covers state ──
   const [dlCoversBusy, setDlCoversBusy]         = useState(false);
   const [dlCoversProgress, setDlCoversProgress]  = useState<{ processed: number; total: number; current: string } | null>(null);
-  const [dlCoversToast, setDlCoversToast]        = useState<string | null>(null);
+  const [dlCoversToast, setDlCoversToast]        = useState<DownloadCoversFeedback | null>(null);
+  const dlCoversToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Listen for progress events while download-covers is running
   useEffect(() => {
@@ -2561,19 +2563,23 @@ export default function LibraryPage({
     setDlCoversBusy(true);
     setDlCoversProgress({ processed: 0, total: games.length, current: "" });
     setDlCoversToast(null);
+    if (dlCoversToastTimer.current) clearTimeout(dlCoversToastTimer.current);
+    let result: unknown = null;
     try {
-      await (window as any).godsendApi.downloadAllCovers({
+      result = await (window as any).godsendApi.downloadAllCovers({
         games: games.map((g: Game) => ({
           titleId: g.titleId,
           gameDataDir: g.gameDataDir,
           name: g.name,
         })),
       });
-    } catch { /* errors logged server-side */ }
+    } catch { result = null; /* errors logged server-side; the notice says it failed */ }
     setDlCoversBusy(false);
     setDlCoversProgress(null);
-    setDlCoversToast("Atualize os dados no Aurora para as mudanças aparecerem");
-    setTimeout(() => setDlCoversToast(null), 3000);
+    // A failure stays on screen long enough to be read [[electron-main-baixar-capas-nao-mostra-falha-e-pula-a-capa-cortada_2026-12-31T20-30]].
+    const feedback = buildDownloadCoversFeedback(result);
+    setDlCoversToast(feedback);
+    dlCoversToastTimer.current = setTimeout(() => setDlCoversToast(null), feedback.tone === "success" ? 3000 : 15000);
     setRxeaCovers({});
     onRefresh?.();
   }
@@ -2807,8 +2813,15 @@ export default function LibraryPage({
 
       {/* Download Covers toast */}
       {dlCoversToast && (
-        <div className="shrink-0 px-2 py-1.5 rounded bg-emerald-500/15 text-emerald-300 text-[11px] text-center">
-          {dlCoversToast}
+        <div
+          className={cn(
+            "shrink-0 px-2 py-1.5 rounded text-[11px] text-center",
+            dlCoversToast.tone === "success" && "bg-emerald-500/15 text-emerald-300",
+            dlCoversToast.tone === "warning" && "bg-amber-500/15 text-amber-300",
+            dlCoversToast.tone === "error" && "bg-destructive/20 text-destructive",
+          )}
+        >
+          {dlCoversToast.text}
         </div>
       )}
 

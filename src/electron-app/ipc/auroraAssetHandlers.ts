@@ -769,10 +769,13 @@ export function register(ipcMain: IpcMain): void {
         );
 
         let didUpload = false;
+        // An image that was found but did not reach the console is a failure, not a skip: the
+        // screen must say so [[electron-main-baixar-capas-nao-mostra-falha-e-pula-a-capa-cortada_2026-12-31T20-30]].
+        let failed = false;
 
         for (const { assetType, slotKey } of missing) {
+          let imgBuf: Buffer | null = null;
           try {
-            let imgBuf: Buffer | null = null;
 
             if (assetType === "cover") {
               const results = await searchXboxUnityCovers(titleId);
@@ -807,6 +810,7 @@ export function register(ipcMain: IpcMain): void {
             const rxeaBuf = await rxeaEncodeImage(imgBuf, slotInfo.slot, port);
             if (!rxeaBuf || rxeaBuf.length < 2048) {
               addOutputLine(`[WARN] Download covers: ${titleId}/${assetType} — RXEA encode failed.`);
+              failed = true;
               continue;
             }
 
@@ -825,15 +829,18 @@ export function register(ipcMain: IpcMain): void {
               addOutputLine(
                 `[WARN] Download covers: upload failed ${assetType} for ${titleId}: ${upResults[1]?.error || "unknown"}`
               );
+              failed = true;
             }
           } catch (assetErr: any) {
             addOutputLine(
               `[WARN] Download covers: ${titleId}/${assetType} — ${assetErr.message || assetErr}`
             );
+            if (imgBuf && imgBuf.length >= 100) failed = true;
           }
         }
 
-        if (didUpload) uploaded++;
+        if (failed) errors++;
+        else if (didUpload) uploaded++;
         else skipped++;
       } catch (err: any) {
         addOutputLine(`[ERROR] Download covers: ${gameName} — ${err.message || err}`);
