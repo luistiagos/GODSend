@@ -66,3 +66,23 @@ contêm 530.
 ## Estado
 
 - Feito: codigo, teste, CHANGELOG, validacao Go. Proximo: `build --bug TASK-0073` e `entregar --bug TASK-0073`.
+
+## Revisao (rodada 1)
+
+**Resultado:** aprovada — as duas regex de numero solto trocam os tres `strings.Contains` pedidos, o teste novo prova os 7 casos e cai sem a correcao, sem regressao nos chamadores.
+
+### Achados
+- **menor** `src/server/app/user_error.go:127` — `\b530\b` ainda casa 530 solto que nao e codigo de FTP (ex.: contagem de bytes `"RETR x: 530 de 1000 bytes"`, citada em `infrastructure/ftp/move_game_test.go:346`, tratada la por `transferError`); fora do pedido da task (que e o numero dentro de outro numero); nao reprova.
+
+### O que rodou
+- `go test -count=1 ./app/` (src/server) -> `ok godsend/app 1.963s`; `-v` confirma PASS de `TestFormatErrorForUserAuthCodesOnlyAsWholeNumber`, `TestFormatErrorForUserTranslatesTechnicalErrors`, `TestLogStatusTranslatesErrorForQueue`, `TestFormatErrorForUserReleaseIncompletaIsIdempotent`, `TestIncompleteReleaseTextReachesTheInstallDiscBranch`.
+- `go test -count=1 ./...` -> exit 0, 15 pacotes `ok`, nenhuma linha fora de `ok`/`no test files` (saida em `C:\projects\.pg-xbox360\reports\TASK-0073-revisao-gotest-all.txt`).
+- `python pipeline.py build --bug TASK-0073` -> exit 0 (godsend x64/ia32 verificados, `tsc` e `renderer:typecheck` sem erro).
+- Sonda base x head (`C:\projects\.pg-xbox360\reports\TASK-0073-revisao\probe`, `go run .`, copias de `user_error.go` via `git show`; saida em `probe-saida.txt`): `FTP upload: STOR F2A1B5309C: 426 ...` base=senha, head=texto de envio FTP; `Title 555308B6 falhou: arquivo 14013 ausente` base=senha, head=texto original; `Download failed: 4015309 bytes` e `Extract failed: pasta 4D530401` base=senha, head=textos de download/extracao; `530 Login incorrect`, `FTP upload: STOR default.xex: 530 not logged in`, `ftp connect: 530-User cannot log in.`, `HTTP 401`, `HTTP 403 from archive.org: ...`, `download: HTTP 403 from https://...`, `status 403` IGUAIS entre base e head.
+- Contraprova: o teste novo copiado contra o `user_error.go` da base (`go test ./base/ ./head/` na sonda; `contraprova.txt`) -> base FAIL em 4 assercoes (F2A1B5309C->senha, 555308B6->senha, 14013->recusado), head ok.
+
+### Regressao conferida
+- Chamadores `app/app.go:207` (`LogStatus`) e `services/pipeline/fallback.go:120,212` — assinatura e retorno inalterados; `TestLogStatusTranslatesErrorForQueue` e a suite inteira verdes.
+- Produtores de codigo HTTP (`grep Errorf.*HTTP %d`: `ia.go`, `ia_auth.go`, `content.go`, `cache/*`, `torrent.go`) todos escrevem `HTTP %d` com espaco -> casam `\b(?:401|403)\b` (sonda: `HTTP 403 from archive.org` igual a base).
+- 530 do FTP (textproto `530 ...`, `530-` multilinha) continua casando (sonda).
+- Release incompleta (caso 1, antes dos digitos) intocada; `goTechnicalLeakRE` intocada; `TestFormatErrorForUserReleaseIncompletaIsIdempotent` verde.
