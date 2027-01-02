@@ -93,3 +93,62 @@ Use atraso injetável ou curto (o teste do retry de trava espera ~1 s com `setTi
 testes novos falham se o ramo novo for removido (confira revertendo o ramo localmente uma vez). O E2E (matar o
 servidor com `taskkill /F /PID <pid>`, que o Node vê como `code=1`; `Stop-Process -Force` chega como
 `code=4294967295`, medido, e ver a Home religar) fica para a Aceitação.
+
+## Correcao (pipeline 20270101-2216, rodada 1)
+
+Commit `a79e3198`.
+
+- `src/electron-app/services/backendClient.ts::startGodsend(afterCrash = false)` / `startGodsendSafely(afterCrash = false)`:
+  o parâmetro diz que a subida é a nova subida depois de uma queda (todos os chamadores de fora chamam sem argumento, por
+  lambda: `bootstrap.ts` l. 109/115/222, `configHandlers.ts` l. 112). O retry de trava repassa `afterCrash`, para a série
+  não se perder se a nova subida cair na trava.
+- closure `recordStderrLine`: guarda o stderr do próprio processo. Até achar `panic:`/`fatal error:` mantém as últimas 30
+  linhas; ao achar, congela um trecho com a linha `runtime:` anterior (se houver), o cabeçalho e as linhas seguintes, até 30
+  no total.
+- `finishProcessLifecycle(exit)`: recebe `{code, signal}` do `close` (`null` no `error` do spawn). Dois ramos novos, depois do
+  `restartPending` e do retry de trava:
+  1. `exit && !stopRequested && heardListenPort` = queda: `reportError(..., "backend exited unexpectedly after listening
+     (code=<c> signal=<s>)", "", ["mem total=<n>MB free=<n>MB", <trecho>])`; a série recomeça se o processo não veio de
+     uma nova subida ou se a primeira queda da série tem mais de 10 min (`CRASH_RESTART_WINDOW_MS`). Com 3 novas subidas
+     já usadas (`MAX_CRASH_RESTARTS`): `onCrashRestartsExhausted()` + `markBackendStopped()`. Senão, `appendAppEvent("BACKEND",
+     "unexpected exit code=..; restarting (n/3)")`, linha `[INFO]` em português na Home, `markBackendStarting()` e
+     `crashRestartTimer` (2 s, `CRASH_RESTART_DELAY_MS`) que chama `startGodsendSafely(true)` se não houve parada pedida.
+  2. `afterCrash && !stopRequested && !heardListenPort` = a nova subida morreu antes da porta: `onCrashRestartsExhausted()`.
+  O ramo de queda só vale no `close`: um `error` do processo não religa (o processo pode continuar vivo).
+- `onCrashRestartsExhausted(reason)`: o ponto único da task TASK-0064; hoje zera a contagem e grava o evento `crash restarts
+  exhausted (...)`.
+- `clearCrashRestart()` em `startGodsend`, `stopGodsend` e `stopGodsendAndWait`.
+- `src/electron-app/ipc/configHandlers.ts`, `config:set-app-data-dir`: `stopGodsend()` no lugar de `getProcess()` +
+  `proc.kill()`.
+- `AGENTS.md` (bullet do `backendClient.ts`) e `CHANGELOG.md` (`[Unreleased]` / `### Fixed`).
+- Testes de `backendLifecycle.test.cjs` com os timers falsos do `node:test` (`t.mock.timers`, sem gancho de teste no código
+  de produção): queda com `fatal error` (relato, 2 entradas, trecho que começa no `runtime:`, gate fechado, 2º spawn depois
+  de 2 s), queda sem `fatal error` (últimas 30 linhas), parada pedida, `stopGodsend` durante a espera, 4 quedas, nova subida
+  que morre antes da porta, e falha de subida fora de série (continua como antes).
+
+Fica de fora, como o plano manda: uma nova subida que falha **antes** do spawn (binário ou pasta ausentes, `spawn` que
+lança) segue o caminho próprio dela, com a mensagem `[ERROR]` e o relato que já tinha, sem passar por
+`onCrashRestartsExhausted`.
+
+## Validacao
+
+- `npm --prefix src/electron-app run test:safety` (depois do `build --bug TASK-0063` do helper, rc 0) -> `tests 802`,
+  `pass 802`, `fail 0`, rc 0. A 1ª rodada, antes do build, deu `801 pass / 1 fail`: era
+  `verifyGoBinaries.test.cjs` "expand('windows-all')", que precisa de `dist/godsend*.exe`, e a lane ainda não tinha o build.
+  Passou depois do build.
+- Ramo revertido (patch só no `services/backendClient.js` compilado, gitignored; as duas condições novas trocadas por
+  `if (false)`): `node --test tests/unit/backendLifecycle.test.cjs` -> `pass 11`, `fail 5`. Falham os testes de queda com
+  `fatal error`, de queda sem `fatal error`, de `stopGodsend` durante a espera, das 4 quedas e da nova subida que morre
+  antes da porta. Passam os 2 de guarda (parada pedida e falha fora de série), que devem passar também sem o ramo. Só o
+  ramo 2 revertido -> `fail 1`, o da nova subida que morre antes da porta.
+- `git grep -n "getProcess()" src/electron-app` -> `bootstrap.ts:112` e `:246`, `configHandlers.ts:112`, que só testam
+  se há processo. O Grep de `.kill(` nos `.ts` mostra que fora de `backendClient.ts` só se matam outros filhos
+  (diskpart, verificadores, WMI do auto-update).
+- Desvio do roteiro: para regenerar o `.js` depois do patch de reversão, rodei `npx tsc` direto 2 vezes, fora do helper.
+  Isso só reescreve os `.js` gitignored, e a validação final acima recompilou pelo `test:safety`.
+
+## Estado
+
+- Feito: código, testes, AGENTS.md, CHANGELOG (commit `a79e3198`); validação verde (acima).
+- Falta: `entregar --bug TASK-0063` (revisão do código). O E2E (`taskkill /F /PID`) fica para a Aceitação.
+- TASK-0064 entra em `backendClient.ts::onCrashRestartsExhausted`.
