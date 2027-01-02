@@ -152,3 +152,102 @@ lança) segue o caminho próprio dela, com a mensagem `[ERROR]` e o relato que j
 - Feito: código, testes, AGENTS.md, CHANGELOG (commit `a79e3198`); validação verde (acima).
 - Falta: `entregar --bug TASK-0063` (revisão do código). O E2E (`taskkill /F /PID`) fica para a Aceitação.
 - TASK-0064 entra em `backendClient.ts::onCrashRestartsExhausted`.
+
+## Revisao (rodada 1)
+
+**Resultado:** aprovada — o diff cobre tudo o que a task pede (relato sem caminho com `mem total=` e o trecho do
+`fatal error`, gate fechado e nova subida em 2 s, limite de 3 na janela de 10 min, série encerrada pela nova subida que
+morre antes da porta, `config:set-app-data-dir` por `stopGodsend()`), a bateria nova falha na base pelo motivo certo e
+nenhum fluxo vizinho quebrou (sondas com processo real inclusive).
+
+### Achados
+
+- **menor** `src/electron-app/tests/unit/backendLifecycle.test.cjs:446` — nenhum teste da bateria prende a janela de
+  10 min (`backendClient.ts:457-461`, "zera quando o processo novo fica aberto além da janela"). O comportamento está
+  certo (sonda A1/A2), mas a mutação M8 (`now - crashSeriesStartedAt > CRASH_RESTART_WINDOW_MS` → `false`) passa a
+  bateria com 16/0; só a sonda A1 a pega. Não reprova: a lista "Teste que prova" da task não pede esse teste.
+- **menor** `src/electron-app/tests/unit/backendLifecycle.test.cjs:430` — o teste "stopGodsend durante a espera" passa
+  com qualquer uma das duas guardas (`clearCrashRestart()` em `stopGodsend`, l. 526, ou o `if (!stopRequested)` do
+  timer, l. 477): M6 e M7 sozinhas = 16/0, as duas juntas = 1 falha. Guarda dupla, não é defeito; só não prende o
+  `clearCrashRestart`.
+
+### O que rodou
+
+- `python pipeline.py --projeto ... build --bug TASK-0063` -> rc 0 (3 binários Go verificados, `tsc`,
+  `renderer:typecheck`); log em `C:\projects\.pg-xbox360\reports\TASK-0063-revisao\build.log`.
+- `npm --prefix src/electron-app run test:safety` (validação da task) -> `tests 802`, `pass 802`, `fail 0`, rc 0
+  (`reports\TASK-0063-revisao\test-safety.log`).
+- `git grep -n "getProcess()" src/electron-app` -> fora de `backendClient.ts` e dos testes só `bootstrap.ts:112`,
+  `bootstrap.ts:246` e `configHandlers.ts:112`, que só testam se há processo. `git grep` de `.kill(`/`taskkill` nos
+  `.ts` do main: fora de `backendClient.ts` só há `.kill()` em filhos próprios de outros serviços (`ntfsAclVerifier`, `physicalFlashVerifier`,
+  `windowsUsbDeviceService`, `driveRepairService`, `xboxOneSeriesUsbService`, `autoUpdateService`).
+- Base x HEAD (`reports\TASK-0063-revisao\make-trees.cjs`: `git show <sha>:` de `backendClient.ts`,
+  `backendReadiness.ts`, `windowsSystemExecutables.ts` e `quitLifecycle.ts`, transpilados para a pasta da sonda com o
+  `typescript` do `node_modules` da lane usado como biblioteca; a bateria do HEAD roda nas duas árvores):
+  - base `1c946772` -> `node --test base\tests\unit\backendLifecycle.test.cjs`: `tests 16`, `pass 11`, `fail 5`. Caem
+    os 5 testes de queda, pelo sintoma: `reports.length` `0 !== 1` (sem relato), `isBackendStarting` `false !== true`
+    (gate aberto) e `spawned.length` `1 !== 2` (nenhuma nova subida). Passam os 2 de guarda e os 9 antigos.
+  - HEAD -> `tests 16`, `pass 16`, `fail 0`. `backendClient.ts` é igual entre `1c946772` e `origin/main` `499a7b29`.
+- Sondas extras, `reports\TASK-0063-revisao\probe-extra.test.cjs` (`TREE=head node --test probe-extra.test.cjs`) ->
+  `tests 11`, `pass 11`, `fail 0`:
+  - A1: 2ª queda 11 min depois da 1ª -> eventos `(1/3)`, `(1/3)` (a série zera). A2: 5 min depois -> `(1/3)`, `(2/3)`.
+  - B: a nova subida cai na trava, o retry de trava sobe o 3º processo, que abre a porta e cai -> `(1/3)`, `(2/3)`, sem
+    `crash restarts exhausted` no meio (o `afterCrash` passa pelo retry de trava).
+  - C: `restartGodsendIfRunning` + `close` -> 1 spawn novo, 0 relato, 0 evento `restarting`.
+  - D: `stopGodsend` + `close` (o caminho novo do `config:set-app-data-dir`) -> 0 spawn, 0 relato, gate aberto.
+  - E: `fatal error` partido entre dois chunks do stderr, com `\r\n` e 300 linhas de goroutine -> trecho com 30 linhas
+    que começa em `runtime: VirtualAlloc...` e `fatal error: out of memory`.
+  - F: última linha do stderr sem `\n` entra no trecho pelo flush do `close`.
+  - G: evento `error` depois de aberto -> só o relato `backend process error EPERM ...`, sem nova subida.
+  - H: depois de esgotar (4 processos), subida manual e nova queda -> `(1/3)` de novo, 6 spawns.
+  - I: nova subida sem o binário -> 1 spawn, `[ERROR] Backend binary not found at:`, gate aberto, sem
+    `crash restarts exhausted` (o caso que a Correção deixa de fora; ver Observações).
+  - J (processos `node` reais no lugar do backend): o 1º escreve `GODSEND_LISTEN_PORT`, o trecho do `fatal error` e 300
+    goroutines no stderr e sai com 2 -> relato `(code=2 signal=none)` com o trecho certo e um 2º processo;
+    `taskkill /F /PID` no 2º -> relato `(code=1 signal=none)` e 3º processo; `stopGodsendAndWait` no 3º -> nenhum 4º e
+    nenhum processo vivo. Na base (`TREE=base ... --test-name-pattern="^J "`) -> `fail 1`: `2o processo sobe e abre a
+    porta` (o sintoma do bug com processo real).
+- Mutações no `backendClient.js` da cópia (`mutate.cjs`, `mutate-m6.cjs`, `mutate-m8.cjs`; bateria da task): M1 sem o
+  limite de 3 -> falha "quatro quedas"; M2 sem o ramo da nova subida que morre antes da porta -> falha "nova subida que
+  fecha sem abrir a porta"; M3 trecho sempre da cauda -> falha "queda depois de abrir a porta"; M4 timer com
+  `startGodsendSafely(false)` -> falham "quatro quedas" e "nova subida..."; M5 sem `markBackendStarting` no ramo ->
+  falham "queda depois..." e "stopGodsend durante a espera"; M6, M7 e M8 -> 16/0 (achados menores acima).
+
+### Regressao conferida
+
+- Parada pedida (botão `godsend:stop`, `before-quit` por `stopGodsendAndWait`/`stopGodsend`) — teste "parada pedida"
+  e sonda D verdes; os 2 testes antigos de `before-quit` e os 3 de `stopGodsendAndWait` (inclusive o de processo real)
+  verdes no `test:safety`; `quitLifecycle.ts::createBeforeQuitHandler` lido: sem backend vivo chama `stopSync` =
+  `stopGodsend`, que limpa o timer novo.
+- Reinício pedido (`restartGodsendIfRunning`, 14 chamadas em `configHandlers.ts` e o `godsend:restart`) — sonda C: uma
+  subida só, sem relato; o ramo `restartPending` vem antes do ramo novo e não mudou.
+- Retry de trava — teste antigo "reabertura imediata..." verde; sonda B (trava dentro de uma série).
+- Falha de subida fora de série (porta, pasta, binário) — teste "falha de subida fora de uma série" verde; testes
+  antigos de pasta ausente e de erro do spawn verdes.
+- Chamadores de `startGodsendSafely` (assinatura nova com `afterCrash = false`): `bootstrap.ts:109`, `:115`, `:222` e
+  `configHandlers.ts:113` chamam sem argumento, por lambda ou direto; nenhum passa a função como callback (que
+  poderia receber um `event` verdadeiro como `afterCrash`).
+- Saída voluntária do Go depois de abrir a porta, que o ramo novo religaria por engano — `src/server/main.go` lido
+  (`os.Exit` em l. 113, 123, 275, 285, 317): depois do `GODSEND_LISTEN_PORT` só `server.Serve` falhando (`os.Exit(1)`),
+  que é queda de verdade; `git grep` sem `.Shutdown(` no Go e sem `.Close()` no `main.go`. `PANIC:` recuperado vai ao stdout por
+  `App.Logf` (`middleware.go:48`, `handlers.go:638`, `queue_resume.go:146`), então não congela o trecho do stderr.
+- Telemetria — `telemetry.ts::buildPayload` lido: cauda do log + até 19 `extraLogs`; as 2 entradas sempre cabem;
+  `reportError` nunca lança (try/catch) e deduplica por `component|message`.
+
+## Observacoes
+
+- (revisão, rodada 1) Desligar ou sair do Windows: o app não trata `session-end` (`git grep` de `will-quit`,
+  `session-end` e `powerMonitor` no main: nada), e, pela documentação do Electron (não conferida nesta sessão), o `before-quit` não dispara nesse caso no Windows. Se o
+  Windows encerrar o backend antes do Electron, o ramo novo mandaria um relato `backend exited unexpectedly` e marcaria
+  uma nova subida. Não medido; se esse relato aparecer na telemetria com um código de encerramento do Windows, tratar
+  `session-end` com `stopGodsend()`.
+- (revisão, rodada 1) A nova subida que falha antes do spawn (binário posto em quarentena pelo antivírus entre a queda
+  e a nova subida, sonda I) encerra a série sem `onCrashRestartsExhausted`: a Home mostra o `[ERROR] Backend binary not
+  found` de sempre, em inglês, e o aviso da TASK-0064 não aparece. É o recorte da Correção ("Fica de fora"), e a
+  TASK-0064 só pede os dois casos que chamam o ponto único.
+- (revisão, rodada 1) Crash do Windows em código externo ao Go (`Exception 0xc0000005 ...`, sem `panic:` nem
+  `fatal error:`) cai nas últimas 30 linhas do stderr, sem o cabeçalho. O backend é Go puro; não medido.
+- (revisão, rodada 1) A telemetria deduplica por mensagem na sessão: a 2ª, 3ª e 4ª queda com o mesmo código não geram
+  relato novo. A contagem fica nos eventos `APP_BACKEND ... restarting (n/3)` do `app.log` que vai anexo.
+- (revisão, rodada 1) A Validação do dev registra `npx tsc` rodado direto, fora do helper, 2 vezes; só reescreveu os
+  `.js` gitignored, e esta revisão recompilou pelo `build` do helper e pelo `test:safety`.
